@@ -378,9 +378,6 @@ export async function renderProfileTab(tab: TabRenderContext): Promise<() => voi
     realtime.on<{ userId?: number }>("user.changed", (data) => {
       if (mine(data)) refreshAccount.run();
     }),
-    realtime.on<{ userId?: number }>("file.quota", (data) => {
-      if (mine(data)) refreshAccount.run();
-    }),
     realtime.onResync(() => {
       refreshSessions.run();
       refreshAccount.run();

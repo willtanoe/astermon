@@ -697,7 +697,6 @@ mod tests {
             None,
             FileConfig {
                 data_dir: Some(dir.path().join("data")),
-                storage_dir: Some(dir.path().join("storage")),
                 ..Default::default()
             },
             |_| None,

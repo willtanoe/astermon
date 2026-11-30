@@ -787,7 +787,6 @@ async fn serve(
         version = VERSION,
         bind = %cfg.bind,
         data_dir = %cfg.data_dir.display(),
-        storage_dir = %cfg.storage_dir.display(),
         "starting Astermon"
     );
     for warning in astermon::config::warnings(&cfg) {
@@ -879,7 +878,6 @@ async fn status(cfg: Config, as_json: bool) -> Result<ExitCode, Box<dyn std::err
                 "publicUrl": cfg.public_url,
                 "configFile": cfg.loaded_from.as_ref().map(|p| p.display().to_string()),
                 "dataDir": cfg.data_dir.display().to_string(),
-                "storageDir": cfg.storage_dir.display().to_string(),
                 "database": cfg.db_path().display().to_string(),
                 "service": service,
                 "health": health,
@@ -892,7 +890,6 @@ async fn status(cfg: Config, as_json: bool) -> Result<ExitCode, Box<dyn std::err
             println!("public url:  {url}");
         }
         println!("data dir:    {}", cfg.data_dir.display());
-        println!("storage dir: {}", cfg.storage_dir.display());
         println!("database:    {}", cfg.db_path().display());
         println!("service:     {service}");
         match health {
@@ -967,18 +964,6 @@ async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
         std::fs::remove_file(&probe)
     }) {
         Ok(()) => println!("ok ({})", cfg.data_dir.display()),
-        Err(e) => {
-            failures += 1;
-            println!("FAIL: {e}");
-        }
-    }
-    print!("[    ] storage directory writable ... ");
-    match std::fs::create_dir_all(&cfg.storage_dir).and_then(|_| {
-        let probe = cfg.storage_dir.join(".doctor-probe");
-        std::fs::write(&probe, b"ok")?;
-        std::fs::remove_file(&probe)
-    }) {
-        Ok(()) => println!("ok ({})", cfg.storage_dir.display()),
         Err(e) => {
             failures += 1;
             println!("FAIL: {e}");

@@ -48,11 +48,6 @@ trusted_proxies = []
 # env: ASTERMON_DATA_DIR
 data_dir = "/var/lib/astermon"
 
-# User homes, shared folders and the recycle bin.
-# Recommended: a separate volume; never set it inside data_dir.
-# env: ASTERMON_STORAGE_DIR
-storage_dir = "/srv/astermon"
-
 # ---------------------------------------------------------------------------
 # Sessions and authentication
 # ---------------------------------------------------------------------------
@@ -71,20 +66,6 @@ session_ttl_hours = 168
 # any internet-reachable instance.
 # env: ASTERMON_SETUP_TOKEN_REQUIRED
 setup_token_required = false
-
-# ---------------------------------------------------------------------------
-# Storage, uploads and quotas
-# ---------------------------------------------------------------------------
-
-# Maximum size of a single uploaded file in bytes (1 MiB – 1 TiB).
-# Keep reverse-proxy body limits at or above this value.
-# env: ASTERMON_MAX_UPLOAD_BYTES
-max_upload_bytes = 10737418240
-
-# Default per-user quota in bytes (0 = unlimited). New accounts only; existing
-# quotas are changed per user in the UI/CLI.
-# env: ASTERMON_DEFAULT_QUOTA_BYTES
-default_quota_bytes = 21474836480
 
 # ---------------------------------------------------------------------------
 # Database and background jobs

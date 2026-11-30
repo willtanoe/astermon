@@ -35,7 +35,6 @@ use crate::{
 
 /// Stable application ids offered by the group policy.
 pub const APP_IDS: &[&str] = &[
-    "files",
     "monitor",
     "packages",
     "logs",
@@ -204,7 +203,6 @@ pub async fn set_app_installed(
 
 pub fn app_label(app_id: &str) -> String {
     let label = match app_id {
-        "files" => "File Station",
         "launcher" => "Applications",
         "monitor" => "Resource Monitor",
         "packages" => "App Center",
@@ -223,7 +221,6 @@ pub fn app_label(app_id: &str) -> String {
 /// One line about an application (App Center's app pages).
 pub fn app_description(app_id: &str) -> String {
     let description = match app_id {
-        "files" => "Browse, upload, download and organise your files.",
         "launcher" => "Every app you can open, in one folder.",
         "monitor" => "Live CPU, memory, disk and network metrics.",
         "packages" => "Install and manage apps and verified runtimes.",
@@ -250,10 +247,8 @@ pub fn app_always_allowed(app_id: &str) -> bool {
 
 /// Applications allowed to every authenticated user by default.
 fn app_default_allowed(app_id: &str) -> bool {
-    matches!(
-        app_id,
-        "files" | "monitor" | "logs" | "controlpanel"
-    ) || package_app(app_id).is_some_and(|app| app.window_only)
+    matches!(app_id, "monitor" | "logs" | "controlpanel")
+        || package_app(app_id).is_some_and(|app| app.window_only)
 }
 
 fn app_default_read_only(_app_id: &str) -> bool {
@@ -1086,7 +1081,6 @@ pub async fn affected_users_for_group(pool: &SqlitePool, group_id: i64) -> AppRe
 pub fn event_app(kind: &str, data: &serde_json::Value) -> Option<&'static str> {
     match kind {
         "monitor" => Some("monitor"),
-        "file.changed" | "file.quota" | "files.resync" => Some("files"),
         "package.changed" | "package.catalog" => Some("packages"),
         "audit.created" => Some("logs"),
         "user.changed" | "settings.changed" | "group.changed" => Some("controlpanel"),
@@ -1097,7 +1091,7 @@ pub fn event_app(kind: &str, data: &serde_json::Value) -> Option<&'static str> {
             if job_kind.starts_with("package") {
                 Some("packages")
             } else {
-                Some("files")
+                None
             }
         }
         // Ownership-scoped administrative events are delivered to their audience.
@@ -1220,7 +1214,7 @@ mod tests {
             merge_app("packages", Some("none"), ["allow"]),
             (false, false)
         );
-        assert_eq!(merge_app("files", None, ["allow"]), (true, false));
+        assert_eq!(merge_app("monitor", None, ["allow"]), (true, false));
         // Terminal: off by default, a grant gives a (sandbox) shell.
         assert_eq!(merge_app("packages", None, ["inherit"]), (false, false));
         assert_eq!(merge_app("packages", None, ["allow"]), (true, false));
@@ -1291,7 +1285,7 @@ mod tests {
         let job = serde_json::json!({"kind": "package.install"});
         assert_eq!(event_app("job.progress", &job), Some("packages"));
         let file_job = serde_json::json!({"kind": "file.copy"});
-        assert_eq!(event_app("job.progress", &file_job), Some("files"));
+        assert_eq!(event_app("job.progress", &file_job), None);
         let package_job = serde_json::json!({"kind": "package.install"});
         assert_eq!(event_app("job.progress", &package_job), Some("packages"));
         assert_eq!(
@@ -1340,12 +1334,13 @@ mod tests {
 
     #[test]
     fn app_defaults_only_expected_apps_are_open() {
+        assert_eq!(app_default_allowed("controlpanel"), true);
         for app in APP_IDS {
-            let expected = matches!(*app, "files" | "monitor" | "logs" | "controlpanel");
+            let expected = matches!(*app, "monitor" | "logs" | "controlpanel");
             assert_eq!(app_default_allowed(app), expected, "default for {app}");
         }
         assert!(app_always_allowed("controlpanel"));
-        assert!(!app_always_allowed("files"));
+        assert!(!app_always_allowed("monitor"));
         assert!(!APP_IDS.contains(&"admin"));
     }
 }

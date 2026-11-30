@@ -136,7 +136,6 @@ impl Server {
             None,
             FileConfig {
                 data_dir: Some(dir.path().join("data")),
-                storage_dir: Some(dir.path().join("storage")),
                 public_url: Some("https://astermon.test".into()),
                 secure_cookies: Some(false),
                 setup_token_required: Some(true),
@@ -1189,13 +1188,13 @@ async fn optional_apps_are_uninstalled_and_installed_in_package_center() {
     assert_eq!(app("agent")["name"], "AI Agent");
     assert_eq!(app("agent")["removable"], true);
     assert_eq!(app("agent")["installed"], false);
-    assert_eq!(app("files")["removable"], false);
+    assert_eq!(app("monitor")["removable"], false);
 
     // Built-in apps cannot be uninstalled; the confirmation is required.
     let (status, _) = server
         .request(
             "DELETE",
-            "/api/packages/apps/files?confirm=files",
+            "/api/packages/apps/monitor?confirm=monitor",
             None,
             admin.clone(),
         )
@@ -1249,12 +1248,12 @@ async fn optional_apps_are_uninstalled_and_installed_in_package_center() {
         .await;
     assert_eq!(me["permissions"]["apps"]["agent"]["installed"], false);
     assert_eq!(me["permissions"]["apps"]["agent"]["allowed"], false);
-    assert_eq!(me["permissions"]["apps"]["files"]["installed"], true);
+    assert_eq!(me["permissions"]["apps"]["monitor"]["installed"], true);
     let audit = server.audit("package.app_uninstall").await;
     assert_eq!(
         audit,
         [
-            ("failure".to_string(), "File Station".to_string()),
+            ("failure".to_string(), "Resource Monitor".to_string()),
             ("success".to_string(), "AI Agent".to_string())
         ]
     );

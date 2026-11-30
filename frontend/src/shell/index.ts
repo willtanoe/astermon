@@ -53,7 +53,6 @@ export async function boot(root: HTMLElement): Promise<void> {
   store.patch({
     siteName: bootstrap.product || "Astermon",
     version: bootstrap.version,
-    maxUploadBytes: bootstrap.maxUploadBytes,
     loginMessage: "",
   });
   applyDocumentBrand(store.get().siteName, store.get().theme);

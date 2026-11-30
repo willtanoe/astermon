@@ -6,15 +6,10 @@ import { card } from "../../core/components";
 import { getRealtime } from "../../core/realtime";
 import { h } from "../../core/dom";
 import {
-  bytesToGib,
   formField,
-  gibToBytes,
-  parseGib,
-  validateGib,
   validateRequiredText,
   withButtonBusy,
 } from "../../core/forms";
-import { formatBytes } from "../../core/format";
 import { iconSvg } from "../../core/icons";
 import type { Settings } from "../../core/types";
 import { pageIntro, scrollToSection, type TabRenderContext } from "./common";
@@ -23,17 +18,14 @@ const READ_ONLY_LABELS: Record<string, string> = {
   bind: "Listen address",
   publicUrl: "Public URL",
   dataDir: "Data directory",
-  storageDir: "Storage directory",
   sessionTtlHours: "Session lifetime",
   monitorIntervalSecs: "Monitor interval",
-  maxUploadBytes: "Maximum upload size",
   secureCookies: "Secure cookies",
   registrationEnabled: "Public registration",
 };
 
 function formatConfigValue(key: string, value: unknown): string {
   if (typeof value === "boolean") return value ? "Enabled" : "Disabled";
-  if (key === "maxUploadBytes" && typeof value === "number") return formatBytes(value);
   if (key === "sessionTtlHours" && typeof value === "number") return `${value} hours`;
   if (key === "monitorIntervalSecs" && typeof value === "number") return `${value} seconds`;
   if (value === null || value === undefined || value === "") return "not configured";
@@ -81,32 +73,6 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
     required: true,
     hint: "Older audit entries are pruned automatically. 1–3650 days.",
   });
-  const trashDays = h("input", {
-    class: "input",
-    type: "number",
-    min: "1",
-    max: "3650",
-    step: "1",
-    value: String(settings.trashRetentionDays),
-  });
-  const trashField = formField({
-    label: "Recycle bin retention (days)",
-    control: trashDays,
-    required: true,
-    hint: "Deleted files are purged from the recycle bin after this period.",
-  });
-  const defaultQuota = h("input", {
-    class: "input",
-    type: "number",
-    min: "0",
-    step: "1",
-    value: String(bytesToGib(settings.defaultQuotaBytes)),
-  });
-  const defaultQuotaField = formField({
-    label: "Default quota for new users (GiB)",
-    control: defaultQuota,
-    hint: "0 means unlimited.",
-  });
   const alert = h("div", { class: "banner banner-error", hidden: true, role: "alert" });
   const savedNote = h("span", { class: "saved-note small", ariaLive: "polite" });
   const saveButton = h("button", { class: "btn btn-primary", type: "button" }, iconSvg("check", 16), "Save settings");
@@ -115,20 +81,16 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
     siteName: settings.siteName,
     loginMessage: settings.loginMessage,
     auditRetentionDays: settings.auditRetentionDays,
-    trashRetentionDays: settings.trashRetentionDays,
-    defaultQuotaBytes: settings.defaultQuotaBytes,
   };
   const isDirty = (): boolean =>
     siteName.value.trim() !== snapshot.siteName ||
     loginMessage.value.trim() !== snapshot.loginMessage ||
-    Number(auditDays.value) !== snapshot.auditRetentionDays ||
-    Number(trashDays.value) !== snapshot.trashRetentionDays ||
-    gibToBytes(parseGib(defaultQuota.value)) !== snapshot.defaultQuotaBytes;
+    Number(auditDays.value) !== snapshot.auditRetentionDays;
   const refreshDirty = (): void => {
     saveButton.disabled = !isDirty();
     resetButton.disabled = !isDirty();
   };
-  [siteName, loginMessage, auditDays, trashDays, defaultQuota].forEach((input) => {
+  [siteName, loginMessage, auditDays].forEach((input) => {
     input.addEventListener("input", refreshDirty);
     input.addEventListener("change", refreshDirty);
   });
@@ -138,8 +100,6 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
     siteName.value = snapshot.siteName;
     loginMessage.value = snapshot.loginMessage;
     auditDays.value = String(snapshot.auditRetentionDays);
-    trashDays.value = String(snapshot.trashRetentionDays);
-    defaultQuota.value = String(bytesToGib(snapshot.defaultQuotaBytes));
     alert.hidden = true;
     refreshDirty();
   });
@@ -149,8 +109,6 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
     siteNameField.setError(null);
     loginMessageField.setError(null);
     auditField.setError(null);
-    trashField.setError(null);
-    defaultQuotaField.setError(null);
     let invalid = false;
     const siteNameError = validateRequiredText(siteName.value, "Site name", 64);
     if (siteNameError) {
@@ -166,16 +124,6 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
       auditField.setError("Enter a whole number between 1 and 3650");
       invalid = true;
     }
-    const trashValue = Number(trashDays.value);
-    if (!Number.isInteger(trashValue) || trashValue < 1 || trashValue > 3650) {
-      trashField.setError("Enter a whole number between 1 and 3650");
-      invalid = true;
-    }
-    const quotaError = validateGib(defaultQuota.value, { allowZero: true });
-    if (quotaError) {
-      defaultQuotaField.setError(quotaError);
-      invalid = true;
-    }
     if (invalid) return;
     saving = true;
     void withButtonBusy(saveButton, "Saving…", async () => {
@@ -184,15 +132,11 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
           siteName: siteName.value.trim(),
           loginMessage: loginMessage.value.trim(),
           auditRetentionDays: auditValue,
-          trashRetentionDays: trashValue,
-          defaultQuotaBytes: gibToBytes(parseGib(defaultQuota.value)),
         });
         snapshot = {
           siteName: updated.siteName,
           loginMessage: updated.loginMessage,
           auditRetentionDays: updated.auditRetentionDays,
-          trashRetentionDays: updated.trashRetentionDays,
-          defaultQuotaBytes: updated.defaultQuotaBytes,
         };
         ctx.store.patch({ siteName: updated.siteName, loginMessage: updated.loginMessage });
         savedNote.textContent = "Saved";
@@ -219,14 +163,10 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
       siteName: fresh.siteName,
       loginMessage: fresh.loginMessage,
       auditRetentionDays: fresh.auditRetentionDays,
-      trashRetentionDays: fresh.trashRetentionDays,
-      defaultQuotaBytes: fresh.defaultQuotaBytes,
     };
     siteName.value = fresh.siteName;
     loginMessage.value = fresh.loginMessage;
     auditDays.value = String(fresh.auditRetentionDays);
-    trashDays.value = String(fresh.trashRetentionDays);
-    defaultQuota.value = String(bytesToGib(fresh.defaultQuotaBytes));
     ctx.store.patch({ siteName: fresh.siteName, loginMessage: fresh.loginMessage });
     conflictHost.hidden = true;
     alert.hidden = true;
@@ -276,13 +216,7 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
       conflictHost,
       siteNameField.el,
       loginMessageField.el,
-      h(
-        "div",
-        { class: "form-grid-2" },
-        auditField.el,
-        trashField.el,
-      ),
-      defaultQuotaField.el,
+      auditField.el,
       alert,
       h("div", { class: "row wrap form-actions" }, saveButton, resetButton, savedNote),
     ],
@@ -343,7 +277,7 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
   const unsubscribe = realtime.on<{ keys?: string[] }>("settings.changed", (data) => {
     if (saving) return;
     const keys = Array.isArray(data?.keys) ? data.keys : [];
-    const relevant = ["siteName", "loginMessage", "auditRetentionDays", "trashRetentionDays", "defaultQuotaBytes"];
+    const relevant = ["siteName", "loginMessage", "auditRetentionDays"];
     if (keys.length > 0 && !keys.some((key) => relevant.includes(key))) return;
     void (async () => {
       try {

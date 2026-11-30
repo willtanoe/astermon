@@ -30,9 +30,7 @@ pub const HISTORY_CAPACITY: usize = 720;
 pub const DEFAULT_HISTORY_POINTS: usize = 120;
 /// A sample is "fresh" while it is younger than this many intervals.
 const FRESH_INTERVAL_MULTIPLIER: u32 = 3;
-/// Maximum number of containers reported in one snapshot.
 const CONTAINER_STATS_INTERVAL: Duration = Duration::from_secs(15);
-const MAX_CONTAINERS: usize = 100;
 /// Maximum disks reported in one snapshot.
 const MAX_DISKS: usize = 64;
 
@@ -871,7 +869,6 @@ mod tests {
     fn test_config() -> Config {
         let mut cfg = Config::from_parts(None, FileConfig::default(), |_| None).unwrap();
         cfg.data_dir = std::env::temp_dir().join("astermon-monitor-test");
-        cfg.storage_dir = cfg.data_dir.join("storage");
         cfg.monitor_interval_secs = 5;
         cfg
     }

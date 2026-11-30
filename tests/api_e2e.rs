@@ -34,7 +34,6 @@ impl TestServer {
             None,
             FileConfig {
                 data_dir: Some(dir.path().join("data")),
-                storage_dir: Some(dir.path().join("storage")),
                 public_url: Some("https://astermon.test".into()),
                 secure_cookies: Some(false),
                 setup_token_required: Some(true),
@@ -468,7 +467,6 @@ async fn role_enforcement_and_user_management() {
     let bob_id = body["id"].as_i64().expect("bob id");
     assert_eq!(body["username"], "bob");
     assert_eq!(body["quotaBytes"], 1024 * 1024 * 100);
-    assert!(server.state.config.home_for("bob").is_dir());
 
     // Duplicate usernames are rejected.
     let (status, _, _) = server
@@ -602,7 +600,6 @@ async fn system_info_and_components_report_real_data() {
     assert!(body["host"]["hostname"]
         .as_str()
         .is_some_and(|h| !h.is_empty()));
-    assert!(body["storage"]["available"].as_bool().is_some());
 
     let (status, _, body) = server
         .request("GET", "/api/system/components", None, admin.headers())
@@ -1065,19 +1062,6 @@ async fn drain_events(
 // User groups & access policy
 // ---------------------------------------------------------------------------
 
-async fn create_share(server: &TestServer, admin: &Session, name: &str) -> Value {
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/shares",
-            Some(json!({"name": name, "description": format!("{name} share")})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "create share {name}: {body}");
-    body
-}
-
 #[tokio::test]
 async fn groups_crud_membership_events_and_delete_retention() {
     use astermon::events::EventScope;
@@ -1093,7 +1077,6 @@ async fn groups_crud_membership_events_and_delete_retention() {
     let admin = server.login("admin", ADMIN_PASSWORD).await;
     let alice = server.login("alice", USER_PASSWORD).await;
     let bob = server.login("bob", "Bob-Password-123!").await;
-    let _projects = create_share(&server, &admin, "Projects").await;
 
     let mut rx = server.state.events.subscribe();
     let (status, _, body) = server
@@ -1104,8 +1087,7 @@ async fn groups_crud_membership_events_and_delete_retention() {
                 "name": "Project Editors",
                 "description": "Writes into Projects",
                 "members": [alice.user_id, bob.user_id],
-                "folderRules": [{"shareName": "Projects", "rule": "write"}],
-                "appRules": [{"appId": "files", "rule": "allow"}]
+                "appRules": [{"appId": "logs", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -1113,11 +1095,9 @@ async fn groups_crud_membership_events_and_delete_retention() {
     assert_eq!(status, StatusCode::OK, "create group: {body}");
     let group_id = body["id"].as_i64().expect("group id");
     assert_eq!(body["memberCount"], 2);
-    assert_eq!(body["folderRuleCount"], 1);
+    assert_eq!(body["folderRuleCount"], 0);
     assert_eq!(body["appRuleCount"], 1);
     assert_eq!(body["members"][0]["username"], "alice");
-    assert_eq!(body["folderRules"][0]["shareName"], "Projects");
-    assert_eq!(body["folderRules"][0]["rule"], "write");
 
     let events = drain_events(&mut rx, std::time::Duration::from_millis(400)).await;
     let group_event = events
@@ -1161,8 +1141,7 @@ async fn groups_crud_membership_events_and_delete_retention() {
                 "name": "Editorial",
                 "description": "Renamed group",
                 "members": [alice.user_id],
-                "folderRules": [{"shareName": "Projects", "rule": "read"}],
-                "appRules": [{"appId": "files", "rule": "allow"}]
+                "appRules": [{"appId": "logs", "rule": "none"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -1171,7 +1150,6 @@ async fn groups_crud_membership_events_and_delete_retention() {
     assert_eq!(renamed["id"], group_id, "group id is stable across rename");
     assert_eq!(renamed["name"], "Editorial");
     assert_eq!(renamed["members"].as_array().unwrap().len(), 1);
-    assert_eq!(renamed["folderRules"].as_array().unwrap().len(), 1);
 
     // Membership endpoints.
     let (status, _, memberships) = server
@@ -1212,14 +1190,12 @@ async fn groups_crud_membership_events_and_delete_retention() {
             "PUT",
             &format!("/api/users/{}/access-rules", bob.user_id),
             Some(json!({
-                "folderRules": [{"shareName": "Projects", "rule": "none"}],
                 "appRules": [{"appId": "packages", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "direct rules: {direct}");
-    assert_eq!(direct["folderRules"][0]["rule"], "none");
     assert_eq!(direct["appRules"][0]["appId"], "packages");
 
     // Invalid policy input is rejected.
@@ -1227,7 +1203,7 @@ async fn groups_crud_membership_events_and_delete_retention() {
         .request(
             "PUT",
             &format!("/api/groups/{group_id}"),
-            Some(json!({"name": "Broken", "folderRules": [{"shareName": "Projects", "rule": "read-write"}]})),
+            Some(json!({"name": "Broken", "appRules": [{"appId": "logs", "rule": "read-write"}]})),
             admin.headers_with_csrf(),
         )
         .await;
@@ -1242,7 +1218,7 @@ async fn groups_crud_membership_events_and_delete_retention() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    // Delete reports the impact and keeps users/shares/files.
+    // Delete reports the impact and keeps users.
     let (status, _, deleted) = server
         .request(
             "DELETE",
@@ -1254,7 +1230,6 @@ async fn groups_crud_membership_events_and_delete_retention() {
     assert_eq!(status, StatusCode::OK, "delete group: {deleted}");
     assert_eq!(deleted["deleted"], true);
     assert_eq!(deleted["affectedUsers"], 1);
-    assert_eq!(deleted["affectedFolderRules"], 1);
     assert_eq!(deleted["affectedAppRules"], 1);
     let (status, _, _) = server
         .request(
@@ -1270,22 +1245,6 @@ async fn groups_crud_membership_events_and_delete_retention() {
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(users["total"], 3, "users are retained after group deletion");
-    let (status, _, shares) = server
-        .request("GET", "/api/shares", None, admin.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(shares.as_array().unwrap().len(), 1);
-    assert!(server
-        .state
-        .config
-        .shared_dir()
-        .join(
-            shares[0]["path"]
-                .as_str()
-                .unwrap()
-                .trim_start_matches("/shared/")
-        )
-        .is_dir());
 
     // Audit trail.
     let actions: Vec<String> = sqlx::query_scalar(
@@ -1334,24 +1293,7 @@ async fn effective_access_precedence_and_legacy_fallback() {
     let admin = server.login("admin", ADMIN_PASSWORD).await;
     let _alice = server.login("alice", USER_PASSWORD).await;
 
-    let _projects = create_share(&server, &admin, "Projects").await;
-    let finance = create_share(&server, &admin, "Finance").await;
-    let _archive = create_share(&server, &admin, "Archive").await;
-    let finance_id = finance["id"].as_str().unwrap().to_string();
-
-    // Legacy ACL: alice is a read member of Finance (pre-groups behaviour).
-    let (status, _, _) = server
-        .request(
-            "PATCH",
-            &format!("/api/shares/{finance_id}"),
-            Some(json!({"members": [{"userId": _alice.user_id, "perms": "read"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-
     let alice_id = _alice.user_id;
-    // Viewers: read Projects + explicit deny on Finance. Editors: write Projects.
     let (status, _, viewers) = server
         .request(
             "POST",
@@ -1359,10 +1301,7 @@ async fn effective_access_precedence_and_legacy_fallback() {
             Some(json!({
                 "name": "Project Viewers",
                 "members": [alice_id],
-                "folderRules": [
-                    {"shareName": "Projects", "rule": "read"},
-                    {"shareName": "Finance", "rule": "none"}
-                ]
+                "appRules": [{"appId": "monitor", "rule": "none"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -1375,8 +1314,10 @@ async fn effective_access_precedence_and_legacy_fallback() {
             Some(json!({
                 "name": "Project Editors",
                 "members": [alice_id],
-                "folderRules": [{"shareName": "Projects", "rule": "write"}],
-                "appRules": [{"appId": "packages", "rule": "allow"}]
+                "appRules": [
+                    {"appId": "packages", "rule": "allow"},
+                    {"appId": "monitor", "rule": "allow"}
+                ]
             })),
             admin.headers_with_csrf(),
         )
@@ -1384,76 +1325,6 @@ async fn effective_access_precedence_and_legacy_fallback() {
     assert_eq!(status, StatusCode::OK, "{editors}");
 
     let body = effective_access_for(&server, &admin, alice_id).await;
-    let folders = body["folders"].as_array().unwrap();
-    let find = |name: &str| {
-        folders
-            .iter()
-            .find(|folder| folder["shareName"] == name)
-            .unwrap_or_else(|| panic!("missing folder {name}: {folders:?}"))
-    };
-    // Strongest grant wins: group read + group write => write.
-    let projects_row = find("Projects");
-    assert_eq!(projects_row["level"], "write", "{projects_row}");
-    let sources = projects_row["sources"].as_array().unwrap();
-    assert!(sources.iter().any(|source| source["kind"] == "group"
-        && source["groupName"] == "Project Editors"
-        && source["rule"] == "write"));
-    // Explicit No Access from a group beats the legacy read membership.
-    let finance_row = find("Finance");
-    assert_eq!(finance_row["level"], "none", "{finance_row}");
-    assert!(finance_row["sources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|source| source["rule"] == "none" && source["groupName"] == "Project Viewers"));
-    // No rules and no legacy membership on Archive: nothing grants access.
-    let archive_row = find("Archive");
-    assert_eq!(archive_row["level"], "none");
-    assert_eq!(archive_row["fallback"], "none");
-
-    // Direct explicit deny beats a stronger group grant.
-    let (status, _, _) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{alice_id}/access-rules"),
-            Some(json!({"folderRules": [{"shareName": "Projects", "rule": "none"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let body = effective_access_for(&server, &admin, alice_id).await;
-    let projects_row = body["folders"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|folder| folder["shareName"] == "Projects")
-        .unwrap();
-    assert_eq!(projects_row["level"], "none");
-    assert!(projects_row["sources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|source| source["kind"] == "direct" && source["rule"] == "none"));
-
-    // A direct read grant does not downgrade a stronger group write grant.
-    let (status, _, _) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{alice_id}/access-rules"),
-            Some(json!({"folderRules": [{"shareName": "Projects", "rule": "read"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let body = effective_access_for(&server, &admin, alice_id).await;
-    let projects_row = body["folders"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|folder| folder["shareName"] == "Projects")
-        .unwrap();
-    assert_eq!(projects_row["level"], "write");
-
     // Application defaults and group grants.
     let apps = body["apps"].as_array().unwrap();
     let app = |id: &str| {
@@ -1461,7 +1332,7 @@ async fn effective_access_precedence_and_legacy_fallback() {
             .find(|entry| entry["appId"] == id)
             .unwrap_or_else(|| panic!("missing app {id}: {apps:?}"))
     };
-    assert_eq!(app("files")["allowed"], true);
+    assert_eq!(app("monitor")["allowed"], false);
     assert_eq!(app("packages")["allowed"], true);
     assert_eq!(app("packages")["readOnly"], false);
     assert_eq!(app("agent")["allowed"], false);
@@ -1792,649 +1663,6 @@ async fn migration_0004_applies_additively_and_preserves_legacy_access() {
     pool.close().await;
 }
 
-#[tokio::test]
-async fn group_folder_and_app_permissions_are_enforced() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    server
-        .create_user("bob", "Bob-Password-123!", Role::User)
-        .await;
-    server
-        .create_user("carol", "Carol-Password-123!", Role::User)
-        .await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let alice = server.login("alice", USER_PASSWORD).await;
-    let bob = server.login("bob", "Bob-Password-123!").await;
-    let carol = server.login("carol", "Carol-Password-123!").await;
-
-    create_share(&server, &admin, "Projects").await;
-    create_share(&server, &admin, "Finance").await;
-
-    // Project Editors: write on Projects, read on Finance (alice).
-    let (status, _, editors) = server
-        .request(
-            "POST",
-            "/api/groups",
-            Some(json!({
-                "name": "Project Editors",
-                "members": [alice.user_id],
-                "folderRules": [
-                    {"shareName": "Projects", "rule": "write"},
-                    {"shareName": "Finance", "rule": "read"}
-                ]
-            })),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{editors}");
-    // Project Viewers: read on Projects (bob).
-    let (status, _, viewers) = server
-        .request(
-            "POST",
-            "/api/groups",
-            Some(json!({
-                "name": "Project Viewers",
-                "members": [bob.user_id],
-                "folderRules": [{"shareName": "Projects", "rule": "read"}]
-            })),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{viewers}");
-    let viewers_id = viewers["id"].as_i64().expect("viewers id");
-    // Analytics Readers: read-only Applications + Backup Center (alice).
-    let (status, _, analytics) = server
-        .request(
-            "POST",
-            "/api/groups",
-            Some(json!({
-                "name": "Analytics Readers",
-                "members": [alice.user_id],
-                "appRules": [
-                    {"appId": "packages", "rule": "allow"}
-                ]
-            })),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{analytics}");
-
-    // Editor can upload into Projects.
-    let (status, bytes) = server
-        .request_raw(
-            "POST",
-            "/api/files/upload?dir=%2Fshared%2FProjects&name=notes.txt",
-            b"group-policy-content".to_vec(),
-            "text/plain",
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "editor upload: {}",
-        String::from_utf8_lossy(&bytes)
-    );
-
-    // Viewer can list, search, preview/download.
-    let (status, _, listing) = server
-        .request(
-            "GET",
-            "/api/files?path=%2Fshared%2FProjects&page=1&perPage=50",
-            None,
-            bob.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "viewer listing: {listing}");
-    assert!(
-        listing["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|entry| entry["name"] == "notes.txt"),
-        "viewer sees the uploaded file: {listing}"
-    );
-    let (status, download) = server
-        .request_raw(
-            "GET",
-            "/api/files/download?path=%2Fshared%2FProjects%2Fnotes.txt",
-            Vec::new(),
-            "application/octet-stream",
-            bob.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(download, b"group-policy-content");
-    let (status, _, search) = server
-        .request(
-            "GET",
-            "/api/files/search?path=%2Fshared%2FProjects&q=notes",
-            None,
-            bob.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "viewer search: {search}");
-
-    // Viewer cannot mutate.
-    for (method, path, body) in [
-        (
-            "POST",
-            "/api/files/rename",
-            json!({"path": "/shared/Projects/notes.txt", "newName": "renamed.txt"}),
-        ),
-        (
-            "POST",
-            "/api/files/mkdir",
-            json!({"path": "/shared/Projects/new"}),
-        ),
-        (
-            "POST",
-            "/api/files/delete",
-            json!({"paths": ["/shared/Projects/notes.txt"]}),
-        ),
-    ] {
-        let (status, _, denied) = server
-            .request(method, path, Some(body), bob.headers_with_csrf())
-            .await;
-        assert_eq!(
-            status,
-            StatusCode::FORBIDDEN,
-            "viewer must not mutate via {path}: {denied}"
-        );
-    }
-    let (status, _) = server
-        .request_raw(
-            "POST",
-            "/api/files/upload?dir=%2Fshared%2FProjects&name=blocked.txt",
-            b"x".to_vec(),
-            "text/plain",
-            bob.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "viewer upload denied");
-
-    // Copy requires write on the destination (viewer only reads both sides).
-    let (status, _, copy) = server
-        .request(
-            "POST",
-            "/api/files/copy",
-            Some(json!({"paths": ["/shared/Projects/notes.txt"], "destDir": "/shared/Finance"})),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert!(
-        status == StatusCode::FORBIDDEN,
-        "editor has read Finance but no write: {status} {copy}"
-    );
-    // Move requires write on both ends.
-    let (status, _, mv) = server
-        .request(
-            "POST",
-            "/api/files/move",
-            Some(json!({"paths": ["/shared/Projects/notes.txt"], "destDir": "/shared/Finance"})),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert!(
-        status == StatusCode::FORBIDDEN,
-        "move needs write on both sides: {status} {mv}"
-    );
-
-    // Carol has no rules: Projects is hidden (roots + direct path 404).
-    let (status, _, roots) = server
-        .request("GET", "/api/files/roots", None, carol.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(
-        !roots
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|root| root["path"] == "/shared/Projects"),
-        "hidden share must not be listed: {roots}"
-    );
-    let (status, _, _) = server
-        .request(
-            "GET",
-            "/api/files?path=%2Fshared%2FProjects&page=1&perPage=50",
-            None,
-            carol.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "hidden share returns 404");
-
-    // Removing the membership revokes access immediately in the signed-in session.
-    let (status, _, _) = server
-        .request(
-            "PUT",
-            &format!("/api/groups/{viewers_id}"),
-            Some(json!({"name": "Project Viewers", "members": []})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let (status, _, _) = server
-        .request(
-            "GET",
-            "/api/files?path=%2Fshared%2FProjects&page=1&perPage=50",
-            None,
-            bob.headers(),
-        )
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::NOT_FOUND,
-        "revoked membership applies immediately"
-    );
-
-    // Group app grants: App Center access for group members.
-    let (status, _, pkgs) = server
-        .request("GET", "/api/packages", None, alice.headers())
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "group grant lists packages: {pkgs}"
-    );
-    let (status, _, pkgs_denied) = server
-        .request("GET", "/api/packages", None, bob.headers())
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::FORBIDDEN,
-        "default packages access denied: {pkgs_denied}"
-    );
-
-    // Direct app denial blocks the API surface even though the default allows it.
-    let (status, _, _) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{}/access-rules", bob.user_id),
-            Some(json!({"appRules": [{"appId": "files", "rule": "none"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let (status, _, _) = server
-        .request("GET", "/api/files/roots", None, bob.headers())
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::FORBIDDEN,
-        "denied File Station blocks the API"
-    );
-
-    // SSE filtering: a denied app receives no events for that app.
-    let (status, _, _) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{}/access-rules", carol.user_id),
-            Some(json!({"appRules": [{"appId": "monitor", "rule": "none"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let request = Request::builder()
-        .method("GET")
-        .uri("/api/events")
-        .header(
-            header::COOKIE,
-            carol.cookie.parse::<axum::http::HeaderValue>().unwrap(),
-        )
-        .body(Body::empty())
-        .unwrap();
-    let response = server.app.clone().oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let seen = tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        collect_sse(response.into_body(), std::time::Duration::from_millis(1200)),
-    )
-    .await
-    .expect("sse timeout");
-    assert!(seen.contains("event: hello"), "expected hello: {seen}");
-    assert!(
-        !seen.contains("event: monitor"),
-        "denied app must not receive monitor events: {seen}"
-    );
-
-    // Allowing the app again re-enables deliveries.
-    let (status, _, _) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{}/access-rules", carol.user_id),
-            Some(json!({"appRules": []})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let request = Request::builder()
-        .method("GET")
-        .uri("/api/events")
-        .header(
-            header::COOKIE,
-            carol.cookie.parse::<axum::http::HeaderValue>().unwrap(),
-        )
-        .body(Body::empty())
-        .unwrap();
-    let response = server.app.clone().oneshot(request).await.unwrap();
-    let seen = tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        collect_sse(response.into_body(), std::time::Duration::from_millis(1200)),
-    )
-    .await
-    .expect("sse timeout");
-    assert!(
-        seen.contains("event: monitor"),
-        "restored app receives monitor events: {seen}"
-    );
-}
-
-// ---------------------------------------------------------------------------
-// Audit hardening regressions (v0.2.0 → v0.3.0)
-// ---------------------------------------------------------------------------
-
-async fn sse_frames_for(server: &TestServer, session: &Session, window_ms: u64) -> String {
-    let request = Request::builder()
-        .method("GET")
-        .uri("/api/events")
-        .header(
-            header::COOKIE,
-            session.cookie.parse::<axum::http::HeaderValue>().unwrap(),
-        )
-        .body(Body::empty())
-        .unwrap();
-    let response = server.app.clone().oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    collect_sse(
-        response.into_body(),
-        std::time::Duration::from_millis(window_ms),
-    )
-    .await
-}
-
-async fn upload_status(
-    server: &TestServer,
-    session: &Session,
-    dir: &str,
-    name: &str,
-) -> StatusCode {
-    let path = format!(
-        "/api/files/upload?dir={}&name={}",
-        urlencode(dir),
-        urlencode(name)
-    );
-    let (status, _) = server
-        .request_raw(
-            "POST",
-            &path,
-            b"fictional content".to_vec(),
-            "text/plain",
-            session.headers_with_csrf(),
-        )
-        .await;
-    status
-}
-
-fn urlencode(value: &str) -> String {
-    value
-        .bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
-/// Effective Access (admin view) must agree with what the API actually lets
-/// each fictional account do: hidden ⇔ 404, read ⇔ list 200 + upload 403,
-/// write ⇔ list 200 + upload 200 — for every (account, folder) pair, including
-/// direct-deny conflicts, legacy ACL rows and a demoted share creator (F6).
-#[tokio::test]
-async fn effective_access_matches_api_decisions_for_every_account() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    for name in ["ada", "ben", "cara", "dina", "erin"] {
-        server.create_user(name, USER_PASSWORD, Role::User).await;
-    }
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let mut sessions = Vec::new();
-    for name in ["ada", "ben", "cara", "dina", "erin"] {
-        sessions.push((name, server.login(name, USER_PASSWORD).await));
-    }
-    let id = |name: &str| {
-        sessions
-            .iter()
-            .find(|(n, _)| *n == name)
-            .map(|(_, s)| s.user_id)
-            .unwrap()
-    };
-
-    let projects = create_share(&server, &admin, "Projects").await;
-    let finance = create_share(&server, &admin, "Finance").await;
-    let _archive = create_share(&server, &admin, "Archive").await;
-    let finance_id = finance["id"].as_str().unwrap().to_string();
-    let projects_id = projects["id"].as_str().unwrap().to_string();
-
-    // Legacy ACL: erin is a write member of Finance (no group rules apply).
-    let (status, _, body) = server
-        .request(
-            "PATCH",
-            &format!("/api/shares/{finance_id}"),
-            Some(json!({"members": [{"userId": id("erin"), "perms": "write"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-
-    for (name, members, folder_rules) in [
-        (
-            "Project Editors",
-            vec![id("ada"), id("dina")],
-            json!([{"shareId": projects_id, "rule": "write"}, {"shareName": "Finance", "rule": "read"}]),
-        ),
-        (
-            "Project Viewers",
-            vec![id("ben")],
-            json!([{"shareName": "Projects", "rule": "read"}, {"shareName": "Finance", "rule": "none"}]),
-        ),
-    ] {
-        let (status, _, body) = server
-            .request(
-                "POST",
-                "/api/groups",
-                Some(json!({"name": name, "members": members, "folderRules": folder_rules})),
-                admin.headers_with_csrf(),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert!(
-            body["folderRules"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|rule| rule["shareId"].is_string() && rule["shareName"].is_string()),
-            "rules return stable ids and current names: {body}"
-        );
-    }
-    // Dina: direct No Access on Projects overrides her group write grant.
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{}/access-rules", id("dina")),
-            Some(
-                json!({"folderRules": [{"shareName": "Projects", "rule": "none"}], "appRules": []}),
-            ),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-
-    let mut checked = 0;
-    for (name, session) in &sessions {
-        let review = effective_access_for(&server, &admin, session.user_id).await;
-        assert_eq!(review["foldersAll"], 3, "{review}");
-        for folder in review["folders"].as_array().unwrap() {
-            let share = folder["shareName"].as_str().unwrap();
-            let level = folder["level"].as_str().unwrap();
-            let dir = format!("/shared/{share}");
-            let (list_status, _, _) = server
-                .request(
-                    "GET",
-                    &format!("/api/files?path={}&page=1&perPage=10", urlencode(&dir)),
-                    None,
-                    session.headers(),
-                )
-                .await;
-            let upload = upload_status(&server, session, &dir, &format!("{name}.txt")).await;
-            match level {
-                "none" => {
-                    assert_eq!(list_status, StatusCode::NOT_FOUND, "{name} {share}");
-                    assert_eq!(upload, StatusCode::NOT_FOUND, "{name} {share}");
-                }
-                "read" => {
-                    assert_eq!(list_status, StatusCode::OK, "{name} {share}");
-                    assert_eq!(upload, StatusCode::FORBIDDEN, "{name} {share}");
-                }
-                "write" | "admin" => {
-                    assert_eq!(list_status, StatusCode::OK, "{name} {share}");
-                    assert_eq!(upload, StatusCode::OK, "{name} {share}");
-                }
-                other => panic!("unexpected level {other}"),
-            }
-            checked += 1;
-        }
-    }
-    assert_eq!(checked, 15, "5 accounts × 3 folders cross-checked");
-
-    // Spot-check the expected decisions and the conflict explanation.
-    let dina = effective_access_for(&server, &admin, id("dina")).await;
-    let dina_projects = dina["folders"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|f| f["shareName"] == "Projects")
-        .unwrap()
-        .clone();
-    assert_eq!(dina_projects["level"], "none");
-    assert_eq!(dina_projects["conflict"]["deniedBy"][0]["kind"], "direct");
-    assert_eq!(
-        dina_projects["conflict"]["overriddenGrants"][0]["groupName"],
-        "Project Editors"
-    );
-    let erin = effective_access_for(&server, &admin, id("erin")).await;
-    let erin_finance = erin["folders"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|f| f["shareName"] == "Finance")
-        .unwrap()
-        .clone();
-    assert_eq!(erin_finance["level"], "write");
-    assert_eq!(erin_finance["fallback"], "legacy-acl");
-
-    // Search, level filter and pagination use the same evaluator.
-    let (status, _, page) = server
-        .request(
-            "GET",
-            &format!(
-                "/api/users/{}/effective-access?q=proj&level=all&page=1&perPage=1",
-                id("ada")
-            ),
-            None,
-            admin.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{page}");
-    assert_eq!(page["foldersTotal"], 1);
-    assert_eq!(page["folders"][0]["shareName"], "Projects");
-    assert_eq!(page["folders"][0]["level"], "write");
-    assert_eq!(
-        page["apps"].as_array().unwrap().len(),
-        6,
-        "apps always complete"
-    );
-    let (_, _, none_only) = server
-        .request(
-            "GET",
-            &format!(
-                "/api/users/{}/effective-access?level=none&perPage=2",
-                id("ben")
-            ),
-            None,
-            admin.headers(),
-        )
-        .await;
-    assert_eq!(
-        none_only["foldersTotal"], 2,
-        "Finance + Archive: {none_only}"
-    );
-    assert_eq!(none_only["levelCounts"]["read"], 1);
-
-    // The caller's own view never lists hidden folders.
-    let ben = &sessions.iter().find(|(n, _)| *n == "ben").unwrap().1;
-    let (status, _, mine) = server
-        .request("GET", "/api/access/me", None, ben.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{mine}");
-    let names: Vec<&str> = mine["folders"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| f["shareName"].as_str().unwrap())
-        .collect();
-    assert_eq!(names, vec!["Projects"]);
-}
-
-/// F6: a former administrator who created a shared folder must not keep an
-/// implicit owner grant after demotion (v0.1.8 never had one).
-#[tokio::test]
-async fn demoted_share_creator_has_no_implicit_access() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server
-        .create_user("frank", USER_PASSWORD, Role::Admin)
-        .await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let frank = server.login("frank", USER_PASSWORD).await;
-    let _share = create_share(&server, &frank, "Frank Projects").await;
-
-    let (status, _, body) = server
-        .request(
-            "PATCH",
-            &format!("/api/users/{}", frank.user_id),
-            Some(json!({"role": "user"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let frank = server.login("frank", USER_PASSWORD).await;
-    let (status, _, _) = server
-        .request(
-            "GET",
-            "/api/files?path=%2Fshared%2FFrank%20Projects&page=1&perPage=10",
-            None,
-            frank.headers(),
-        )
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::NOT_FOUND,
-        "demoted creator keeps no access"
-    );
-    let review = effective_access_for(&server, &admin, frank.user_id).await;
-    assert_eq!(review["folders"][0]["level"], "none", "{review}");
-    assert_ne!(review["folders"][0]["fallback"], "owner");
-}
-
 /// F12/F13 support endpoints: searchable member pages (incl. deactivated
 /// members) and a deletion impact computed with the real evaluator.
 #[tokio::test]
@@ -2456,7 +1684,6 @@ async fn group_members_page_and_deletion_impact() {
                 .id,
         );
     }
-    create_share(&server, &admin, "Projects").await;
     let (status, _, group) = server
         .request(
             "POST",
@@ -2464,7 +1691,6 @@ async fn group_members_page_and_deletion_impact() {
             Some(json!({
                 "name": "Project Editors",
                 "members": ids,
-                "folderRules": [{"shareName": "Projects", "rule": "write"}],
                 "appRules": [{"appId": "packages", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
@@ -2547,14 +1773,10 @@ async fn group_members_page_and_deletion_impact() {
         .await;
     assert_eq!(status, StatusCode::OK, "{impact}");
     assert_eq!(impact["members"], 30);
-    assert_eq!(impact["folderRules"], 1);
+    assert_eq!(impact["folderRules"], 0);
     assert_eq!(impact["appRules"], 1);
     let first = &impact["users"][0];
     let changes = first["changes"].as_array().unwrap();
-    assert!(changes.iter().any(|c| c["kind"] == "folder"
-        && c["resource"] == "Projects"
-        && c["before"] == "write"
-        && c["after"] == "none"));
     assert!(changes.iter().any(|c| c["kind"] == "app"
         && c["resourceId"] == "packages"
         && c["before"] == "allowed"
@@ -2621,7 +1843,7 @@ async fn forced_password_change_is_enforced_server_side() {
     let (status, _, _) = server
         .request(
             "GET",
-            "/api/files?path=%2F&page=1&perPage=5",
+            "/api/monitor/snapshot",
             None,
             gwen.headers(),
         )
@@ -2653,155 +1875,6 @@ async fn open_sse(server: &TestServer, session: &Session) -> Body {
     response.into_body()
 }
 
-/// `file.changed` frames (parsed JSON payloads) found in raw SSE text.
-fn file_changed_frames(raw: &str) -> Vec<Value> {
-    raw.split("\n\n")
-        .filter(|frame| frame.lines().any(|line| line == "event: file.changed"))
-        .filter_map(|frame| {
-            let data: String = frame
-                .lines()
-                .filter_map(|line| line.strip_prefix("data: "))
-                .collect();
-            serde_json::from_str(&data).ok()
-        })
-        .collect()
-}
-
-async fn chunked_upload(server: &TestServer, session: &Session, dir: &str, name: &str) -> Value {
-    let data = b"fictional chunked minutes".to_vec();
-    let (status, _, init) = server
-        .request(
-            "POST",
-            "/api/files/upload/init",
-            Some(json!({"dir": dir, "name": name, "size": data.len()})),
-            session.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "init: {init}");
-    let upload_id = init["uploadId"].as_str().expect("upload id").to_string();
-    let (status, body) = server
-        .request_raw(
-            "POST",
-            &format!("/api/files/upload/chunk?uploadId={upload_id}&offset=0"),
-            data,
-            "application/octet-stream",
-            session.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
-    let (status, _, entry) = server
-        .request(
-            "POST",
-            &format!("/api/files/upload/complete?uploadId={upload_id}"),
-            None,
-            session.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "complete: {entry}");
-    entry
-}
-
-/// The reported workflow: a regular account with write access uploads into
-/// `Projects`; an administrator who can open the folder under the existing
-/// policy (admin bypass, no membership) must receive the update on the open
-/// stream — for plain and chunked uploads — while an account without access
-/// receives nothing, and the payload carries no audience list or the actor's
-/// permission flags.
-#[tokio::test]
-async fn shared_folder_uploads_reach_authorized_admins_over_sse() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server.create_user("ada", USER_PASSWORD, Role::User).await;
-    server.create_user("ben", USER_PASSWORD, Role::User).await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let ada = server.login("ada", USER_PASSWORD).await;
-    let ben = server.login("ben", USER_PASSWORD).await;
-    let share = create_share(&server, &admin, "Projects").await;
-    let share_id = share["id"].as_str().expect("share id").to_string();
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{}/access-rules", ada.user_id),
-            Some(json!({"folderRules": [{"shareId": share_id, "shareName": "Projects", "rule": "write"}], "appRules": []})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-
-    let admin_stream = open_sse(&server, &admin).await;
-    let ben_stream = open_sse(&server, &ben).await;
-    let ada_stream = open_sse(&server, &ada).await;
-
-    assert_eq!(
-        upload_status(&server, &ada, "/shared/Projects", "plain-notes.txt").await,
-        StatusCode::OK
-    );
-    let entry = chunked_upload(&server, &ada, "/shared/Projects", "chunked-notes.txt").await;
-    assert_eq!(entry["path"], "/shared/Projects/chunked-notes.txt");
-
-    let window = std::time::Duration::from_millis(700);
-    let (admin_raw, ben_raw, ada_raw) = tokio::join!(
-        collect_sse(admin_stream, window),
-        collect_sse(ben_stream, window),
-        collect_sse(ada_stream, window),
-    );
-    for (who, raw) in [("admin", &admin_raw), ("ada", &ada_raw)] {
-        let frames = file_changed_frames(raw);
-        for name in ["plain-notes.txt", "chunked-notes.txt"] {
-            let path = format!("/shared/Projects/{name}");
-            let frame = frames
-                .iter()
-                .find(|frame| frame["path"] == path.as_str() && frame["source"] == "api")
-                .unwrap_or_else(|| panic!("{who} did not receive {path}: {raw}"));
-            assert_eq!(frame["paths"], json!(["/shared/Projects"]));
-            assert_eq!(frame["shareId"], share_id.as_str());
-            assert_eq!(frame["userId"], ada.user_id);
-            assert!(
-                frame.get("userIds").is_none(),
-                "audience list leaked: {frame}"
-            );
-            assert!(
-                frame["entry"].get("writable").is_none(),
-                "actor flags leaked: {frame}"
-            );
-        }
-    }
-    assert!(
-        file_changed_frames(&ben_raw).is_empty() && !ben_raw.contains("Projects"),
-        "an account without access must not receive folder updates: {ben_raw}"
-    );
-
-    // A revocation applies to the very next event on an already-open stream.
-    let ada_stream = open_sse(&server, &ada).await;
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{}/access-rules", ada.user_id),
-            Some(json!({"folderRules": [{"shareId": share_id, "rule": "none"}], "appRules": []})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let admin_stream = open_sse(&server, &admin).await;
-    assert_eq!(
-        upload_status(&server, &admin, "/shared/Projects", "after-revoke.txt").await,
-        StatusCode::OK
-    );
-    let (admin_raw, ada_raw) = tokio::join!(
-        collect_sse(admin_stream, window),
-        collect_sse(ada_stream, window)
-    );
-    assert!(file_changed_frames(&admin_raw)
-        .iter()
-        .any(|frame| frame["path"] == "/shared/Projects/after-revoke.txt"));
-    assert!(
-        !ada_raw.contains("after-revoke.txt"),
-        "a revoked account must not receive later folder updates: {ada_raw}"
-    );
-}
-
 /// A stream opened after the server began shutting down ends immediately,
 /// and open streams end on shutdown (restarts are not held by browsers).
 #[tokio::test]
@@ -2829,16 +1902,12 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
         .create_user("admin", ADMIN_PASSWORD, Role::Admin)
         .await;
     let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let projects = create_share(&server, &admin, "Projects").await;
-    let _finance = create_share(&server, &admin, "Finance").await;
-    let projects_id = projects["id"].as_str().expect("share id").to_string();
     let (status, _, group) = server
         .request(
             "POST",
             "/api/groups",
             Some(json!({
                 "name": "Designers",
-                "folderRules": [{"shareName": "Projects", "rule": "read"}],
                 "appRules": [{"appId": "packages", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
@@ -2862,20 +1931,12 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
     for (case, extra) in [
         ("unknown group", json!({"groupIds": [group_id, 987_654]})),
         (
-            "unknown share",
-            json!({"folderRules": [{"shareName": "Missing", "rule": "read"}]}),
-        ),
-        (
-            "bad folder rule",
-            json!({"folderRules": [{"shareId": projects_id, "rule": "everything"}]}),
-        ),
-        (
             "unknown application",
             json!({"appRules": [{"appId": "rootshell", "rule": "allow"}]}),
         ),
         (
             "bad application rule",
-            json!({"appRules": [{"appId": "files", "rule": "write"}]}),
+            json!({"appRules": [{"appId": "monitor", "rule": "write"}]}),
         ),
     ] {
         let mut body = json!({"username": "erin", "password": "Erin-Password-123!"});
@@ -2887,7 +1948,6 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{case}: {response}");
         assert_eq!(user_count(&server).await, before, "{case} created a user");
-        assert!(!server.state.config.home_for("erin").exists(), "{case}");
     }
 
     let (status, _, created) = server
@@ -2902,13 +1962,9 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
                 "quotaBytes": 5 * 1024 * 1024 * 1024_i64,
                 "mustChangePassword": true,
                 "groupIds": [group_id, group_id],
-                "folderRules": [
-                    {"shareId": projects_id, "rule": "write"},
-                    {"shareName": "Finance", "rule": "none"}
-                ],
                 "appRules": [
                     {"appId": "monitor", "rule": "none"},
-                    {"appId": "files", "rule": "inherit"}
+                    {"appId": "logs", "rule": "inherit"}
                 ]
             })),
             admin.headers_with_csrf(),
@@ -2939,14 +1995,6 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
         )
         .await;
     assert_eq!(
-        rules["folderRules"],
-        json!([
-            {"shareId": rules["folderRules"][0]["shareId"], "shareName": "Finance", "rule": "none"},
-            {"shareId": projects_id, "shareName": "Projects", "rule": "write"}
-        ]),
-        "{rules}"
-    );
-    assert_eq!(
         rules["appRules"],
         json!([{"appId": "monitor", "rule": "none"}]),
         "inherit rules are not stored: {rules}"
@@ -2954,17 +2002,6 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
 
     // The new account's effective access combines the group and its own rules.
     let access = effective_access_for(&server, &admin, erin_id).await;
-    let folder = |name: &str| {
-        access["folders"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["shareName"] == name)
-            .cloned()
-            .unwrap_or_else(|| panic!("missing {name}: {access}"))
-    };
-    assert_eq!(folder("Projects")["level"], "write");
-    assert_eq!(folder("Finance")["level"], "none");
     let app = |id: &str| {
         access["apps"]
             .as_array()
@@ -2980,7 +2017,7 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
     // The forced password change applies at the first sign-in.
     let erin = server.login("erin", "Erin-Password-123!").await;
     let (status, _, _) = server
-        .request("GET", "/api/shares", None, erin.headers())
+        .request("GET", "/api/monitor/snapshot", None, erin.headers())
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "password change comes first");
 
@@ -2993,7 +2030,6 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
     .unwrap();
     assert!(detail.contains("mustChangePassword=true"), "{detail}");
     assert!(detail.contains("groups=[Designers]"), "{detail}");
-    assert!(detail.contains("Projects=write"), "{detail}");
     assert!(detail.contains("app:monitor=none"), "{detail}");
 
     // An account can be created disabled; it cannot sign in until enabled.
@@ -3303,117 +2339,6 @@ async fn access_decisions_are_not_shared_between_servers() {
 }
 
 #[tokio::test]
-async fn host_api_reads_and_writes_files_as_they_are() {
-    let server = TestServer::start().await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    let id = server.user_id("alice").await;
-    let host = astermon::apphost::host_api::routes().with_state(server.state.clone());
-    let call = |method: &str, uri: String, body: Body| {
-        let host = host.clone();
-        let request = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(body)
-            .expect("request");
-        async move {
-            let response = host.oneshot(request).await.expect("response");
-            let status = response.status();
-            let bytes = response
-                .into_body()
-                .collect()
-                .await
-                .expect("body")
-                .to_bytes();
-            (status, bytes.to_vec())
-        }
-    };
-    // Bytes that are not text, written and read back as they are.
-    let bytes: Vec<u8> = (0..=255u8).cycle().take(70_000).collect();
-    let (status, answer) = call(
-        "PUT",
-        format!("/v1/files/bytes?userId={id}&path=%2Fdocs%2Fa.bin"),
-        Body::from(bytes.clone()),
-    )
-    .await;
-    assert_eq!(
-        status,
-        StatusCode::NOT_FOUND,
-        "{}",
-        String::from_utf8_lossy(&answer)
-    );
-    let (status, _) = call(
-        "POST",
-        "/v1/files/mkdir".into(),
-        Body::from(json!({"userId": id, "path": "/docs"}).to_string()),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let (status, answer) = call(
-        "PUT",
-        format!("/v1/files/bytes?userId={id}&path=%2Fdocs%2Fa.bin"),
-        Body::from(bytes.clone()),
-    )
-    .await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "{}",
-        String::from_utf8_lossy(&answer)
-    );
-    let written: Value = serde_json::from_slice(&answer).unwrap();
-    assert_eq!(written["existed"], false);
-    assert_eq!(written["entry"]["path"], "/docs/a.bin");
-    let (status, read) = call(
-        "POST",
-        "/v1/files/bytes".into(),
-        Body::from(json!({"userId": id, "path": "/docs/a.bin"}).to_string()),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(read, bytes);
-    let (status, answer) = call(
-        "PUT",
-        format!("/v1/files/bytes?userId={id}&path=%2Fdocs%2Fa.bin"),
-        Body::from(vec![1u8, 2, 3]),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        serde_json::from_slice::<Value>(&answer).unwrap()["existed"],
-        true
-    );
-    let (_, read) = call(
-        "POST",
-        "/v1/files/bytes".into(),
-        Body::from(json!({"userId": id, "path": "/docs/a.bin"}).to_string()),
-    )
-    .await;
-    assert_eq!(read, vec![1u8, 2, 3]);
-    // Outside the account's files: refused.
-    let (status, _) = call(
-        "POST",
-        "/v1/files/bytes".into(),
-        Body::from(json!({"userId": id, "path": "/../etc/passwd"}).to_string()),
-    )
-    .await;
-    assert!(status.is_client_error(), "{status}");
-
-    assert_eq!(
-        astermon::apphost::host_api::local_url("0.0.0.0:8720".parse().unwrap()),
-        "http://127.0.0.1:8720"
-    );
-    assert_eq!(
-        astermon::apphost::host_api::local_url("[::]:9000".parse().unwrap()),
-        "http://[::1]:9000"
-    );
-    assert_eq!(
-        astermon::apphost::host_api::local_url("127.0.0.1:18748".parse().unwrap()),
-        "http://127.0.0.1:18748"
-    );
-}
-
-#[tokio::test]
 async fn window_sessions_show_one_window_and_end() {
     let server = TestServer::start().await;
     server.create_user("alice", USER_PASSWORD, Role::User).await;
@@ -3476,9 +2401,9 @@ async fn window_sessions_show_one_window_and_end() {
     changing.insert(header::ORIGIN, local.parse().unwrap());
     let (status, _, body) = server
         .request(
-            "POST",
-            "/api/files/mkdir",
-            Some(json!({"path": "/from-window"})),
+            "PUT",
+            "/api/appearance",
+            Some(json!({"theme": "dark"})),
             changing,
         )
         .await;
@@ -3516,165 +2441,6 @@ async fn window_sessions_show_one_window_and_end() {
         .unwrap();
     let (status, _) = call("POST", format!("/v1/users/{id}/window-sessions")).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-}
-
-/// A group's shared workspace: one switch gives its members a shared folder
-/// they read and write, first in File Station, told to apps through the
-/// host API; turning it off keeps the folder and its files.
-#[tokio::test]
-async fn group_shared_workspace_gives_members_one_folder() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    server
-        .create_user("bob", "Bob-Password-123!", Role::User)
-        .await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let alice = server.login("alice", USER_PASSWORD).await;
-    let bob = server.login("bob", "Bob-Password-123!").await;
-    let _other = create_share(&server, &admin, "Archive").await;
-    let roots = |session: &Session| {
-        let headers = session.headers();
-        let server = &server;
-        async move {
-            let (status, _, body) = server
-                .request("GET", "/api/files/roots", None, headers)
-                .await;
-            assert_eq!(status, StatusCode::OK, "{body}");
-            body.as_array().cloned().unwrap()
-        }
-    };
-
-    // On when the group is made: the folder is made, members write in it.
-    let (status, _, group) = server
-        .request(
-            "POST",
-            "/api/groups",
-            Some(json!({"name": "DEVELOPER", "members": [alice.user_id], "sharedWorkspace": true})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{group}");
-    let group_id = group["id"].as_i64().unwrap();
-    assert_eq!(group["workspace"]["path"], "/shared/DEVELOPER");
-    assert_eq!(group["workspace"]["shareName"], "DEVELOPER");
-    let share_id = group["workspace"]["shareId"].as_str().unwrap().to_string();
-    assert_eq!(group["folderRules"][0]["shareName"], "DEVELOPER");
-    assert_eq!(group["folderRules"][0]["rule"], "write");
-    let mine = roots(&alice).await;
-    assert_eq!(
-        mine[0]["name"], "DEVELOPER",
-        "first in File Station: {mine:?}"
-    );
-    assert_eq!(mine[0]["group"], "DEVELOPER");
-    assert_eq!(mine[0]["perms"], "write");
-    assert_eq!(mine[1]["kind"], "home");
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/files/mkdir",
-            Some(json!({"path": "/shared/DEVELOPER/src"})),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "a member writes there: {body}");
-    assert!(
-        !roots(&bob).await.iter().any(|r| r["name"] == "DEVELOPER"),
-        "others see none of it"
-    );
-    let host = astermon::apphost::host_api::routes().with_state(server.state.clone());
-    let answer = {
-        let request = Request::builder()
-            .method("GET")
-            .uri("/v1/groups")
-            .body(Body::empty())
-            .unwrap();
-        let response = host.clone().oneshot(request).await.unwrap();
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        serde_json::from_slice::<Value>(&bytes).unwrap()
-    };
-    assert_eq!(
-        answer["groups"][0]["workspace"], "/shared/DEVELOPER",
-        "{answer}"
-    );
-
-    // Its folder stays Read & Write for members whatever the rules say.
-    let (status, _, group) = server
-        .request(
-            "PUT",
-            &format!("/api/groups/{group_id}"),
-            Some(json!({"name": "DEVELOPER", "members": [alice.user_id], "folderRules": []})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{group}");
-    assert_eq!(group["workspace"]["shareId"], share_id.as_str());
-    assert_eq!(group["folderRules"][0]["rule"], "write");
-
-    // Off: the space closes, the folder and its files stay.
-    let (status, _, group) = server
-        .request(
-            "PUT",
-            &format!("/api/groups/{group_id}"),
-            Some(json!({"name": "DEVELOPER", "members": [alice.user_id], "folderRules": [{"shareName": "DEVELOPER", "rule": "write"}], "sharedWorkspace": false})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{group}");
-    assert_eq!(group["workspace"], Value::Null);
-    let mine = roots(&alice).await;
-    assert_eq!(mine[0]["kind"], "home");
-    assert!(mine
-        .iter()
-        .any(|r| r["name"] == "DEVELOPER" && r.get("group").is_none()));
-    let (status, _, body) = server
-        .request(
-            "GET",
-            "/api/files/stat?path=%2Fshared%2FDEVELOPER%2Fsrc",
-            None,
-            alice.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "its files stay: {body}");
-
-    // On again: the same folder.
-    let (_, _, group) = server
-        .request(
-            "PUT",
-            &format!("/api/groups/{group_id}"),
-            Some(json!({"name": "DEVELOPER", "members": [alice.user_id], "sharedWorkspace": true})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(group["workspace"]["shareId"], share_id.as_str());
-
-    // A group named like a shared folder takes that folder.
-    let (status, _, group) = server
-        .request(
-            "POST",
-            "/api/groups",
-            Some(json!({"name": "archive", "members": [bob.user_id], "sharedWorkspace": true})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{group}");
-    assert_eq!(group["workspace"]["shareName"], "Archive");
-    // A name no folder can have is refused before anything is saved.
-    let (status, _, _) = server
-        .request(
-            "POST",
-            "/api/groups",
-            Some(json!({"name": "..", "sharedWorkspace": true})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (_, _, list) = server
-        .request("GET", "/api/groups?perPage=50", None, admin.headers())
-        .await;
-    assert_eq!(list["total"], 2, "{list}");
 }
 
 /// Control Panel → Update: administrators see this version and the latest
@@ -3743,34 +2509,18 @@ async fn control_panel_is_always_available_to_users_with_restricted_endpoints() 
     assert!(summary.get("database").is_none());
     assert!(summary.get("counts").is_none());
     assert!(summary["server"].get("dataDir").is_none());
-    assert!(summary["server"].get("storageDir").is_none());
 
     let (status, _, comps) = server
         .request("GET", "/api/system/components", None, alice.headers())
         .await;
     assert_eq!(status, StatusCode::OK, "{comps}");
-    let storage_comp = comps["components"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "storage")
-        .unwrap();
-    assert!(
-        !storage_comp["detail"]
-            .as_str()
-            .unwrap_or("")
-            .contains(&server.state.config.storage_dir.display().to_string()),
-        "non-admin must not see raw server paths: {storage_comp}"
-    );
 
     // Admin-only Control Panel endpoints remain strictly forbidden to regular users.
     for (method, path) in [
         ("GET", "/api/system/info"),
         ("GET", "/api/settings"),
-        ("GET", "/api/settings/storage"),
         ("GET", "/api/users"),
         ("GET", "/api/groups"),
-        ("GET", "/api/shares"),
     ] {
         let (status, _, _) = server.request(method, path, None, alice.headers()).await;
         assert_eq!(

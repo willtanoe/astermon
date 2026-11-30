@@ -367,7 +367,6 @@ mod tests {
             None,
             FileConfig {
                 data_dir: Some(dir.join("data")),
-                storage_dir: Some(dir.join("storage")),
                 monitor_interval_secs: Some(300),
                 ..Default::default()
             },
@@ -505,7 +504,7 @@ mod tests {
         assert_eq!(body["widgetsCustomized"], false);
         assert_eq!(
             body["taskbarPins"],
-            json!(["files", "monitor", "controlpanel"])
+            json!(["monitor", "controlpanel"])
         );
         assert_eq!(body["limits"]["maxBytes"], appearance::MAX_UPLOAD_BYTES);
         assert_eq!(
@@ -544,18 +543,18 @@ mod tests {
             &app,
             Method::PUT,
             "/api/appearance",
-            json!({"taskbarPins": ["logs", "files"]}),
+            json!({"taskbarPins": ["logs", "monitor"]}),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["taskbarPins"], json!(["logs", "files"]));
+        assert_eq!(body["taskbarPins"], json!(["logs", "monitor"]));
 
         // Persisted across requests.
         let (status, body) = json_call(&app, Method::GET, "/api/appearance", Value::Null).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["theme"], "dark");
         assert_eq!(body["wallpaper"]["builtinId"], "forest-mist");
-        assert_eq!(body["taskbarPins"], json!(["logs", "files"]));
+        assert_eq!(body["taskbarPins"], json!(["logs", "monitor"]));
 
         // Invalid payloads are rejected with our JSON error shape.
         for payload in [
@@ -569,7 +568,7 @@ mod tests {
             json!({"wallpaper": {"overlay": -1}}),
             json!({"wallpaper": {"kind": "upload"}}),
             json!({"taskbarPins": ["weather"]}),
-            json!({"taskbarPins": ["files", "files"]}),
+            json!({"taskbarPins": ["monitor", "monitor"]}),
         ] {
             let (status, body) = json_call(&app, Method::PUT, "/api/appearance", payload).await;
             assert_eq!(

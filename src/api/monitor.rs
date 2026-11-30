@@ -136,7 +136,6 @@ mod tests {
             crate::config::Config::from_parts(None, crate::config::FileConfig::default(), |_| None)
                 .unwrap();
         cfg.data_dir = dir.join("data");
-        cfg.storage_dir = dir.join("storage");
         cfg.monitor_interval_secs = 1;
         cfg.db_max_connections = 2;
         cfg.job_concurrency = 1;

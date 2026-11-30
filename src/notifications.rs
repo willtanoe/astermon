@@ -415,7 +415,6 @@ pub async fn notify_job_outcome(
 ) {
     let (app_id, app_name, action_label) = match job_kind {
         k if k.starts_with("package") => ("packages", "App Center", "Package task"),
-        k if k.starts_with("file") => ("files", "File Station", "File operation"),
         _ => ("system", "Astermon", "Background task"),
     };
 

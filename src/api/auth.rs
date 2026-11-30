@@ -322,7 +322,6 @@ pub struct PermissionsDto {
 pub struct Features {
     pub monitor: bool,
     pub activity_logs: bool,
-    pub file_station: bool,
 }
 
 /// GET /api/auth/me
@@ -363,7 +362,6 @@ pub async fn me(State(state): State<AppState>, user: AuthUser) -> AppResult<Json
         features: Features {
             monitor: allowed("monitor"),
             activity_logs: allowed("logs"),
-            file_station: allowed("files"),
         },
         permissions: PermissionsDto { apps, groups },
         server_time: db::now_ms(),

@@ -17,9 +17,7 @@ use crate::{access, auth::AuthUser, error::AppError, state::AppState};
 
 /// API path prefixes mapped to the stable application ids.
 pub fn app_for_path(path: &str) -> Option<&'static str> {
-    if path == "/api/files" || path.starts_with("/api/files/") {
-        Some("files")
-    } else if path == "/api/monitor" || path.starts_with("/api/monitor/") {
+    if path == "/api/monitor" || path.starts_with("/api/monitor/") {
         Some("monitor")
     } else if path == "/api/logs" || path.starts_with("/api/logs/") {
         Some("logs")
@@ -86,8 +84,7 @@ mod tests {
 
     #[test]
     fn maps_api_prefixes_to_apps() {
-        assert_eq!(app_for_path("/api/files"), Some("files"));
-        assert_eq!(app_for_path("/api/files/upload/init"), Some("files"));
+        assert_eq!(app_for_path("/api/files"), None);
         assert_eq!(app_for_path("/api/monitor/snapshot"), Some("monitor"));
         assert_eq!(app_for_path("/api/logs"), Some("logs"));
         assert_eq!(

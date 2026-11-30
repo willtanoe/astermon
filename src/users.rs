@@ -117,7 +117,7 @@ pub async fn create(
 #[allow(clippy::too_many_arguments)]
 pub async fn create_with_access(
     pool: &SqlitePool,
-    cfg: &Config,
+    _cfg: &Config,
     username: &str,
     password: &str,
     role: Role,
@@ -134,7 +134,7 @@ pub async fn create_with_access(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| username.clone());
-    let quota = quota_bytes.unwrap_or(cfg.default_quota_bytes as i64).max(0);
+    let quota = quota_bytes.unwrap_or(0).max(0);
 
     let existing: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE username = ?")
         .bind(&lower)
@@ -211,15 +211,6 @@ pub async fn create_with_access(
         .await?;
     }
     tx.commit().await?;
-
-    // Home directory: 0700, owned by the service account running the server.
-    let home = cfg.home_for(&lower);
-    std::fs::create_dir_all(&home)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700));
-    }
 
     find_by_id(pool, id)
         .await?
@@ -598,7 +589,6 @@ mod tests {
             None,
             crate::config::FileConfig {
                 data_dir: Some(dir.join("data")),
-                storage_dir: Some(dir.join("storage")),
                 ..Default::default()
             },
             |_| None,
@@ -635,14 +625,13 @@ mod tests {
         .unwrap_err();
         assert!(matches!(err, AppError::BadRequest(_)), "{err:?}");
         assert!(find_by_username(&pool, "frank").await.unwrap().is_none());
-        assert!(!cfg.home_for("frank").exists());
 
         let options = InitialAccess {
             active: false,
             must_change_password: true,
             app_rules: vec![
                 ("monitor".into(), "none".into()),
-                ("files".into(), "inherit".into()),
+                ("logs".into(), "inherit".into()),
             ],
             ..InitialAccess::default()
         };
@@ -702,7 +691,6 @@ mod tests {
         .unwrap();
         assert_eq!(user.username, "alice");
         assert_eq!(user.role, Role::Admin);
-        assert!(cfg.home_for("alice").is_dir());
         assert!(find_by_username(&pool, "ALICE").await.unwrap().is_some());
         assert!(validate_username("alice").is_ok());
         let dup = create(

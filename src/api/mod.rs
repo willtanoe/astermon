@@ -12,7 +12,6 @@ pub mod appearance;
 pub mod auth;
 pub mod desktop;
 pub mod events;
-pub mod files;
 pub mod groups;
 pub mod jobs;
 pub mod logs;
@@ -40,7 +39,6 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .merge(logs::routes())
         .merge(jobs::routes())
         .merge(system::protected_routes())
-        .merge(files::routes())
         .merge(groups::routes())
         .merge(appearance::routes())
         .merge(notifications::routes())

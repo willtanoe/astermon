@@ -22,7 +22,6 @@ export interface User {
 export interface Features {
   monitor: boolean;
   activityLogs: boolean;
-  fileStation: boolean;
 }
 
 export interface MeResponse {
@@ -207,7 +206,6 @@ export interface Bootstrap {
   setupTokenRequired: boolean;
   registrationEnabled: boolean;
   authenticated?: boolean;
-  maxUploadBytes: number;
   sessionTtlHours: number;
   serverTime: number;
 }
@@ -423,17 +421,12 @@ export interface Settings {
   siteName: string;
   loginMessage: string;
   auditRetentionDays: number;
-  trashRetentionDays: number;
-  defaultQuotaBytes: number;
   config: {
     bind: string;
     publicUrl: string | null;
     dataDir: string;
-    storageDir: string;
     sessionTtlHours: number;
     monitorIntervalSecs: number;
-    maxUploadBytes: number;
-    dockerEnabled: boolean;
     secureCookies: boolean;
     registrationEnabled: boolean;
     readOnly: string[];

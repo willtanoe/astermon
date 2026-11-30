@@ -9,7 +9,7 @@ test("hello starts a fresh cursor even when it is lower (server restarted)", () 
   const cursor = acceptSequence(19, "hello", "1", { seq: 1 });
   assert.equal(cursor, 1);
   // The upload event of the new process is then delivered.
-  assert.equal(acceptSequence(cursor!, "file.changed", "7", {}), 7);
+  assert.equal(acceptSequence(cursor!, "audit.entry", "7", {}), 7);
 });
 
 test("hello without a payload falls back to the frame id", () => {
@@ -18,11 +18,11 @@ test("hello without a payload falls back to the frame id", () => {
 });
 
 test("id jumps are not gaps: events filtered for this account are skipped server-side", () => {
-  assert.equal(acceptSequence(10, "file.changed", "25", {}), 25);
+  assert.equal(acceptSequence(10, "audit.entry", "25", {}), 25);
 });
 
 test("older frames on the same connection are dropped", () => {
-  assert.equal(acceptSequence(30, "file.changed", "29", {}), null);
+  assert.equal(acceptSequence(30, "audit.entry", "29", {}), null);
 });
 
 test("the initial monitor snapshot shares the hello id and is kept", () => {
