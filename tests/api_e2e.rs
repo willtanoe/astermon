@@ -674,8 +674,7 @@ async fn terminal_is_for_administrators_and_off_until_enabled() {
     assert_eq!(body["enableCommand"], "sudo astermon terminal enable");
     // (Cross-site WebSockets: `api::terminal::same_origin`, unit tested.)
 
-    // An administrator grants Terminal to alice: she gets a sandbox, which
-    // needs Docker (not running here).
+    // An administrator grants Terminal to alice: non-admin sandbox is removed, so she gets FORBIDDEN.
     let alice_id = server.user_id("alice").await;
     let (status, _, body) = server
         .request(
@@ -686,14 +685,10 @@ async fn terminal_is_for_administrators_and_off_until_enabled() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let (status, _, body) = server
+    let (status, _, _) = server
         .request("GET", "/api/terminal", None, alice.headers())
         .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["mode"], "sandbox");
-    assert_eq!(body["available"], false);
-    assert_eq!(body["reason"], "docker");
-    assert_eq!(body.get("enableCommand"), None);
+    assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
@@ -2445,7 +2440,7 @@ async fn effective_access_matches_api_decisions_for_every_account() {
     assert_eq!(page["folders"][0]["level"], "write");
     assert_eq!(
         page["apps"].as_array().unwrap().len(),
-        9,
+        8,
         "apps always complete"
     );
     let (_, _, none_only) = server
@@ -3741,16 +3736,8 @@ async fn host_api_4_keeps_commands_by_run_id() {
             json!({"userId": id, "command": "true", "timeoutSecs": 5, "runId": "a b"}),
         ),
         (
-            "/v1/sandbox/run",
-            json!({"userId": id, "command": "true", "timeoutSecs": 5, "runId": ""}),
-        ),
-        (
             "/v1/terminal/run-result",
             json!({"userId": id, "runId": "x".repeat(65), "waitSecs": 0}),
-        ),
-        (
-            "/v1/sandbox/run-result",
-            json!({"userId": id, "runId": "a/b", "waitSecs": 0}),
         ),
     ] {
         let (status, answer) = call("POST", path, body).await;
@@ -4011,61 +3998,6 @@ async fn update_center_shows_releases_and_needs_the_root_helper() {
         )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-}
-
-#[tokio::test]
-async fn studio_projects_are_announced_to_their_owner() {
-    use astermon::events::EventScope;
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/files/mkdir",
-            Some(json!({"path": "/site"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert!(status.is_success(), "{body}");
-    let mut rx = server.state.events.subscribe();
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/studio/projects",
-            Some(json!({"name": "Site", "folder": "/site", "mode": "static"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let id = body["project"]["id"]
-        .as_str()
-        .expect("project id")
-        .to_string();
-    let events = drain_events(&mut rx, std::time::Duration::from_millis(300)).await;
-    let created = events
-        .iter()
-        .find(|e| e.kind == "studio.changed")
-        .expect("studio.changed on create");
-    assert_eq!(created.data["projectId"], id.as_str());
-    assert_eq!(created.data["reason"], "created");
-    assert_eq!(created.scope, EventScope::UserAndAdmin(admin.user_id));
-
-    let (status, _, body) = server
-        .request(
-            "DELETE",
-            &format!("/api/studio/projects/{id}"),
-            None,
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert!(status.is_success(), "{body}");
-    let events = drain_events(&mut rx, std::time::Duration::from_millis(300)).await;
-    assert!(events
-        .iter()
-        .any(|e| e.kind == "studio.changed" && e.data["reason"] == "deleted"));
 }
 
 #[tokio::test]

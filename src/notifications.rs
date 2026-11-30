@@ -419,7 +419,6 @@ pub async fn notify_job_outcome(
         k if k.starts_with("docker") || k.starts_with("app.") => {
             ("applications", "Docker", "Application task")
         }
-        k if k.starts_with("studio") => ("studio", "Sandbox Studio", "Sandbox Studio"),
         _ => ("system", "Astermon", "Background task"),
     };
 

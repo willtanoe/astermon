@@ -40,7 +40,6 @@ pub const APP_IDS: &[&str] = &[
     "logs",
     "controlpanel",
     "terminal",
-    "studio",
     "agent",
 ];
 
@@ -213,7 +212,6 @@ pub fn app_label(app_id: &str) -> String {
         "logs" => "Activity Logs",
         "controlpanel" => "Control Panel",
         "terminal" => "Terminal",
-        "studio" => "Sandbox Studio",
         "agent" => "AI Agent",
         _ => {
             return package_app(app_id)
@@ -235,10 +233,7 @@ pub fn app_description(app_id: &str) -> String {
         "logs" => "Audit trail of sign-ins, file operations and administrative actions.",
         "controlpanel" => "Profile, users, shared folders, storage and system settings.",
         "terminal" => {
-            "Shells: root on this server for administrators, a private sandbox for others."
-        }
-        "studio" => {
-            "Run, preview and deploy web or desktop apps to /app/<name>, or package them as Astermon apps."
+            "Shells: root on this server for administrators."
         }
         "agent" => {
             "Chat with AI agents on the models your administrator sets up: Claude, GPT, DeepSeek, OpenRouter, local models and more."
@@ -277,7 +272,7 @@ fn app_default_read_only(_app_id: &str) -> bool {
 /// administrator-only); members granted Terminal get shells in their own
 /// sandbox container (`crate::sandbox`), never on the server itself.
 fn app_grant_manages(app_id: &str) -> bool {
-    matches!(app_id, "packages" | "terminal" | "studio" | "agent") || package_app(app_id).is_some()
+    matches!(app_id, "packages" | "terminal" | "agent") || package_app(app_id).is_some()
 }
 
 /// Whether an explicit group allow is read-only for this application.
@@ -1103,10 +1098,7 @@ pub fn event_app(kind: &str, data: &serde_json::Value) -> Option<&'static str> {
         }
         "package.changed" | "package.catalog" => Some("packages"),
         "audit.created" => Some("logs"),
-        "user.changed" | "settings.changed" | "group.changed" => {
-            Some("controlpanel")
-        }
-        "studio.changed" | "studio.logs" => Some("studio"),
+        "user.changed" | "settings.changed" | "group.changed" => Some("controlpanel"),
         "terminal.changed" => Some("terminal"),
         "ai.delta" | "ai.message" | "ai.conversation" | "ai.config" => Some("agent"),
         "job.queued" | "job.start" | "job.progress" | "job.done" | "job.failed"
@@ -1324,13 +1316,10 @@ mod tests {
         );
         assert_eq!(event_app("access.changed", &serde_json::json!({})), None);
         assert_eq!(event_app("session.changed", &serde_json::json!({})), None);
-        for (kind, app) in [
-            ("studio.changed", "studio"),
-            ("studio.logs", "studio"),
-            ("terminal.changed", "terminal"),
-        ] {
-            assert_eq!(event_app(kind, &serde_json::json!({})), Some(app), "{kind}");
-        }
+        assert_eq!(
+            event_app("terminal.changed", &serde_json::json!({})),
+            Some("terminal")
+        );
     }
 
     #[test]

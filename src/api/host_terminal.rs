@@ -43,7 +43,6 @@ use crate::{
     db,
     docker::exec::{clamp_size, read_frame, write_frame, Frame},
     error::{AppError, AppResult},
-    sandbox,
     state::AppState,
     terminal::{valid_session_id, HostSession, TerminalClient, TerminalError, MAX_SESSIONS},
 };
@@ -80,11 +79,8 @@ impl Mode {
         }
     }
 
-    fn client(self, state: &AppState) -> TerminalClient {
-        match self {
-            Self::Root => TerminalClient::default(),
-            Self::Sandbox => sandbox::client(&state.config),
-        }
+    fn client(self, _state: &AppState) -> TerminalClient {
+        TerminalClient::default()
     }
 
     fn as_str(self) -> &'static str {
@@ -95,11 +91,10 @@ impl Mode {
     }
 }
 
-/// Non-administrators reach these routes only with the app granted (the app
-/// policy middleware); this repeats the check for the record.
-async fn require_access(state: &AppState, user: &AuthUser) -> AppResult<Mode> {
+/// Only administrators have terminal access now that sandbox containers are removed.
+async fn require_access(_state: &AppState, user: &AuthUser) -> AppResult<Mode> {
     let mode = Mode::of(user);
-    if mode == Mode::Sandbox && !sandbox::allowed(&state.db, user.id).await {
+    if mode == Mode::Sandbox {
         return Err(AppError::Forbidden(
             "Terminal is not available to your account",
         ));
@@ -107,13 +102,7 @@ async fn require_access(state: &AppState, user: &AuthUser) -> AppResult<Mode> {
     Ok(mode)
 }
 
-/// Sandboxes are containers: refused while Docker is turned off.
-fn require_docker(state: &AppState, mode: Mode) -> AppResult<()> {
-    if mode == Mode::Sandbox && !state.config.docker_enabled {
-        return Err(AppError::Unavailable(
-            "Terminal needs Docker, which is turned off in this server's settings.".into(),
-        ));
-    }
+fn require_docker(_state: &AppState, _mode: Mode) -> AppResult<()> {
     Ok(())
 }
 
@@ -181,70 +170,16 @@ async fn root_overview(user: &AuthUser) -> AppResult<Json<Value>> {
     })))
 }
 
-async fn sandbox_overview(state: &AppState, user: &AuthUser) -> AppResult<Json<Value>> {
-    if !state.config.docker_enabled {
-        return Ok(Json(json!({
-            "available": false,
-            "mode": "sandbox",
-            "reason": "docker",
-            "message": "Terminal needs Docker, which is turned off in this server's settings.",
-        })));
-    }
-    let client = sandbox::client(&state.config);
-    let status = match client.status().await {
-        Ok(status) => status,
-        Err(TerminalError::Off) => {
-            return Ok(Json(json!({
-                "available": false,
-                "mode": "sandbox",
-                "reason": "docker",
-                "message": "Terminal needs Docker on this server, and it is not running.",
-            })))
-        }
-        Err(error) => {
-            return Ok(Json(json!({
-                "available": false,
-                "mode": "sandbox",
-                "reason": "error",
-                "message": error.to_string(),
-            })))
-        }
-    };
-    let sessions = client
-        .list(user.id)
-        .await
-        .map_err(|e| helper_error(Mode::Sandbox, e))?;
-    Ok(Json(json!({
-        "available": true,
-        "mode": "sandbox",
-        "shellUser": user.username.to_ascii_lowercase(),
-        "image": status["image"],
-        "imageError": status["imageError"],
-        "limits": {
-            "memoryMb": status["memoryMb"],
-            "cpus": status["cpus"],
-            "network": status["network"],
-        },
-        "max": status["perUser"],
-        "sessions": sessions,
-    })))
+async fn sandbox_overview(_state: &AppState, _user: &AuthUser) -> AppResult<Json<Value>> {
+    Err(AppError::Forbidden(
+        "Terminal is not available to your account",
+    ))
 }
 
-/// POST /api/terminal/setup — sandboxes: start building the image.
+/// POST /api/terminal/setup
 async fn setup(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
-    let mode = require_access(&state, &user).await?;
-    if mode == Mode::Root {
-        return Ok(Json(json!({"image": "ready"})));
-    }
-    require_docker(&state, mode)?;
-    let status = sandbox::client(&state.config)
-        .prepare(user.id, &user.username.to_ascii_lowercase())
-        .await
-        .map_err(|e| helper_error(mode, e))?;
-    Ok(Json(json!({
-        "image": status["image"],
-        "imageError": status["imageError"],
-    })))
+    let _mode = require_access(&state, &user).await?;
+    Ok(Json(json!({"image": "ready"})))
 }
 
 /// DELETE /api/terminal/sessions/{id}
@@ -345,13 +280,6 @@ async fn run(mut socket: WebSocket, state: AppState, user: AuthUser, mode: Mode)
         return;
     }
     let (cols, rows) = clamp_size(cols, rows);
-    if mode == Mode::Sandbox && session.is_none() {
-        // A new sandbox shell: the home folder must exist and be within quota.
-        if let Err(error) = sandbox::ready_home(&state.db, &state.storage, &user).await {
-            refuse(&mut socket, &error.public_message()).await;
-            return;
-        }
-    }
     let client = mode.client(&state);
     let opened = match session.as_deref() {
         Some(id) if !valid_session_id(id) => {
@@ -483,16 +411,10 @@ async fn bridge(
             _ = session_check.tick() => {
                 let allowed = match mode {
                     Mode::Root => still_admin(state, user).await,
-                    Mode::Sandbox => {
-                        session_valid(state, user).await
-                            && sandbox::allowed(&state.db, user.id).await
-                    }
+                    Mode::Sandbox => false,
                 };
                 if !allowed {
                     refuse(&mut socket, "Your session ended, so the terminal was closed.").await;
-                    if mode == Mode::Sandbox && !sandbox::allowed(&state.db, user.id).await {
-                        sandbox::end_shells_of(&state.config, user.id).await;
-                    }
                     break;
                 }
             }

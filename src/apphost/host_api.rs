@@ -109,9 +109,6 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/terminal/status", get(terminal_status))
         .route("/v1/terminal/run", post(terminal_run))
         .route("/v1/terminal/run-result", post(terminal_run_result))
-        .route("/v1/sandbox/{user_id}", get(sandbox_allowed))
-        .route("/v1/sandbox/run", post(sandbox_run))
-        .route("/v1/sandbox/run-result", post(sandbox_run_result))
         .route("/v1/files/list", post(files_list))
         .route("/v1/files/read", post(files_read))
         .route("/v1/files/search", post(files_search))
@@ -711,14 +708,6 @@ async fn terminal_run_result(
     run_result(&state, crate::terminal::TerminalClient::default(), body).await
 }
 
-async fn sandbox_run_result(
-    State(state): State<AppState>,
-    Json(body): Json<RunResultBody>,
-) -> Response {
-    let client = crate::sandbox::client(&state.config);
-    run_result(&state, client, body).await
-}
-
 async fn terminal_run(State(state): State<AppState>, Json(body): Json<RunBody>) -> Response {
     let secs = match checked_run(&body) {
         Ok(secs) => secs,
@@ -738,39 +727,6 @@ async fn terminal_run(State(state): State<AppState>, Json(body): Json<RunBody>) 
             body.run_id.as_deref(),
             &body.env,
         )
-        .await
-    {
-        Ok(output) => Json(output).into_response(),
-        Err(error) => terminal_error(error),
-    }
-}
-
-async fn sandbox_allowed(State(state): State<AppState>, Path(user_id): Path<i64>) -> Json<Value> {
-    let allowed = state.config.docker_enabled && crate::sandbox::allowed(&state.db, user_id).await;
-    Json(json!({ "allowed": allowed }))
-}
-
-async fn sandbox_run(State(state): State<AppState>, Json(body): Json<RunBody>) -> Response {
-    let secs = match checked_run(&body) {
-        Ok(secs) => secs,
-        Err(error) => return error.into_response(),
-    };
-    if !body.env.is_empty() {
-        return AppError::bad_request("sandbox commands take no environment").into_response();
-    }
-    let user = match acting_user(&state, body.user_id).await {
-        Ok(user) => user,
-        Err(error) => return error.into_response(),
-    };
-    if !(state.config.docker_enabled && crate::sandbox::allowed(&state.db, user.id).await) {
-        return AppError::Forbidden("this account has no Terminal sandbox").into_response();
-    }
-    if let Err(error) = crate::sandbox::ready_home(&state.db, &state.storage, &user).await {
-        return error.into_response();
-    }
-    let name = user.username.to_ascii_lowercase();
-    match crate::sandbox::client(&state.config)
-        .run_kept(user.id, &name, &body.command, secs, body.run_id.as_deref())
         .await
     {
         Ok(output) => Json(output).into_response(),

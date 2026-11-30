@@ -47,7 +47,6 @@ use tokio::{
 };
 
 mod events;
-pub(crate) mod sandbox;
 mod terminal;
 
 use crate::{
@@ -180,19 +179,8 @@ pub async fn run(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
         shutdown_signal().await;
         let _ = tx.send(true);
     });
-    // Terminal sandboxes for accounts that are not administrators.
     let options = Arc::new(options);
-    let shells = match sandbox::start(&cfg, &options) {
-        Ok(shells) => Some(tokio::spawn(shells.serve(stopped(rx.clone())))),
-        Err(error) => {
-            tracing::warn!(error = %error, "Terminal sandboxes are unavailable");
-            None
-        }
-    };
     let served = serve(Arc::unwrap_or_clone(options), stopped(rx.clone())).await;
-    if let Some(shells) = shells {
-        let _ = shells.await;
-    }
     served.map_err(|e| -> Box<dyn std::error::Error> {
         format!("docker worker failed: {e}").into()
     })?;

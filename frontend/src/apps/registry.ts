@@ -9,7 +9,6 @@ import { launcherApp } from "./launcher";
 import { logsApp } from "./logs";
 import { monitorApp } from "./monitor";
 import { packagesApp } from "./packages";
-import { studioApp } from "./studio";
 import { terminalApp } from "./terminal";
 
 export const APPS: AppDefinition[] = [
@@ -21,7 +20,6 @@ export const APPS: AppDefinition[] = [
   controlPanelApp,
   logsApp,
   terminalApp,
-  studioApp,
 ];
 
 // Package Center apps (see core/package-apps.ts): they join the built-in
