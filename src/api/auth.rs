@@ -322,7 +322,6 @@ pub struct PermissionsDto {
 pub struct Features {
     pub docker: bool,
     pub apps: bool,
-    pub backup: bool,
     pub monitor: bool,
     pub activity_logs: bool,
     pub file_station: bool,
@@ -366,7 +365,6 @@ pub async fn me(State(state): State<AppState>, user: AuthUser) -> AppResult<Json
         features: Features {
             docker: state.docker.enabled,
             apps: state.docker.enabled && allowed("applications"),
-            backup: allowed("backup"),
             monitor: allowed("monitor"),
             activity_logs: allowed("logs"),
             file_station: allowed("files"),

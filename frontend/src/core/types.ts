@@ -22,7 +22,6 @@ export interface User {
 export interface Features {
   docker: boolean;
   apps: boolean;
-  backup: boolean;
   monitor: boolean;
   activityLogs: boolean;
   fileStation: boolean;

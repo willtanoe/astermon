@@ -3,7 +3,6 @@
 import type { AppDefinition } from "../core/app";
 import type { Permissions } from "../core/types";
 import { applicationsApp } from "./applications";
-import { backupApp } from "./backup";
 import { controlPanelApp } from "./controlpanel";
 import { filesApp } from "./files";
 import { launcherApp } from "./launcher";
@@ -18,7 +17,6 @@ export const APPS: AppDefinition[] = [
   filesApp,
   applicationsApp,
   monitorApp,
-  backupApp,
   packagesApp,
   controlPanelApp,
   logsApp,

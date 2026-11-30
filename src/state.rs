@@ -53,8 +53,6 @@ impl AppState {
         let jobs = JobManager::new(db.clone(), events.clone(), config.job_concurrency);
         jobs.recover_stale().await?;
 
-        crate::backup::schedule::ensure_default(&db).await?;
-
         let monitor = crate::monitor::Monitor::new(&config)?;
         let storage = Arc::new(
             crate::storage::Storage::new(&config)
@@ -80,8 +78,6 @@ impl AppState {
             storage.clone(),
             config.clone(),
         );
-        // Scheduled backups (disabled until the operator enables them).
-        crate::backup::schedule::spawn(db.clone(), config.clone(), jobs.clone(), events.clone());
         // Realtime filesystem watcher (external File Station changes).
         crate::realtime::watch::spawn(&config, db.clone(), events.clone());
         // Realtime container/application reconciler (external Docker changes).

@@ -433,7 +433,6 @@ async fn role_enforcement_and_user_management() {
     for (method, path, body) in [
         ("GET", "/api/users", None),
         ("GET", "/api/settings", None),
-        ("GET", "/api/backups", None),
         ("GET", "/api/system/info", None),
     ] {
         let (status, _, _) = server.request(method, path, body, alice.headers()).await;
@@ -613,87 +612,6 @@ async fn system_info_and_components_report_real_data() {
     assert!(components
         .iter()
         .any(|c| c["id"] == "database" && c["status"] == "ok"));
-}
-
-#[tokio::test]
-async fn backup_roundtrip_through_api() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/backups",
-            Some(json!({"scope": ["db", "config"], "note": "e2e test"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "backup start failed: {body}");
-    let job_id = body["jobId"].as_str().expect("job id").to_string();
-
-    // Wait for the background job.
-    let mut job = Value::Null;
-    for _ in 0..100 {
-        let (_, _, value) = server
-            .request("GET", &format!("/api/jobs/{job_id}"), None, admin.headers())
-            .await;
-        job = value;
-        match job["status"].as_str() {
-            Some("done") => break,
-            Some("failed") | Some("cancelled") => panic!("backup job failed: {job}"),
-            _ => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
-        }
-    }
-    assert_eq!(job["status"], "done", "backup job did not finish: {job}");
-
-    let (status, _, list) = server
-        .request("GET", "/api/backups", None, admin.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{list}");
-    let items = list["items"].as_array().expect("items");
-    assert_eq!(items.len(), 1, "backup not listed: {list}");
-    let backup_id = items[0]["id"].as_str().expect("backup id").to_string();
-    assert!(items[0]["sha256"].as_str().is_some_and(|s| s.len() == 64));
-
-    let (status, _, verify) = server
-        .request(
-            "POST",
-            &format!("/api/backups/{backup_id}/verify"),
-            Some(json!({})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{verify}");
-    assert_eq!(verify["ok"], true, "verification failed: {verify}");
-
-    let (status, _, guide) = server
-        .request(
-            "GET",
-            &format!("/api/backups/restore-guide?backupId={backup_id}"),
-            None,
-            admin.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(guide["steps"].as_array().is_some_and(|s| s.len() >= 4));
-
-    // Delete removes the row.
-    let (status, _, _) = server
-        .request(
-            "DELETE",
-            &format!("/api/backups/{backup_id}"),
-            None,
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let (_, _, list) = server
-        .request("GET", "/api/backups", None, admin.headers())
-        .await;
-    assert_eq!(list["items"].as_array().map(Vec::len), Some(0));
 }
 
 #[tokio::test]
@@ -1356,14 +1274,14 @@ async fn groups_crud_membership_events_and_delete_retention() {
             &format!("/api/users/{}/access-rules", bob.user_id),
             Some(json!({
                 "folderRules": [{"shareName": "Projects", "rule": "none"}],
-                "appRules": [{"appId": "backup", "rule": "allow"}]
+                "appRules": [{"appId": "packages", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "direct rules: {direct}");
     assert_eq!(direct["folderRules"][0]["rule"], "none");
-    assert_eq!(direct["appRules"][0]["appId"], "backup");
+    assert_eq!(direct["appRules"][0]["appId"], "packages");
 
     // Invalid policy input is rejected.
     let (status, _, _) = server
@@ -1607,7 +1525,7 @@ async fn effective_access_precedence_and_legacy_fallback() {
     assert_eq!(app("files")["allowed"], true);
     assert_eq!(app("applications")["allowed"], true);
     assert_eq!(app("applications")["readOnly"], true);
-    assert_eq!(app("backup")["allowed"], false);
+    assert_eq!(app("packages")["allowed"], false);
 
     // A direct application denial overrides the group allow.
     let (status, _, _) = server
@@ -1998,7 +1916,7 @@ async fn group_folder_and_app_permissions_are_enforced() {
                 "members": [alice.user_id],
                 "appRules": [
                     {"appId": "applications", "rule": "allow"},
-                    {"appId": "backup", "rule": "allow"}
+                    {"appId": "packages", "rule": "allow"}
                 ]
             })),
             admin.headers_with_csrf(),
@@ -2194,7 +2112,7 @@ async fn group_folder_and_app_permissions_are_enforced() {
     let (status, _, backups) = server
         .request(
             "GET",
-            "/api/backups?page=1&perPage=10",
+            "/api/packages",
             None,
             alice.headers(),
         )
@@ -2527,7 +2445,7 @@ async fn effective_access_matches_api_decisions_for_every_account() {
     assert_eq!(page["folders"][0]["level"], "write");
     assert_eq!(
         page["apps"].as_array().unwrap().len(),
-        10,
+        9,
         "apps always complete"
     );
     let (_, _, none_only) = server
@@ -2635,7 +2553,7 @@ async fn group_members_page_and_deletion_impact() {
                 "name": "Project Editors",
                 "members": ids,
                 "folderRules": [{"shareName": "Projects", "rule": "write"}],
-                "appRules": [{"appId": "backup", "rule": "allow"}]
+                "appRules": [{"appId": "packages", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -2726,8 +2644,8 @@ async fn group_members_page_and_deletion_impact() {
         && c["before"] == "write"
         && c["after"] == "none"));
     assert!(changes.iter().any(|c| c["kind"] == "app"
-        && c["resourceId"] == "backup"
-        && c["before"] == "read-only"
+        && c["resourceId"] == "packages"
+        && c["before"] == "allowed"
         && c["after"] == "none"));
     // The preview never changes anything.
     let still: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM group_members WHERE group_id = ?")
@@ -3108,7 +3026,7 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
             Some(json!({
                 "name": "Designers",
                 "folderRules": [{"shareName": "Projects", "rule": "read"}],
-                "appRules": [{"appId": "backup", "rule": "allow"}]
+                "appRules": [{"appId": "packages", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -3244,7 +3162,7 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
             .unwrap_or_else(|| panic!("missing app {id}: {access}"))
     };
     assert_eq!(app("monitor")["allowed"], false);
-    assert_eq!(app("backup")["allowed"], true, "granted by the group");
+    assert_eq!(app("packages")["allowed"], true, "granted by the group");
 
     // The forced password change applies at the first sign-in.
     let erin = server.login("erin", "Erin-Password-123!").await;
@@ -3551,7 +3469,7 @@ async fn access_decisions_are_not_shared_between_servers() {
     }
     let id = granted.user_id("alice").await;
     assert_eq!(id, other.user_id("alice").await, "same account id on both");
-    sqlx::query("INSERT INTO user_app_rules (user_id, app_id, rule) VALUES (?, 'backup', 'allow')")
+    sqlx::query("INSERT INTO user_app_rules (user_id, app_id, rule) VALUES (?, 'packages', 'allow')")
         .bind(id)
         .execute(&granted.state.db)
         .await
@@ -3560,13 +3478,13 @@ async fn access_decisions_are_not_shared_between_servers() {
 
     let alice = granted.login("alice", USER_PASSWORD).await;
     let (status, _, body) = granted
-        .request("GET", "/api/backups", None, alice.headers())
+        .request("GET", "/api/packages", None, alice.headers())
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     // The decision above is cached; the other server's alice has no grant.
     let alice = other.login("alice", USER_PASSWORD).await;
     let (status, _, _) = other
-        .request("GET", "/api/backups", None, alice.headers())
+        .request("GET", "/api/packages", None, alice.headers())
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }

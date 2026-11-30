@@ -41,8 +41,6 @@ const KNOWN_EVENTS = [
   "job.done",
   "job.failed",
   "job.cancelled",
-  "backup.done",
-  "backup.changed",
   "app.status",
   "app.changed",
   "app.deploy",

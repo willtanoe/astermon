@@ -11,7 +11,6 @@ use crate::{auth::middleware::require_auth, error::AppError, server, state::AppS
 pub mod appearance;
 pub mod apps;
 pub mod auth;
-pub mod backup;
 pub mod desktop;
 pub mod docker;
 pub mod events;
@@ -58,7 +57,6 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .merge(terminal::routes())
         .merge(host_terminal::routes())
         .merge(monitor::routes())
-        .merge(backup::routes())
         .merge(packages::routes())
         .merge(webstorage::routes())
         .merge(studio::routes())

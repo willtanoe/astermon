@@ -39,8 +39,6 @@ pub fn app_for_path(path: &str) -> Option<&'static str> {
         || path.starts_with("/api/docker/")
     {
         Some("applications")
-    } else if path == "/api/backups" || path.starts_with("/api/backups/") {
-        Some("backup")
     } else if path == "/api/terminal" || path.starts_with("/api/terminal/") {
         Some("terminal")
     } else if path == "/api/studio" || path.starts_with("/api/studio/") {
@@ -118,7 +116,6 @@ mod tests {
             Some("applications")
         );
         assert_eq!(app_for_path("/api/docker/status"), Some("applications"));
-        assert_eq!(app_for_path("/api/backups/1/download"), Some("backup"));
         // Own profile, appearance, events and access helpers are not gated here.
         assert_eq!(app_for_path("/api/auth/me"), None);
         assert_eq!(app_for_path("/api/appearance"), None);

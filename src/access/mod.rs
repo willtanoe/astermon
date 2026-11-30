@@ -36,7 +36,6 @@ pub const APP_IDS: &[&str] = &[
     "files",
     "applications",
     "monitor",
-    "backup",
     "packages",
     "logs",
     "controlpanel",
@@ -54,7 +53,7 @@ pub const LAUNCHER_APP: &str = "launcher";
 /// Apps App Center can uninstall and install again. Uninstalling hides
 /// the app and closes its API for everyone (administrators included); its
 /// data, schedules and running containers stay. Every other app is built in.
-pub const REMOVABLE_APPS: &[&str] = &["applications", "backup", "agent"];
+pub const REMOVABLE_APPS: &[&str] = &["applications", "agent"];
 
 /// Removable apps that start uninstalled: App Center installs them when an
 /// administrator asks (they are listed in [`ADDED_APPS_SETTING`] then).
@@ -210,7 +209,6 @@ pub fn app_label(app_id: &str) -> String {
         "applications" => "Docker",
         "launcher" => "Applications",
         "monitor" => "Resource Monitor",
-        "backup" => "Backup Center",
         "packages" => "App Center",
         "logs" => "Activity Logs",
         "controlpanel" => "Control Panel",
@@ -233,7 +231,6 @@ pub fn app_description(app_id: &str) -> String {
         "applications" => "Deploy and manage Docker containers and Compose apps.",
         "launcher" => "Every app you can open, in one folder.",
         "monitor" => "Live CPU, memory, disk and network metrics.",
-        "backup" => "Back up and restore Astermon configuration and data on a schedule.",
         "packages" => "Install and manage apps and verified runtimes.",
         "logs" => "Audit trail of sign-ins, file operations and administrative actions.",
         "controlpanel" => "Profile, users, shared folders, storage and system settings.",
@@ -1104,7 +1101,6 @@ pub fn event_app(kind: &str, data: &serde_json::Value) -> Option<&'static str> {
         "app.changed" | "app.deploy" | "app.logs" | "docker.changed" | "docker.inventory" => {
             Some("applications")
         }
-        "backup.changed" | "backup.done" => Some("backup"),
         "package.changed" | "package.catalog" => Some("packages"),
         "audit.created" => Some("logs"),
         "user.changed" | "settings.changed" | "group.changed" => {
@@ -1116,9 +1112,7 @@ pub fn event_app(kind: &str, data: &serde_json::Value) -> Option<&'static str> {
         "job.queued" | "job.start" | "job.progress" | "job.done" | "job.failed"
         | "job.cancelled" => {
             let job_kind = data.get("kind").and_then(|v| v.as_str()).unwrap_or("");
-            if job_kind.starts_with("backup") {
-                Some("backup")
-            } else if job_kind.starts_with("package") {
+            if job_kind.starts_with("package") {
                 Some("packages")
             } else if job_kind.starts_with("app") || job_kind.starts_with("docker") {
                 Some("applications")
@@ -1240,7 +1234,7 @@ mod tests {
     fn a_package_center_grant_manages_while_other_admin_apps_stay_read_only() {
         assert_eq!(merge_app("packages", None, ["allow"]), (true, false));
         assert_eq!(merge_app("applications", None, ["allow"]), (true, true));
-        assert_eq!(merge_app("backup", None, ["allow"]), (true, true));
+        assert_eq!(merge_app("applications", None, ["allow"]), (true, true));
         assert_eq!(merge_app("packages", None, ["inherit"]), (false, false));
         assert_eq!(
             merge_app("packages", Some("none"), ["allow"]),
@@ -1314,8 +1308,8 @@ mod tests {
 
     #[test]
     fn event_app_mapping() {
-        let job = serde_json::json!({"kind": "backup.create"});
-        assert_eq!(event_app("job.progress", &job), Some("backup"));
+        let job = serde_json::json!({"kind": "package.install"});
+        assert_eq!(event_app("job.progress", &job), Some("packages"));
         let file_job = serde_json::json!({"kind": "file.copy"});
         assert_eq!(event_app("job.progress", &file_job), Some("files"));
         let package_job = serde_json::json!({"kind": "package.install"});

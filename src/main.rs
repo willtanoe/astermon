@@ -15,7 +15,7 @@ use std::{
 use clap::{Parser, Subcommand};
 use serde_json::json;
 
-use astermon::{backup, config::Config, db, error::AppResult, state::AppState, users, VERSION};
+use astermon::{config::Config, db, error::AppResult, state::AppState, users, VERSION};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -61,18 +61,6 @@ enum Command {
     },
     /// Generate a one-shot setup token for the web setup page
     SetupToken,
-    /// Create a backup archive
-    Backup {
-        /// Output directory (default: <data_dir>/backups)
-        #[arg(long, value_name = "DIR")]
-        out: Option<PathBuf>,
-        /// Comma separated scopes: db,config,users,apps (default: db,config)
-        #[arg(long, value_name = "SCOPES", default_value = "db,config")]
-        scope: String,
-        /// Free-form note stored with the backup
-        #[arg(long, value_name = "TEXT", default_value = "")]
-        note: String,
-    },
     /// Check for or install a new release
     Update {
         /// Target version, e.g. 1.2.3 (default: latest)
@@ -106,18 +94,6 @@ enum Command {
     Terminal {
         #[command(subcommand)]
         cmd: TerminalCommand,
-    },
-    /// Restore a database from a backup archive (offline operation)
-    Restore {
-        /// Backup archive produced by `astermon backup`
-        #[arg(long, value_name = "FILE")]
-        from: PathBuf,
-        /// Verify the archive without changing anything
-        #[arg(long)]
-        dry_run: bool,
-        /// Skip the confirmation prompt
-        #[arg(long)]
-        yes: bool,
     },
 }
 
@@ -462,39 +438,6 @@ async fn run(
                     );
                     Ok(ExitCode::SUCCESS)
                 }
-                Command::Backup { out, scope, note } => {
-                    let scopes: Vec<String> = scope
-                        .split(',')
-                        .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty())
-                        .collect();
-                    let pool = db::init(&cfg).await?;
-                    eprintln!("creating backup (scopes: {})...", scopes.join(","));
-                    let progress: astermon::backup::ProgressFn = {
-                        let last =
-                            std::sync::Arc::new(std::sync::Mutex::new((0u64, String::new())));
-                        std::sync::Arc::new(move |done, total, message| {
-                            let mut state = last.lock().unwrap_or_else(|e| e.into_inner());
-                            if state.0 != done || state.1 != message {
-                                state.0 = done;
-                                state.1 = message.clone();
-                                eprintln!("  [{done:>3}/{total}] {message}");
-                            }
-                        })
-                    };
-                    let meta = backup::create(
-                        &cfg,
-                        Some(&pool),
-                        &scopes,
-                        &note,
-                        out.as_deref(),
-                        Some(progress),
-                    )
-                    .await?;
-                    println!("{}", serde_json::to_string_pretty(&meta)?);
-                    Ok(ExitCode::SUCCESS)
-                }
-                Command::Restore { from, dry_run, yes } => restore(cfg, from, dry_run, yes).await,
                 Command::Update { version, check } => {
                     astermon::update::run(cfg, version.as_deref(), check).await
                 }
@@ -1372,32 +1315,6 @@ fn read_password(
         return Err("password cannot be empty".into());
     }
     Ok(pw)
-}
-
-async fn restore(
-    cfg: Config,
-    from: PathBuf,
-    dry_run: bool,
-    yes: bool,
-) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    if !from.exists() {
-        return Err(format!("backup archive {} not found", from.display()).into());
-    }
-    let info = backup::verify(&from).await?;
-    println!("{}", serde_json::to_string_pretty(&info)?);
-    if dry_run {
-        println!("\ndry run: no changes made");
-        return Ok(ExitCode::SUCCESS);
-    }
-    if !yes {
-        eprintln!(
-            "\nRestoring replaces the live database. Stop astermon.service first, then re-run with --yes."
-        );
-        return Ok(ExitCode::FAILURE);
-    }
-    let restored = backup::restore_database(&cfg, &from).await?;
-    println!("{}", serde_json::to_string_pretty(&restored)?);
-    Ok(ExitCode::SUCCESS)
 }
 
 #[allow(dead_code)]
