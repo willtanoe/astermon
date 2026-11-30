@@ -234,7 +234,6 @@ pub async fn system_info(
             "sessionTtlHours": state.config.session_ttl_hours,
             "monitorIntervalSecs": state.config.monitor_interval_secs,
             "maxUploadBytes": state.config.max_upload_bytes,
-            "dockerEnabled": state.config.docker_enabled,
             "secureCookies": state.config.secure_cookies,
             "trustedProxies": state.config.trusted_proxies.iter().map(|n| n.to_string()).collect::<Vec<_>>(),
             "startedAt": state.started_at,
@@ -273,7 +272,6 @@ pub async fn components(State(state): State<AppState>, user: AuthUser) -> AppRes
         None
     };
     let monitor_fresh = state.monitor.is_fresh();
-    let docker = state.docker.status().await;
     let jobs_running: i64 = if is_admin {
         sqlx::query_scalar("SELECT COUNT(*) FROM jobs WHERE status = 'running'")
             .fetch_one(&state.db)
@@ -301,17 +299,6 @@ pub async fn components(State(state): State<AppState>, user: AuthUser) -> AppRes
     } else {
         "unavailable".to_string()
     };
-    let docker_detail = if is_admin {
-        docker
-            .get("reason")
-            .and_then(|v| v.as_str())
-            .unwrap_or("optional")
-            .to_string()
-    } else if state.docker.enabled {
-        "enabled".to_string()
-    } else {
-        "disabled".to_string()
-    };
 
     Ok(Json(json!({
         "components": [
@@ -324,8 +311,6 @@ pub async fn components(State(state): State<AppState>, user: AuthUser) -> AppRes
             {"id": "monitor", "name": "Resource monitor", "status": if monitor_fresh { "ok" } else { "warning" },
              "detail": if monitor_fresh { "sampling".to_string() } else { "no recent samples".to_string() },
              "latest": monitor},
-            {"id": "docker", "name": "Docker worker", "status": if state.docker.enabled { "ok" } else { "disabled" },
-             "detail": docker_detail},
         ],
         "jobsRunning": jobs_running,
         "serverTime": db::now_ms(),
@@ -351,7 +336,6 @@ pub async fn system_summary(
         },
         "server": {
             "startedAt": state.started_at,
-            "dockerEnabled": state.config.docker_enabled,
         },
         "serverTime": db::now_ms(),
     })))

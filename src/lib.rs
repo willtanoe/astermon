@@ -12,7 +12,6 @@ pub mod audit;
 pub mod auth;
 pub mod config;
 pub mod db;
-pub mod docker;
 pub mod error;
 pub mod events;
 pub mod jobs;
@@ -26,7 +25,6 @@ pub mod state;
 pub mod storage;
 pub mod update;
 pub mod users;
-pub mod worker;
 
 /// Product name.
 pub const NAME: &str = "Astermon";

@@ -67,8 +67,6 @@ pub struct FileConfig {
     pub max_upload_bytes: Option<u64>,
     pub log_level: Option<String>,
     pub db_max_connections: Option<u32>,
-    pub worker_socket: Option<PathBuf>,
-    pub docker_enabled: Option<bool>,
     pub default_quota_bytes: Option<u64>,
     pub secure_cookies: Option<bool>,
     pub job_concurrency: Option<usize>,
@@ -107,8 +105,6 @@ pub struct Config {
     pub max_upload_bytes: u64,
     pub log_level: String,
     pub db_max_connections: u32,
-    pub worker_socket: PathBuf,
-    pub docker_enabled: bool,
     pub default_quota_bytes: u64,
     pub secure_cookies: bool,
     pub job_concurrency: usize,
@@ -267,16 +263,6 @@ impl Config {
             ));
         }
 
-        let worker_socket = get_str(
-            file.worker_socket.map(|p| p.display().to_string()),
-            "ASTERMON_WORKER_SOCKET",
-        )
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_WORKER_SOCKET));
-
-        let docker_enabled =
-            parse_env_bool(&env, "ASTERMON_DOCKER_ENABLED", file.docker_enabled)?.unwrap_or(false);
-
         let default_quota_bytes =
             parse_env_num(&env, "ASTERMON_DEFAULT_QUOTA_BYTES", file.default_quota_bytes)?
                 .unwrap_or(DEFAULT_QUOTA_BYTES);
@@ -371,8 +357,6 @@ impl Config {
             max_upload_bytes,
             log_level,
             db_max_connections,
-            worker_socket,
-            docker_enabled,
             default_quota_bytes,
             secure_cookies,
             job_concurrency,
@@ -551,8 +535,6 @@ pub fn to_toml_example(cfg: &Config) -> String {
         max_upload_bytes: u64,
         log_level: &'a str,
         db_max_connections: u32,
-        worker_socket: String,
-        docker_enabled: bool,
         default_quota_bytes: u64,
         secure_cookies: bool,
         job_concurrency: usize,
@@ -576,8 +558,6 @@ pub fn to_toml_example(cfg: &Config) -> String {
         max_upload_bytes: cfg.max_upload_bytes,
         log_level: &cfg.log_level,
         db_max_connections: cfg.db_max_connections,
-        worker_socket: cfg.worker_socket.display().to_string(),
-        docker_enabled: cfg.docker_enabled,
         default_quota_bytes: cfg.default_quota_bytes,
         secure_cookies: cfg.secure_cookies,
         job_concurrency: cfg.job_concurrency,
@@ -610,7 +590,6 @@ mod tests {
         assert_eq!(cfg.data_dir, PathBuf::from(DEFAULT_DATA_DIR));
         assert_eq!(cfg.storage_dir, PathBuf::from(DEFAULT_STORAGE_DIR));
         assert!(!cfg.secure_cookies);
-        assert!(!cfg.docker_enabled);
     }
 
     #[test]

@@ -156,7 +156,6 @@ async fn info(State(state): State<AppState>, Extension(app): Extension<Arc<App>>
         "dataDir": app.data_dir(),
         "publicUrl": config.public_url,
         "localUrl": local_url(config.bind),
-        "dockerEnabled": config.docker_enabled,
         "homesRoot": state.storage.homes_root,
         "privatePaths": private_paths(config),
     }))

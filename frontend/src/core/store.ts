@@ -23,8 +23,6 @@ export interface AppState {
 }
 
 const DEFAULT_FEATURES: Features = {
-  docker: false,
-  apps: false,
   monitor: true,
   activityLogs: true,
   fileStation: true,

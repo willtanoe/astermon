@@ -29,7 +29,6 @@ pub struct AppState {
     pub jobs: Arc<JobManager>,
     pub monitor: Arc<crate::monitor::Monitor>,
     pub storage: Arc<crate::storage::Storage>,
-    pub docker: Arc<crate::docker::DockerManager>,
     pub packages: Arc<crate::packages::PackageManager>,
     /// Package Center apps Astermon runs (see `crate::apphost`).
     pub apps: crate::apphost::AppHost,
@@ -56,7 +55,6 @@ impl AppState {
             crate::storage::Storage::new(&config)
                 .map_err(|e| AppError::internal(format!("cannot initialise storage: {e}")))?,
         );
-        let docker = crate::docker::DockerManager::new(&config);
 
         let config = Arc::new(config);
         let packages = crate::packages::PackageManager::new(
@@ -78,10 +76,6 @@ impl AppState {
         );
         // Realtime filesystem watcher (external File Station changes).
         crate::realtime::watch::spawn(&config, db.clone(), events.clone());
-        // Realtime container/application reconciler (external Docker changes).
-        crate::docker::reconcile::spawn(&config, db.clone(), docker.clone(), events.clone());
-        // Docker's own change stream: outside changes reach Applications at once.
-        crate::docker::watch::spawn(docker.clone(), events.clone());
         let secrets = Arc::new(secrets);
 
         let state = Self {
@@ -92,7 +86,6 @@ impl AppState {
             jobs,
             monitor,
             storage,
-            docker,
             packages,
             apps: crate::apphost::AppHost::new(),
             started_at: now_ms(),

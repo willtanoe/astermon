@@ -27,7 +27,6 @@ const READ_ONLY_LABELS: Record<string, string> = {
   sessionTtlHours: "Session lifetime",
   monitorIntervalSecs: "Monitor interval",
   maxUploadBytes: "Maximum upload size",
-  dockerEnabled: "Docker integration",
   secureCookies: "Secure cookies",
   registrationEnabled: "Public registration",
 };

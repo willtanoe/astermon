@@ -1376,7 +1376,7 @@ async fn effective_access_precedence_and_legacy_fallback() {
                 "name": "Project Editors",
                 "members": [alice_id],
                 "folderRules": [{"shareName": "Projects", "rule": "write"}],
-                "appRules": [{"appId": "applications", "rule": "allow"}]
+                "appRules": [{"appId": "packages", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -1462,27 +1462,27 @@ async fn effective_access_precedence_and_legacy_fallback() {
             .unwrap_or_else(|| panic!("missing app {id}: {apps:?}"))
     };
     assert_eq!(app("files")["allowed"], true);
-    assert_eq!(app("applications")["allowed"], true);
-    assert_eq!(app("applications")["readOnly"], true);
-    assert_eq!(app("packages")["allowed"], false);
+    assert_eq!(app("packages")["allowed"], true);
+    assert_eq!(app("packages")["readOnly"], false);
+    assert_eq!(app("agent")["allowed"], false);
 
     // A direct application denial overrides the group allow.
     let (status, _, _) = server
         .request(
             "PUT",
             &format!("/api/users/{alice_id}/access-rules"),
-            Some(json!({"appRules": [{"appId": "applications", "rule": "none"}]})),
+            Some(json!({"appRules": [{"appId": "packages", "rule": "none"}]})),
             admin.headers_with_csrf(),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
     let body = effective_access_for(&server, &admin, alice_id).await;
     let apps = body["apps"].as_array().unwrap();
-    let applications = apps
+    let packages = apps
         .iter()
-        .find(|entry| entry["appId"] == "applications")
+        .find(|entry| entry["appId"] == "packages")
         .unwrap();
-    assert_eq!(applications["allowed"], false);
+    assert_eq!(packages["allowed"], false);
 }
 
 /// 0021: sign-ins to one plan (same kind, address and owner) become
@@ -1854,7 +1854,6 @@ async fn group_folder_and_app_permissions_are_enforced() {
                 "name": "Analytics Readers",
                 "members": [alice.user_id],
                 "appRules": [
-                    {"appId": "applications", "rule": "allow"},
                     {"appId": "packages", "rule": "allow"}
                 ]
             })),
@@ -2031,48 +2030,22 @@ async fn group_folder_and_app_permissions_are_enforced() {
         "revoked membership applies immediately"
     );
 
-    // Group app grants: read-only Application/Backup access.
-    let (status, _, apps) = server
-        .request("GET", "/api/apps?page=1&perPage=10", None, alice.headers())
+    // Group app grants: App Center access for group members.
+    let (status, _, pkgs) = server
+        .request("GET", "/api/packages", None, alice.headers())
         .await;
     assert_eq!(
         status,
         StatusCode::OK,
-        "read-only application grant lists apps: {apps}"
+        "group grant lists packages: {pkgs}"
     );
-    let (status, _, apps_denied) = server
-        .request("GET", "/api/apps?page=1&perPage=10", None, bob.headers())
+    let (status, _, pkgs_denied) = server
+        .request("GET", "/api/packages", None, bob.headers())
         .await;
     assert_eq!(
         status,
         StatusCode::FORBIDDEN,
-        "default application access denied: {apps_denied}"
-    );
-    let (status, _, backups) = server
-        .request(
-            "GET",
-            "/api/packages",
-            None,
-            alice.headers(),
-        )
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "read-only backup grant lists backups: {backups}"
-    );
-    let (status, _, denied) = server
-        .request(
-            "POST",
-            "/api/apps",
-            Some(json!({"name": "probe", "compose": "services: {web: {image: nginx}}"})),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::FORBIDDEN,
-        "read-only group cannot deploy: {denied}"
+        "default packages access denied: {pkgs_denied}"
     );
 
     // Direct app denial blocks the API surface even though the default allows it.
@@ -2384,7 +2357,7 @@ async fn effective_access_matches_api_decisions_for_every_account() {
     assert_eq!(page["folders"][0]["level"], "write");
     assert_eq!(
         page["apps"].as_array().unwrap().len(),
-        7,
+        6,
         "apps always complete"
     );
     let (_, _, none_only) = server
@@ -2659,105 +2632,6 @@ async fn forced_password_change_is_enforced_server_side() {
 /// F8 + live revocation: monitor samples delivered over SSE carry container
 /// inventory only for accounts allowed to use Applications, and a grant or
 /// revocation applies to the next sample on an already-open stream.
-#[tokio::test]
-async fn sse_monitor_container_inventory_follows_current_access() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server.create_user("hana", USER_PASSWORD, Role::User).await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let hana = server.login("hana", USER_PASSWORD).await;
-    let sample = json!({
-        "ts": 1,
-        "containers": [{"id": "c0ffee", "name": "fictional-db", "cpuPercent": 1.0}],
-        "components": []
-    });
-
-    // Open Hana's stream and read it frame by frame, waiting for specific
-    // frames instead of sleeping (deterministic under a loaded test runner).
-    let request = Request::builder()
-        .method("GET")
-        .uri("/api/events")
-        .header(
-            header::COOKIE,
-            hana.cookie.parse::<axum::http::HeaderValue>().unwrap(),
-        )
-        .body(Body::empty())
-        .unwrap();
-    let response = server.app.clone().oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let mut body = response.into_body();
-    let mut buffer = String::new();
-    async fn next_frame_matching(
-        body: &mut Body,
-        buffer: &mut String,
-        predicate: impl Fn(&str) -> bool,
-    ) -> String {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            while let Some(end) = buffer.find("\n\n") {
-                let frame = buffer[..end].to_string();
-                buffer.drain(..end + 2);
-                if predicate(&frame) {
-                    return frame;
-                }
-            }
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            assert!(!remaining.is_zero(), "timed out waiting for an SSE frame");
-            match tokio::time::timeout(remaining, body.frame()).await {
-                Ok(Some(Ok(frame))) => {
-                    if let Ok(data) = frame.into_data() {
-                        buffer.push_str(&String::from_utf8_lossy(&data));
-                    }
-                }
-                other => panic!("SSE stream ended early: {:?}", other.is_ok()),
-            }
-        }
-    }
-    let is_sample = |frame: &str| {
-        frame.contains("event: monitor")
-            && (frame.contains("\"ts\":1}") || frame.contains("\"ts\":1,"))
-    };
-    // The hello frame proves the subscription exists before publishing.
-    next_frame_matching(&mut body, &mut buffer, |f| f.contains("event: hello")).await;
-
-    // Restricted: no inventory.
-    server.state.events.publish("monitor", sample.clone());
-    let restricted = next_frame_matching(&mut body, &mut buffer, is_sample).await;
-    assert!(
-        !restricted.contains("fictional-db"),
-        "restricted sample leaked inventory: {restricted}"
-    );
-    assert!(restricted.contains("containersRestricted"));
-
-    // Grant Applications while the stream is open; the next sample includes it.
-    let (status, _, response_body) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{}/access-rules", hana.user_id),
-            Some(json!({"folderRules": [], "appRules": [{"appId": "applications", "rule": "allow"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{response_body}");
-    next_frame_matching(&mut body, &mut buffer, |f| {
-        f.contains("event: access.changed")
-    })
-    .await;
-    server.state.events.publish("monitor", sample.clone());
-    let granted = next_frame_matching(&mut body, &mut buffer, is_sample).await;
-    assert!(
-        granted.contains("fictional-db"),
-        "grant applies to the next sample: {granted}"
-    );
-    drop(body);
-
-    // Admin streams are never redacted.
-    let admin_frames = sse_frames_for(&server, &admin, 300).await;
-    assert!(!admin_frames.contains("containersRestricted"));
-}
-
 // ---------------------------------------------------------------------------
 // Desktop reliability: shared-folder updates across accounts
 // ---------------------------------------------------------------------------

@@ -290,8 +290,6 @@ mod tests {
             max_upload_bytes: 1024,
             log_level: "info".into(),
             db_max_connections: 2,
-            worker_socket: "/tmp/worker.sock".into(),
-            docker_enabled: false,
             default_quota_bytes: 0,
             secure_cookies: false,
             job_concurrency: 1,

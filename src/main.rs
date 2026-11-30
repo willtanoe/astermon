@@ -87,9 +87,6 @@ enum Command {
         #[command(subcommand)]
         cmd: CatalogCommand,
     },
-    /// Internal: privileged administrative worker (Docker operations)
-    #[command(hide = true)]
-    Worker,
 }
 
 #[derive(Subcommand, Debug)]
@@ -424,7 +421,6 @@ async fn run(
                 Command::Packages {
                     cmd: PackagesCommand::Path { cmd },
                 } => packages_path(&cfg, cmd),
-                Command::Worker => astermon::worker::run(cfg).await,
                 Command::Serve { .. }
                 | Command::Version
                 | Command::Package { .. }
@@ -1030,67 +1026,6 @@ async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 println!("FAIL: {} ({e})", cfg.bind);
             }
         }
-    }
-
-    // Docker (optional). The web service intentionally has no Docker socket
-    // access: administration is delegated to astermon-worker.service, which owns the
-    // socket. Check the worker rather than the (unprivileged) CLI.
-    print!("[    ] docker worker ... ");
-    if cfg.docker_enabled {
-        let worker_unit = std::process::Command::new("systemctl")
-            .args(["is-active", "astermon-worker.service"])
-            .output()
-            .ok()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-            .unwrap_or_default();
-        let socket_ok = cfg.worker_socket.exists();
-        if worker_unit == "active" && socket_ok {
-            // The helper runs the same binary: after an update it must have
-            // been restarted too, or newer Docker actions are refused.
-            let status = astermon::docker::DockerManager::new(&cfg)
-                .refresh_status()
-                .await;
-            if status["workerOutdated"] == true {
-                warnings += 1;
-                println!(
-                    "WARN: {}",
-                    status["reason"]
-                        .as_str()
-                        .unwrap_or("the Docker helper is outdated")
-                );
-            } else if status["available"] == true {
-                println!(
-                    "ok (astermon-worker.service {} + {})",
-                    status["workerVersion"].as_str().unwrap_or("?"),
-                    cfg.worker_socket.display()
-                );
-            } else {
-                println!(
-                    "ok (astermon-worker.service + {}; version not checked: {})",
-                    cfg.worker_socket.display(),
-                    status["reason"].as_str().unwrap_or("no answer")
-                );
-            }
-        } else if socket_ok {
-            warnings += 1;
-            println!(
-                "WARN: socket {} exists but astermon-worker.service is {}",
-                cfg.worker_socket.display(),
-                if worker_unit.is_empty() {
-                    "not installed"
-                } else {
-                    worker_unit.as_str()
-                }
-            );
-        } else {
-            warnings += 1;
-            println!(
-                "WARN: docker_enabled=true but worker socket {} is missing (start astermon-worker.service)",
-                cfg.worker_socket.display()
-            );
-        }
-    } else {
-        println!("disabled (optional)");
     }
 
     print!("[    ] time drift (system clock) ... ");

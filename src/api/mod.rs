@@ -9,10 +9,8 @@ use axum::{http::StatusCode, middleware, response::IntoResponse, routing::get, R
 use crate::{auth::middleware::require_auth, error::AppError, server, state::AppState};
 
 pub mod appearance;
-pub mod apps;
 pub mod auth;
 pub mod desktop;
-pub mod docker;
 pub mod events;
 pub mod files;
 pub mod groups;
@@ -23,7 +21,6 @@ pub mod notifications;
 pub mod packages;
 pub mod settings;
 pub mod system;
-pub mod terminal;
 pub mod users;
 pub mod webstorage;
 
@@ -48,9 +45,6 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .merge(appearance::routes())
         .merge(notifications::routes())
         .merge(desktop::routes())
-        .merge(apps::routes())
-        .merge(docker::routes())
-        .merge(terminal::routes())
         .merge(monitor::routes())
         .merge(packages::routes())
         .merge(webstorage::routes())

@@ -34,7 +34,6 @@ use crate::{
 /// Stable application ids offered by the group policy.
 pub const APP_IDS: &[&str] = &[
     "files",
-    "applications",
     "monitor",
     "packages",
     "logs",
@@ -51,7 +50,7 @@ pub const LAUNCHER_APP: &str = "launcher";
 /// Apps App Center can uninstall and install again. Uninstalling hides
 /// the app and closes its API for everyone (administrators included); its
 /// data, schedules and running containers stay. Every other app is built in.
-pub const REMOVABLE_APPS: &[&str] = &["applications", "agent"];
+pub const REMOVABLE_APPS: &[&str] = &["agent"];
 
 /// Removable apps that start uninstalled: App Center installs them when an
 /// administrator asks (they are listed in [`ADDED_APPS_SETTING`] then).
@@ -204,7 +203,6 @@ pub async fn set_app_installed(
 pub fn app_label(app_id: &str) -> String {
     let label = match app_id {
         "files" => "File Station",
-        "applications" => "Docker",
         "launcher" => "Applications",
         "monitor" => "Resource Monitor",
         "packages" => "App Center",
@@ -224,7 +222,6 @@ pub fn app_label(app_id: &str) -> String {
 pub fn app_description(app_id: &str) -> String {
     let description = match app_id {
         "files" => "Browse, upload, download and organise your files.",
-        "applications" => "Deploy and manage Docker containers and Compose apps.",
         "launcher" => "Every app you can open, in one folder.",
         "monitor" => "Live CPU, memory, disk and network metrics.",
         "packages" => "Install and manage apps and verified runtimes.",
@@ -1088,9 +1085,6 @@ pub fn event_app(kind: &str, data: &serde_json::Value) -> Option<&'static str> {
     match kind {
         "monitor" => Some("monitor"),
         "file.changed" | "file.quota" | "files.resync" => Some("files"),
-        "app.changed" | "app.deploy" | "app.logs" | "docker.changed" | "docker.inventory" => {
-            Some("applications")
-        }
         "package.changed" | "package.catalog" => Some("packages"),
         "audit.created" => Some("logs"),
         "user.changed" | "settings.changed" | "group.changed" => Some("controlpanel"),
@@ -1100,8 +1094,6 @@ pub fn event_app(kind: &str, data: &serde_json::Value) -> Option<&'static str> {
             let job_kind = data.get("kind").and_then(|v| v.as_str()).unwrap_or("");
             if job_kind.starts_with("package") {
                 Some("packages")
-            } else if job_kind.starts_with("app") || job_kind.starts_with("docker") {
-                Some("applications")
             } else {
                 Some("files")
             }
@@ -1219,8 +1211,8 @@ mod tests {
     #[test]
     fn a_package_center_grant_manages_while_other_admin_apps_stay_read_only() {
         assert_eq!(merge_app("packages", None, ["allow"]), (true, false));
-        assert_eq!(merge_app("applications", None, ["allow"]), (true, true));
-        assert_eq!(merge_app("applications", None, ["allow"]), (true, true));
+        assert_eq!(merge_app("packages", None, ["allow"]), (true, false));
+        assert_eq!(merge_app("packages", None, ["allow"]), (true, false));
         assert_eq!(merge_app("packages", None, ["inherit"]), (false, false));
         assert_eq!(
             merge_app("packages", Some("none"), ["allow"]),

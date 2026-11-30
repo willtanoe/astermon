@@ -320,8 +320,6 @@ pub struct PermissionsDto {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Features {
-    pub docker: bool,
-    pub apps: bool,
     pub monitor: bool,
     pub activity_logs: bool,
     pub file_station: bool,
@@ -363,8 +361,6 @@ pub async fn me(State(state): State<AppState>, user: AuthUser) -> AppResult<Json
         csrf_token: csrf::token(&state.secrets, &user.session_id),
         session_expires_at: expires_at,
         features: Features {
-            docker: state.docker.enabled,
-            apps: state.docker.enabled && allowed("applications"),
             monitor: allowed("monitor"),
             activity_logs: allowed("logs"),
             file_station: allowed("files"),

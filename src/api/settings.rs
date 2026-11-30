@@ -77,11 +77,10 @@ pub async fn get_settings(
             "sessionTtlHours": state.config.session_ttl_hours,
             "monitorIntervalSecs": state.config.monitor_interval_secs,
             "maxUploadBytes": state.config.max_upload_bytes,
-            "dockerEnabled": state.config.docker_enabled,
             "secureCookies": state.config.secure_cookies,
             "registrationEnabled": false,
             "readOnly": ["bind", "dataDir", "storageDir", "sessionTtlHours",
-                         "monitorIntervalSecs", "maxUploadBytes", "dockerEnabled"],
+                         "monitorIntervalSecs", "maxUploadBytes"],
         }),
     }))
 }

@@ -1186,9 +1186,9 @@ async fn optional_apps_are_uninstalled_and_installed_in_package_center() {
     let apps = body["apps"].as_array().unwrap();
     let app = |id: &str| apps.iter().find(|a| a["id"] == id).cloned().unwrap();
     assert_eq!(app("launcher")["name"], "Applications");
-    assert_eq!(app("applications")["name"], "Docker");
-    assert_eq!(app("applications")["removable"], true);
-    assert_eq!(app("applications")["installed"], true);
+    assert_eq!(app("agent")["name"], "AI Agent");
+    assert_eq!(app("agent")["removable"], true);
+    assert_eq!(app("agent")["installed"], false);
     assert_eq!(app("files")["removable"], false);
 
     // Built-in apps cannot be uninstalled; the confirmation is required.
@@ -1202,13 +1202,13 @@ async fn optional_apps_are_uninstalled_and_installed_in_package_center() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let (status, _) = server
-        .request("DELETE", "/api/packages/apps/applications", None, admin.clone())
+        .request("DELETE", "/api/packages/apps/agent", None, admin.clone())
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let (status, _) = server
         .request(
             "DELETE",
-            "/api/packages/apps/applications?confirm=applications",
+            "/api/packages/apps/agent?confirm=agent",
             None,
             viewer.clone(),
         )
@@ -1219,14 +1219,24 @@ async fn optional_apps_are_uninstalled_and_installed_in_package_center() {
         "App Center is closed to viewers"
     );
 
-    let (status, _) = server
-        .request("GET", "/api/apps", None, admin.clone())
+    let (status, body) = server
+        .request(
+            "POST",
+            "/api/packages/apps/agent/install",
+            None,
+            admin.clone(),
+        )
         .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, me) = server
+        .request("GET", "/api/auth/me", None, admin.clone())
+        .await;
+    assert_eq!(me["permissions"]["apps"]["agent"]["installed"], true);
+
     let (status, body) = server
         .request(
             "DELETE",
-            "/api/packages/apps/applications?confirm=applications",
+            "/api/packages/apps/agent?confirm=agent",
             None,
             admin.clone(),
         )
@@ -1234,24 +1244,18 @@ async fn optional_apps_are_uninstalled_and_installed_in_package_center() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["changed"], true);
 
-    // Uninstalled: closed for administrators too, and reported as such.
-    let (status, _) = server
-        .request("GET", "/api/apps", None, admin.clone())
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
     let (_, me) = server
         .request("GET", "/api/auth/me", None, admin.clone())
         .await;
-    assert_eq!(me["permissions"]["apps"]["applications"]["installed"], false);
-    assert_eq!(me["permissions"]["apps"]["applications"]["allowed"], false);
-    assert_eq!(me["features"]["apps"], false);
+    assert_eq!(me["permissions"]["apps"]["agent"]["installed"], false);
+    assert_eq!(me["permissions"]["apps"]["agent"]["allowed"], false);
     assert_eq!(me["permissions"]["apps"]["files"]["installed"], true);
     let audit = server.audit("package.app_uninstall").await;
     assert_eq!(
         audit,
         [
             ("failure".to_string(), "File Station".to_string()),
-            ("success".to_string(), "Docker".to_string())
+            ("success".to_string(), "AI Agent".to_string())
         ]
     );
 
@@ -1259,7 +1263,7 @@ async fn optional_apps_are_uninstalled_and_installed_in_package_center() {
     let (_, body) = server
         .request(
             "DELETE",
-            "/api/packages/apps/applications?confirm=applications",
+            "/api/packages/apps/agent?confirm=agent",
             None,
             admin.clone(),
         )
@@ -1268,20 +1272,16 @@ async fn optional_apps_are_uninstalled_and_installed_in_package_center() {
     let (status, body) = server
         .request(
             "POST",
-            "/api/packages/apps/applications/install",
+            "/api/packages/apps/agent/install",
             None,
             admin.clone(),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let (status, _) = server
-        .request("GET", "/api/apps", None, admin.clone())
-        .await;
-    assert_eq!(status, StatusCode::OK);
     let (_, me) = server
         .request("GET", "/api/auth/me", None, admin.clone())
         .await;
-    assert_eq!(me["permissions"]["apps"]["applications"]["installed"], true);
+    assert_eq!(me["permissions"]["apps"]["agent"]["installed"], true);
 }
 
 /// Write an installed tree with its install marker, as an install would,

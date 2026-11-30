@@ -53,11 +53,6 @@ data_dir = "/var/lib/astermon"
 # env: ASTERMON_STORAGE_DIR
 storage_dir = "/srv/astermon"
 
-# Unix socket of the privileged Docker worker. The directory is created by
-# astermon-worker.service (RuntimeDirectory) and removed when it stops.
-# env: ASTERMON_WORKER_SOCKET
-worker_socket = "/run/astermon/worker.sock"
-
 # ---------------------------------------------------------------------------
 # Sessions and authentication
 # ---------------------------------------------------------------------------
@@ -115,15 +110,6 @@ monitor_interval_secs = 5
 # RUST_LOG, when set, overrides this at runtime.
 # env: ASTERMON_LOG_LEVEL
 log_level = "info"
-
-# ---------------------------------------------------------------------------
-# Optional Docker integration
-# ---------------------------------------------------------------------------
-
-# Enable the Applications app (Docker Compose deployments). Requires Docker and
-# astermon-worker.service; the server itself never accesses the Docker socket.
-# env: ASTERMON_DOCKER_ENABLED
-docker_enabled = false
 
 # ---------------------------------------------------------------------------
 # App Center
