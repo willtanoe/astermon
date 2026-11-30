@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tests = readdirSync(here).filter((name) => name.endsWith(".test.ts"));
-const out = mkdtempSync(join(tmpdir(), "rast-frontend-tests-"));
+const out = mkdtempSync(join(tmpdir(), "astermon-frontend-tests-"));
 try {
   const bundles = [];
   for (const name of tests) {

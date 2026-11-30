@@ -1,8 +1,8 @@
 //! Privileged administrative worker for Docker operations.
 //!
-//! The worker runs as a separate systemd unit (`rast-worker.service`, in the
+//! The worker runs as a separate systemd unit (`astermon-worker.service`, in the
 //! `docker` group, never exposed to the network) and listens on the Unix socket
-//! configured by `RAST_WORKER_SOCKET`. The unprivileged web server (and only
+//! configured by `ASTERMON_WORKER_SOCKET`. The unprivileged web server (and only
 //! it) sends JSON lines with *structured* arguments; this module validates them
 //! and executes a small whitelist of Docker/Compose commands.
 //!
@@ -21,9 +21,9 @@
 //! * `down` never removes volumes: `-v` is never passed. Explicit volume
 //!   removal is a separate, project-label-scoped operation.
 //!
-//! Socket permissions are `0660` (root:<group>). Set `RAST_WORKER_SOCKET_GROUP`
-//! to a group name or numeric gid (typically `rast`) and
-//! `RAST_WORKER_ALLOWED_UID` to additionally enforce the peer uid. When the
+//! Socket permissions are `0660` (root:<group>). Set `ASTERMON_WORKER_SOCKET_GROUP`
+//! to a group name or numeric gid (typically `astermon`) and
+//! `ASTERMON_WORKER_ALLOWED_UID` to additionally enforce the peer uid. When the
 //! variables are unset the socket is created `0660` owned by the worker's
 //! user/group and any local user that can open it is trusted.
 
@@ -108,13 +108,13 @@ pub struct WorkerOptions {
 
 impl WorkerOptions {
     pub fn from_config(cfg: &Config) -> Self {
-        let docker_bin = std::env::var("RAST_DOCKER_BIN")
+        let docker_bin = std::env::var("ASTERMON_DOCKER_BIN")
             .ok()
             .map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("docker"));
-        let allowed_peer_uid = std::env::var("RAST_WORKER_ALLOWED_UID")
+        let allowed_peer_uid = std::env::var("ASTERMON_WORKER_ALLOWED_UID")
             .ok()
             .and_then(|v| v.trim().parse::<u32>().ok());
         Self {
@@ -163,7 +163,7 @@ impl WorkerError {
     }
 }
 
-/// CLI entry point for `rast worker`.
+/// CLI entry point for `astermon worker`.
 pub async fn run(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let options = WorkerOptions::from_config(&cfg);
     tracing::info!(
@@ -296,7 +296,7 @@ fn prepare_socket_path(path: &Path) -> io::Result<()> {
 /// group so only the web server's group can connect.
 fn apply_socket_permissions(path: &Path) -> io::Result<()> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660))?;
-    if let Ok(group) = std::env::var("RAST_WORKER_SOCKET_GROUP") {
+    if let Ok(group) = std::env::var("ASTERMON_WORKER_SOCKET_GROUP") {
         let group = group.trim();
         if !group.is_empty() {
             match resolve_group_id(group) {
@@ -305,7 +305,7 @@ fn apply_socket_permissions(path: &Path) -> io::Result<()> {
                 }
                 None => tracing::warn!(
                     group,
-                    "RAST_WORKER_SOCKET_GROUP is not a known group name or gid; socket stays owned by the worker group"
+                    "ASTERMON_WORKER_SOCKET_GROUP is not a known group name or gid; socket stays owned by the worker group"
                 ),
             }
         }
@@ -394,7 +394,7 @@ async fn handle_connection(
 
 /// Answer a request this worker cannot decode. The id is echoed when it can
 /// be read, so the caller sees this error instead of a mismatched reply. An
-/// unknown operation usually means RAST was updated and this helper still
+/// unknown operation usually means Astermon was updated and this helper still
 /// runs the previous binary.
 fn unreadable_request(line: &[u8], error: &serde_json::Error) -> WorkerResponse {
     let value = serde_json::from_slice::<Value>(line).ok();
@@ -412,8 +412,8 @@ fn unreadable_request(line: &[u8], error: &serde_json::Error) -> WorkerResponse 
                 &id,
                 "unsupported",
                 format!(
-                    "this Docker helper (RAST {}) does not know the action '{op}'; \
-                     restart rast-worker.service so it runs the same version as RAST",
+                    "this Docker helper (Astermon {}) does not know the action '{op}'; \
+                     restart astermon-worker.service so it runs the same version as Astermon",
                     crate::VERSION
                 ),
             );
@@ -757,8 +757,8 @@ async fn docker_version(options: &WorkerOptions) -> Result<Value, WorkerError> {
     Ok(json!({
         "version": version,
         "protocolVersion": PROTOCOL_VERSION,
-        // Lets RAST notice a helper still running an older binary.
-        "rastVersion": crate::VERSION,
+        // Lets Astermon notice a helper still running an older binary.
+        "astermonVersion": crate::VERSION,
     }))
 }
 
@@ -1627,14 +1627,14 @@ case "$1" in
   ps)
     case "$*" in
       *"{{.ID}}"*) echo "0123456789ab" ;;
-      *) echo '{"ID":"0123456789ab","Image":"nginx:alpine","Names":"shop-web-1","State":"running","Status":"Up 1 minute","Ports":"0.0.0.0:8080->80/tcp","Labels":"com.docker.compose.project=rast-shop,com.docker.compose.service=web"}' ;;
+      *) echo '{"ID":"0123456789ab","Image":"nginx:alpine","Names":"shop-web-1","State":"running","Status":"Up 1 minute","Ports":"0.0.0.0:8080->80/tcp","Labels":"com.docker.compose.project=astermon-shop,com.docker.compose.service=web"}' ;;
     esac ;;
   stats) echo '{"BlockIO":"0B / 0B","CPUPerc":"1.50%","Container":"0123456789ab","ID":"0123456789ab","MemPerc":"0.50%","MemUsage":"10MiB / 1GiB","Name":"shop-web-1","NetIO":"1kB / 2kB","Pids":"3"}' ;;
   inspect) echo '[{"Id":"0123456789ab","Name":"/legacy","Config":{"Image":"nginx:alpine","Env":["A=1"],"Labels":{}},"State":{"Status":"running"},"HostConfig":{"RestartPolicy":{"Name":"always"}},"Mounts":[],"NetworkSettings":{"Ports":{}}}]' ;;
   volume)
     case "$*" in
-      *"{{json .}}"*) echo '{"Driver":"local","Labels":"com.docker.compose.project=rast-shop","Mountpoint":"/var/lib/docker/volumes/rast-shop_data/_data","Name":"rast-shop_data","Scope":"local"}' ;;
-      *) echo "rast-shop_data" ;;
+      *"{{json .}}"*) echo '{"Driver":"local","Labels":"com.docker.compose.project=astermon-shop","Mountpoint":"/var/lib/docker/volumes/astermon-shop_data/_data","Name":"astermon-shop_data","Scope":"local"}' ;;
+      *) echo "astermon-shop_data" ;;
     esac ;;
   start|stop|restart|rm) echo "0123456789ab" ;;
   container)
@@ -1709,14 +1709,14 @@ exit 0
         assert!(response.ok, "{response:?}");
         let data = response.data.unwrap();
         assert_eq!(data["version"], "26.1.4");
-        assert_eq!(data["rastVersion"], crate::VERSION);
+        assert_eq!(data["astermonVersion"], crate::VERSION);
     }
 
     #[tokio::test]
     async fn unknown_operation_and_extra_fields_are_rejected() {
         let env = TestEnv::start(OK_SCRIPT).await;
         // An action this helper does not know (e.g. one added by a newer
-        // RAST): the id is echoed and the reason says to restart the helper.
+        // Astermon): the id is echoed and the reason says to restart the helper.
         let response = env
             .call_raw(r#"{"id":"1","op":"run-shell","slug":"shop"}"#)
             .await;
@@ -1725,7 +1725,7 @@ exit 0
         let error = response.error.unwrap();
         assert_eq!(error.code, "unsupported");
         assert!(
-            error.message.contains("restart rast-worker.service"),
+            error.message.contains("restart astermon-worker.service"),
             "{}",
             error.message
         );
@@ -1771,7 +1771,7 @@ exit 0
         for call in [config, up] {
             assert_eq!(call[0], "compose");
             assert!(call.contains(&"-p".to_string()));
-            assert!(call.contains(&"rast-shop".to_string()));
+            assert!(call.contains(&"astermon-shop".to_string()));
             assert!(call.contains(&"-f".to_string()));
             assert!(call
                 .iter()
@@ -1985,16 +1985,16 @@ exit 0
         let list = env.call(WorkerRequest::new(WorkerOp::VolumeList)).await;
         assert!(list.ok, "{list:?}");
         let data = list.data.unwrap();
-        assert_eq!(data["items"][0]["name"], "rast-shop_data");
-        assert_eq!(data["items"][0]["project"], "rast-shop");
+        assert_eq!(data["items"][0]["name"], "astermon-shop_data");
+        assert_eq!(data["items"][0]["project"], "astermon-shop");
 
         let remove = env
-            .call(WorkerRequest::new(WorkerOp::VolumeRemove).volume("rast-shop_data"))
+            .call(WorkerRequest::new(WorkerOp::VolumeRemove).volume("astermon-shop_data"))
             .await;
         assert!(remove.ok, "{remove:?}");
         assert_eq!(
             env.logged_args().last().unwrap(),
-            &vec!["volume", "rm", "--", "rast-shop_data"]
+            &vec!["volume", "rm", "--", "astermon-shop_data"]
         );
         let response = env
             .call(WorkerRequest::new(WorkerOp::VolumeRemove).volume("../escape"))
@@ -2300,13 +2300,13 @@ exit 0
             .call(WorkerRequest::new(WorkerOp::RemoveVolumes).slug("shop"))
             .await;
         assert!(response.ok, "{response:?}");
-        assert_eq!(response.data.unwrap()["removed"][0], "rast-shop_data");
+        assert_eq!(response.data.unwrap()["removed"][0], "astermon-shop_data");
         let calls = env.logged_args();
         assert_eq!(calls.len(), 2);
         assert!(calls[0].contains(&"volume".to_string()));
-        assert!(calls[0].contains(&"label=com.docker.compose.project=rast-shop".to_string()));
+        assert!(calls[0].contains(&"label=com.docker.compose.project=astermon-shop".to_string()));
         assert!(calls[1].contains(&"rm".to_string()));
-        assert!(calls[1].contains(&"rast-shop_data".to_string()));
+        assert!(calls[1].contains(&"astermon-shop_data".to_string()));
     }
 
     #[tokio::test]
@@ -2360,7 +2360,7 @@ exit 0
         std::fs::write(&blocker, b"x").unwrap();
         assert!(prepare_socket_path(&blocker).is_err());
 
-        assert!(valid_volume_name("rast-shop_data"));
+        assert!(valid_volume_name("astermon-shop_data"));
         assert!(valid_volume_name("a.b-c_1"));
         assert!(!valid_volume_name(""));
         assert!(!valid_volume_name("../escape"));

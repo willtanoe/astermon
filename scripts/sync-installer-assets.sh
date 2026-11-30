@@ -3,12 +3,12 @@
 # canonical sources under deploy/.
 #
 # The installer must work when piped to `sh` (no neighbouring files available),
-# so systemd units and the default rast.toml template are embedded as heredocs.
+# so systemd units and the default astermon.toml template are embedded as heredocs.
 # This script is the single source of truth mapper:
 #
-#   deploy/rast.toml.example   -> write_config_template()   in installer/install.sh
-#   deploy/rast.service        -> write_unit_rast_service()  in installer/install.sh
-#   deploy/rast-worker.service -> write_unit_rast_worker()   in installer/install.sh
+#   deploy/astermon.toml.example   -> write_config_template()   in installer/install.sh
+#   deploy/astermon.service        -> write_unit_astermon_service()  in installer/install.sh
+#   deploy/astermon-worker.service -> write_unit_astermon_worker()   in installer/install.sh
 #
 # Usage:
 #   scripts/sync-installer-assets.sh           # rewrite the embedded blocks
@@ -24,9 +24,9 @@ INSTALLER="$ROOT/installer/install.sh"
 
 # "source file|wrapper function|heredoc delimiter"
 SPECS=(
-    "deploy/rast.toml.example|write_config_template|RAST_EMBED_CONFIG_TEMPLATE"
-    "deploy/rast.service|write_unit_rast_service|RAST_EMBED_RAST_SERVICE"
-    "deploy/rast-worker.service|write_unit_rast_worker|RAST_EMBED_RAST_WORKER"
+    "deploy/astermon.toml.example|write_config_template|ASTERMON_EMBED_CONFIG_TEMPLATE"
+    "deploy/astermon.service|write_unit_astermon_service|ASTERMON_EMBED_ASTERMON_SERVICE"
+    "deploy/astermon-worker.service|write_unit_astermon_worker|ASTERMON_EMBED_ASTERMON_WORKER"
 )
 
 MODE="write"
@@ -48,7 +48,7 @@ esac
     exit 1
 }
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/rast-sync.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/astermon-sync.XXXXXX")
 cleanup() { rm -rf -- "$work"; }
 trap cleanup EXIT
 

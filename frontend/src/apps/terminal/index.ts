@@ -1,6 +1,6 @@
 // Terminal: one window with a tab per shell. Administrators get root shells
 // on the server (src/terminal; the server owner turns them on once with
-// `sudo rast terminal enable`). Accounts an administrator grants the app get
+// `sudo astermon terminal enable`). Accounts an administrator grants the app get
 // shells in their own sandbox container instead (src/sandbox): only their
 // home folder, no network. Shells keep running when the window closes or the
 // page reloads; opening Terminal again shows them.
@@ -194,7 +194,7 @@ function mountTerminalApp(ctx: AppContext): AppInstance {
     stage.classList.add("hidden");
     panel.classList.remove("hidden");
     panel.replaceChildren();
-    const command = overview?.enableCommand ?? "sudo rast terminal enable";
+    const command = overview?.enableCommand ?? "sudo astermon terminal enable";
     const again = h("button", { class: "btn btn-ghost btn-sm", type: "button", onClick: () => void load() }, iconSvg("refresh", 13), h("span", {}, "Check again"));
     if (overview?.reason === "docker") {
       panel.append(
@@ -224,7 +224,7 @@ function mountTerminalApp(ctx: AppContext): AppInstance {
       h("p", { class: "muted" }, "Root shells in the browser are turned on from the server itself, once. Run this on the server:"),
       h("div", { class: "term-command" }, h("code", {}, command), copy),
       again,
-      h("p", { class: "small faint" }, "Turn it off again with sudo rast terminal disable."),
+      h("p", { class: "small faint" }, "Turn it off again with sudo astermon terminal disable."),
     );
   }
 

@@ -1,14 +1,14 @@
-//! Control Panel → Update: RAST looks for a newer release on GitHub (a while
+//! Control Panel → Update: Astermon looks for a newer release on GitHub (a while
 //! after it starts, then every [`CHECK_EVERY`], and when an administrator
 //! asks), tells the administrators once per version (Notification Center),
 //! and installs it when one of them clicks Update.
 //!
-//! RAST runs as an unprivileged account, so the install goes through the
-//! root terminal helper (`rast-terminal.service`): it runs `rast update
-//! --version <v>` as root — the same command as `sudo rast update`, which
+//! Astermon runs as an unprivileged account, so the install goes through the
+//! root terminal helper (`astermon-terminal.service`): it runs `astermon update
+//! --version <v>` as root — the same command as `sudo astermon update`, which
 //! verifies the download, backs the database up, replaces the binary,
-//! restarts RAST and checks its health (rolling back when it is unhealthy).
-//! The run is kept by the helper under an id, so the RAST that starts after
+//! restarts Astermon and checks its health (rolling back when it is unhealthy).
+//! The run is kept by the helper under an id, so the Astermon that starts after
 //! the restart reads how it ended ([`resume`]) and tells the administrators.
 
 use std::{collections::BTreeMap, time::Duration};
@@ -41,13 +41,13 @@ const FIRST_CHECK: Duration = Duration::from_secs(90);
 pub const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// "Check now" within this long of the last look answers from it.
 const RECHECK_AFTER_MS: i64 = 60_000;
-/// How long `rast update` may take (download, backup, restart, health).
+/// How long `astermon update` may take (download, backup, restart, health).
 const RUN_SECS: u32 = crate::terminal::MAX_RUN_SECS;
 /// An install older than this is taken as lost.
 const RUN_STALE_MS: i64 = 30 * 60_000;
 /// How much of the command's output an outcome keeps.
 const OUTPUT_TAIL: usize = 6 * 1024;
-const CONFIG_FILE: &str = "/etc/rast/rast.toml";
+const CONFIG_FILE: &str = "/etc/astermon/astermon.toml";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,7 +78,7 @@ pub struct Outcome {
     pub ok: bool,
     /// One line: what happened.
     pub detail: String,
-    /// The end of `rast update`'s output.
+    /// The end of `astermon update`'s output.
     pub output: String,
     pub username: String,
     pub finished_at: i64,
@@ -111,7 +111,7 @@ fn changed(state: &AppState, reason: &str) {
 }
 
 /// Look for updates in the background, and finish an install that was
-/// running when RAST restarted (`rast serve` only).
+/// running when Astermon restarted (`astermon serve` only).
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
         resume(&state).await;
@@ -137,7 +137,7 @@ pub async fn check(state: &AppState) -> Checked {
             checked.error = None;
         }
         Err(error) => {
-            tracing::warn!(%error, "looking for a RAST update failed");
+            tracing::warn!(%error, "looking for a Astermon update failed");
             checked.error = Some(error);
         }
     }
@@ -174,7 +174,7 @@ async fn notify_available(state: &AppState, release: &Release) {
         "controlpanel",
         "Control Panel",
         "info",
-        format!("RAST {} is available", release.version),
+        format!("Astermon {} is available", release.version),
     )
     .body(format!(
         "You have {}. Control Panel → Update shows what is new and installs it.",
@@ -210,7 +210,7 @@ pub async fn view(state: &AppState) -> Value {
         "running": running,
         "last": last,
         "helper": helper,
-        "command": "sudo rast update",
+        "command": "sudo astermon update",
         "checkEveryHours": CHECK_EVERY.as_secs() / 3600,
     })
 }
@@ -230,7 +230,7 @@ pub async fn install(state: &AppState, admin: &AuthUser, ip: &str) -> AppResult<
     let release = checked
         .release
         .filter(|r| update::is_newer(&r.version, crate::VERSION))
-        .ok_or_else(|| AppError::conflict("RAST is up to date"))?;
+        .ok_or_else(|| AppError::conflict("Astermon is up to date"))?;
     if !update::valid_version(&release.version) {
         return Err(AppError::conflict(
             "the latest release has an unexpected version",
@@ -239,7 +239,7 @@ pub async fn install(state: &AppState, admin: &AuthUser, ip: &str) -> AppResult<
     if let Some(run) = load::<Run>(state, RUN).await {
         if db::now_ms() - run.started_at < RUN_STALE_MS {
             return Err(AppError::conflict(format!(
-                "{} is already installing RAST {}",
+                "{} is already installing Astermon {}",
                 run.username, run.to
             )));
         }
@@ -247,7 +247,7 @@ pub async fn install(state: &AppState, admin: &AuthUser, ip: &str) -> AppResult<
     let client = TerminalClient::default();
     if client.status().await.is_err() {
         return Err(AppError::unavailable(
-            "the root terminal helper is off, so RAST cannot install updates itself: run `sudo rast update` on the server",
+            "the root terminal helper is off, so Astermon cannot install updates itself: run `sudo astermon update` on the server",
         ));
     }
     let run = Run {
@@ -264,9 +264,9 @@ pub async fn install(state: &AppState, admin: &AuthUser, ip: &str) -> AppResult<
         &state.events,
         AuditLog::new("system.update")
             .actor(admin)
-            .object("rast", run.to.clone())
+            .object("astermon", run.to.clone())
             .success()
-            .detail(format!("updating RAST {} → {}", run.from, run.to))
+            .detail(format!("updating Astermon {} → {}", run.from, run.to))
             .ip(ip.to_string()),
     )
     .await;
@@ -275,18 +275,18 @@ pub async fn install(state: &AppState, admin: &AuthUser, ip: &str) -> AppResult<
     let task_run = run.clone();
     tokio::spawn(async move {
         let answer = start(&task_state, &task_run).await;
-        // RAST restarts during a good install, ending this task: the RAST
+        // Astermon restarts during a good install, ending this task: the Astermon
         // that starts after it reads the answer (see `resume`).
         finish(&task_state, &task_run, answer).await;
     });
     Ok(view(state).await)
 }
 
-/// `rast update --version <v>` as root, with RAST's own configuration (the
-/// service's `RAST_CONFIG` and `/etc/rast/rast.env`).
+/// `astermon update --version <v>` as root, with Astermon's own configuration (the
+/// service's `ASTERMON_CONFIG` and `/etc/astermon/astermon.env`).
 fn script(version: &str) -> String {
     format!(
-        "set -a; if [ -r /etc/rast/rast.env ]; then . /etc/rast/rast.env; fi; set +a\n\
+        "set -a; if [ -r /etc/astermon/astermon.env ]; then . /etc/astermon/astermon.env; fi; set +a\n\
          exec {} update --version {version}",
         update::BIN_PATH
     )
@@ -300,7 +300,7 @@ async fn start(state: &AppState, run: &Run) -> Result<RunOutput, String> {
         .as_ref()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| CONFIG_FILE.to_string());
-    env.insert("RAST_CONFIG".to_string(), config);
+    env.insert("ASTERMON_CONFIG".to_string(), config);
     TerminalClient::default()
         .run_with(
             run.user_id,
@@ -314,7 +314,7 @@ async fn start(state: &AppState, run: &Run) -> Result<RunOutput, String> {
         .map_err(|e| e.to_string())
 }
 
-/// An install was running when RAST stopped: wait for its answer.
+/// An install was running when Astermon stopped: wait for its answer.
 pub async fn resume(state: &AppState) {
     let Some(run) = load::<Run>(state, RUN).await else {
         return;
@@ -343,7 +343,7 @@ fn tail(text: &str, max: usize) -> String {
     format!("…{}", &text[start..])
 }
 
-/// The last line of `rast update`'s errors (`Error: …`), else of its output.
+/// The last line of `astermon update`'s errors (`Error: …`), else of its output.
 fn last_line(output: &RunOutput) -> String {
     [&output.stderr, &output.stdout]
         .into_iter()
@@ -358,7 +358,7 @@ fn last_line(output: &RunOutput) -> String {
 }
 
 async fn finish(state: &AppState, run: &Run, answer: Result<RunOutput, String>) {
-    // Another RAST finished it already (or a newer install started).
+    // Another Astermon finished it already (or a newer install started).
     match load::<Run>(state, RUN).await {
         Some(current) if current.run_id == run.run_id => {}
         _ => return,
@@ -366,13 +366,13 @@ async fn finish(state: &AppState, run: &Run, answer: Result<RunOutput, String>) 
     let (ok, detail, output) = match &answer {
         Ok(out) if out.exit_code == Some(0) && crate::VERSION == run.to => (
             true,
-            format!("RAST {} is installed (it was {}).", run.to, run.from),
+            format!("Astermon {} is installed (it was {}).", run.to, run.from),
             out,
         ),
         Ok(out) if out.exit_code == Some(0) => (
             false,
             format!(
-                "The update to {} ended, but RAST {} is running.",
+                "The update to {} ended, but Astermon {} is running.",
                 run.to,
                 crate::VERSION
             ),
@@ -425,7 +425,7 @@ async fn finish(state: &AppState, run: &Run, answer: Result<RunOutput, String>) 
     audit::record_with_events(&state.db, &state.events, {
         let log = AuditLog::new("system.update.finish")
             .anonymous(run.username.clone())
-            .object("rast", run.to.clone())
+            .object("astermon", run.to.clone())
             .detail(detail.clone());
         if ok {
             log.success()
@@ -442,7 +442,7 @@ async fn finish(state: &AppState, run: &Run, answer: Result<RunOutput, String>) 
             "controlpanel",
             "Control Panel",
             "success",
-            format!("RAST {} is installed", run.to),
+            format!("Astermon {} is installed", run.to),
         )
         .body("Reload the page to use the new version.")
     } else {
@@ -450,7 +450,7 @@ async fn finish(state: &AppState, run: &Run, answer: Result<RunOutput, String>) 
             "controlpanel",
             "Control Panel",
             "error",
-            format!("Updating RAST to {} failed", run.to),
+            format!("Updating Astermon to {} failed", run.to),
         )
         .body(detail)
     }
@@ -459,14 +459,14 @@ async fn finish(state: &AppState, run: &Run, answer: Result<RunOutput, String>) 
     changed(state, "finished");
 }
 
-/// Restart the root terminal helper so it runs this RAST (it keeps the
+/// Restart the root terminal helper so it runs this Astermon (it keeps the
 /// version it started with). Its open root shells close.
 pub async fn restart_helper(state: &AppState, admin: &AuthUser, ip: &str) -> AppResult<Value> {
     let output = TerminalClient::default()
         .run(
             admin.id,
             &admin.username,
-            "systemctl --no-block restart rast-terminal.service",
+            "systemctl --no-block restart astermon-terminal.service",
             30,
         )
         .await
@@ -495,11 +495,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_install_runs_rast_update_with_the_services_environment() {
+    fn the_install_runs_astermon_update_with_the_services_environment() {
         let text = script("0.9.24");
-        assert!(text.contains(". /etc/rast/rast.env"), "{text}");
+        assert!(text.contains(". /etc/astermon/astermon.env"), "{text}");
         assert!(
-            text.ends_with("exec /usr/local/bin/rast update --version 0.9.24"),
+            text.ends_with("exec /usr/local/bin/astermon update --version 0.9.24"),
             "{text}"
         );
     }
@@ -513,14 +513,14 @@ mod tests {
         let output = RunOutput {
             exit_code: Some(1),
             stdout: "downloading SHA256SUMS…\n".into(),
-            stderr: "Error: checksum mismatch for rast-linux-x86_64\n\n".into(),
+            stderr: "Error: checksum mismatch for astermon-linux-x86_64\n\n".into(),
             truncated: false,
             timed_out: false,
             env_dropped: false,
         };
         assert_eq!(
             last_line(&output),
-            "Error: checksum mismatch for rast-linux-x86_64"
+            "Error: checksum mismatch for astermon-linux-x86_64"
         );
     }
 }

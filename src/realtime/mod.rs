@@ -554,7 +554,7 @@ mod tests {
         assert_eq!(event.data["userId"], Value::Null);
         assert_eq!(event.data["path"], "/shared/team/dir/file.txt");
         assert_eq!(event.data["paths"], json!(["/shared/team/dir"]));
-        assert!(!event.data.to_string().contains("/srv/rast"));
+        assert!(!event.data.to_string().contains("/srv/astermon"));
     }
 
     #[tokio::test]

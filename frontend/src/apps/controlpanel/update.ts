@@ -1,6 +1,6 @@
-// Control Panel → Update: this RAST, the latest release on GitHub and its
+// Control Panel → Update: this Astermon, the latest release on GitHub and its
 // notes, and one button that installs it (through the root terminal helper;
-// RAST restarts on the way and this page follows along).
+// Astermon restarts on the way and this page follows along).
 
 import { apiErrorMessage } from "../../core/api";
 import { card } from "../../core/components";
@@ -22,11 +22,11 @@ export async function renderUpdateTab(tab: TabRenderContext): Promise<(() => voi
   let disposed = false;
   let view: UpdateView | null = null;
   let follow: number | undefined;
-  // The install restarts RAST: requests fail for a moment.
+  // The install restarts Astermon: requests fail for a moment.
   let restarting = false;
 
   const content = h("div", { class: "update-page" });
-  host.append(pageIntro(null, "Install new versions of RAST. The database is backed up first, and RAST restarts for a moment."), content);
+  host.append(pageIntro(null, "Install new versions of Astermon. The database is backed up first, and Astermon restarts for a moment."), content);
 
   async function load(): Promise<void> {
     try {
@@ -67,8 +67,8 @@ export async function renderUpdateTab(tab: TabRenderContext): Promise<(() => voi
     if (!to) return;
     const ok = await confirmDialog({
       session: ctx.dialog("update-install", { to }),
-      title: `Update to RAST ${to}`,
-      message: "RAST backs up its database, installs the new version and restarts. Open windows reconnect by themselves; reload the page afterwards to use the new version.",
+      title: `Update to Astermon ${to}`,
+      message: "Astermon backs up its database, installs the new version and restarts. Open windows reconnect by themselves; reload the page afterwards to use the new version.",
       confirmLabel: "Update now",
     });
     if (ok) await post("/api/system/update/install");
@@ -80,8 +80,8 @@ export async function renderUpdateTab(tab: TabRenderContext): Promise<(() => voi
       session: ctx.dialog("update-helper"),
       title: "Restart the root terminal helper",
       message: sessions
-        ? `The helper starts again on RAST ${view?.current}. Its ${sessions} open root shell${sessions === 1 ? "" : "s"} close.`
-        : `The helper starts again on RAST ${view?.current}.`,
+        ? `The helper starts again on Astermon ${view?.current}. Its ${sessions} open root shell${sessions === 1 ? "" : "s"} close.`
+        : `The helper starts again on Astermon ${view?.current}.`,
       confirmLabel: "Restart helper",
       danger: sessions > 0,
     });
@@ -101,13 +101,13 @@ export async function renderUpdateTab(tab: TabRenderContext): Promise<(() => voi
     const page = ctx.store.get().version;
     const blocks: Array<HTMLElement | null> = [];
 
-    // This page runs an older RAST than the server: a reload brings it.
+    // This page runs an older Astermon than the server: a reload brings it.
     if (page && page !== v.current && !v.running) {
       blocks.push(
         h(
           "div",
           { class: "banner banner-info update-reload" },
-          h("span", {}, `RAST ${v.current} is running. Reload the page to use it.`),
+          h("span", {}, `Astermon ${v.current} is running. Reload the page to use it.`),
           h("button", { class: "btn btn-sm btn-primary", type: "button", onClick: () => window.location.reload() }, "Reload"),
         ),
       );
@@ -131,7 +131,7 @@ export async function renderUpdateTab(tab: TabRenderContext): Promise<(() => voi
           "div",
           { class: "update-note small muted" },
           iconSvg("terminal", 14),
-          h("span", {}, `The root terminal helper still runs RAST ${v.helper.version}.`),
+          h("span", {}, `The root terminal helper still runs Astermon ${v.helper.version}.`),
           h("button", { class: "btn btn-ghost btn-sm", type: "button", onClick: () => void restartHelper() }, "Restart helper"),
         ),
       );
@@ -147,20 +147,20 @@ export async function renderUpdateTab(tab: TabRenderContext): Promise<(() => voi
     const buttons: HTMLElement[] = [];
     if (v.running) {
       tone = "busy";
-      title = restarting ? `RAST is restarting on ${v.running.to}…` : `Installing RAST ${v.running.to}…`;
+      title = restarting ? `Astermon is restarting on ${v.running.to}…` : `Installing Astermon ${v.running.to}…`;
       detail = `Started by ${v.running.username} ${relativeTime(v.running.startedAt)}. This page follows along.`;
     } else if (v.available && v.latest) {
       tone = "new";
-      title = `RAST ${v.latest.version} is available`;
+      title = `Astermon ${v.latest.version} is available`;
       detail = `You have ${v.current}.${v.latest.publishedAt ? ` Released ${relativeTime(Date.parse(v.latest.publishedAt))}.` : ""}`;
       buttons.push(h("button", { class: "btn btn-primary", type: "button", disabled: !v.helper.on, onClick: () => void install() }, iconSvg("download", 15), h("span", {}, "Update now")));
     } else {
-      title = "RAST is up to date";
-      detail = `RAST ${v.current}.`;
+      title = "Astermon is up to date";
+      detail = `Astermon ${v.current}.`;
     }
     const checked = v.checkedAt
-      ? `Checked ${relativeTime(v.checkedAt)}${v.checkError ? " · that look failed" : ""}; RAST looks again every ${v.checkEveryHours} hours.`
-      : `RAST looks for new versions every ${v.checkEveryHours} hours.`;
+      ? `Checked ${relativeTime(v.checkedAt)}${v.checkError ? " · that look failed" : ""}; Astermon looks again every ${v.checkEveryHours} hours.`
+      : `Astermon looks for new versions every ${v.checkEveryHours} hours.`;
     if (!v.running) {
       const check = h("button", { class: "btn btn-ghost btn-sm", type: "button" }, iconSvg("refresh", 13), h("span", {}, "Check now"));
       check.addEventListener("click", () => {

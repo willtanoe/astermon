@@ -51,7 +51,7 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
 
   const intro = pageIntro(
     "Server preferences",
-    "Preferences stored in the RAST database. Fields managed by the server configuration file are read-only here.",
+    "Preferences stored in the Astermon database. Fields managed by the server configuration file are read-only here.",
   );
 
   // ------------------------------------------------------------ editable form
@@ -330,7 +330,7 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
           h(
             "div",
             { class: "banner-message" },
-            "These values can only be changed by editing the server configuration and restarting RAST. They are shown here for reference.",
+            "These values can only be changed by editing the server configuration and restarting Astermon. They are shown here for reference.",
           ),
         ),
       ),

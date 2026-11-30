@@ -1,6 +1,6 @@
 # Users & Groups — implementation handoff
 
-RAST 0.2.0 adds NAS-style **user groups** and an enforced access policy for
+Astermon 0.2.0 adds NAS-style **user groups** and an enforced access policy for
 shared folders and applications. This document describes what shipped, how an
 administrator uses it, the permission rules and their exact precedence, the
 database/upgrade story, verification evidence and the release/deployment state.
@@ -47,7 +47,7 @@ tabs:
   (one rule per share from the live shared-folder list) and **Applications**
   (fixed catalog: File Station, Applications, Resource Monitor, Backup Center,
   Activity Logs, Control Panel). All edits are committed by **one Save
-  action** with the standard RAST dirty/saving/saved/error states.
+  action** with the standard Astermon dirty/saving/saved/error states.
 - Delete confirmation first fetches the group and reports exactly how many
   users and rules are affected, warns that users lose the access the group
   granted, and states that **users, shared folders and files are retained**.
@@ -237,14 +237,14 @@ application ids (`files`, `applications`, `monitor`, `backup`, `logs`,
    transaction on service start.
 2. **Back up the database before applying the migration** (done for the
    production deployment; see section 6):
-   `sudo sqlite3 /var/lib/rast/rast.db ".backup '/root/rast-db-pre-v0.2.0.sqlite'"`
+   `sudo sqlite3 /var/lib/astermon/astermon.db ".backup '/root/astermon-db-pre-v0.2.0.sqlite'"`
    followed by `PRAGMA integrity_check;` and a size/hash record. Wallpaper
-   uploads live on disk under `/var/lib/rast/wallpapers/` and are unaffected by
+   uploads live on disk under `/var/lib/astermon/wallpapers/` and are unaffected by
    this migration; include them in regular backups anyway.
 3. Install the release (`install.sh`). The service restarts, applies `0004`,
-   and `rast doctor` reports `schema v4`.
-4. Rollback: stop `rast.service`, install the previous release binary, restore
-   the backup database (`sqlite3 /var/lib/rast/rast.db < backup` or `.restore`)
+   and `astermon doctor` reports `schema v4`.
+4. Rollback: stop `astermon.service`, install the previous release binary, restore
+   the backup database (`sqlite3 /var/lib/astermon/astermon.db < backup` or `.restore`)
    **only if** the old binary rejects the newer schema; data written after the
    backup would be lost, so prefer fixing forward. Group tables are additive, so
    the old binary can typically run on a schema-v4 database (it ignores the new
@@ -336,18 +336,18 @@ Current tree: **284 lib tests + 22 HTTP end-to-end tests**, all passing, with
   - `7513dc7` — `docs(release): prepare v0.2.0 with Users & Groups handoff`
     (version 0.2.0, changelog, README, this handout)
 - Tag / release: **v0.2.0** → tag commit `7513dc7ecfe663c57651c8291cab01ad7a2a84b4`,
-  published at <https://github.com/Enricko/rast/releases/tag/v0.2.0> (6 assets:
+  published at <https://github.com/willtanoe/astermon/releases/tag/v0.2.0> (6 assets:
   x86_64 + aarch64 binaries, SHA256SUMS, install.sh, uninstall.sh,
-  rast.toml.example).
+  astermon.toml.example).
 - Push status: all commits above pushed to `origin/main` (HEAD == origin/main).
   Release workflow run `42952430209` and CI run `42952428565` for the tag
   commit both succeeded.
-- Deployment: **production** runs **RAST 0.2.0**
+- Deployment: **production** runs **Astermon 0.2.0**
   (`7513dc7`), schema **v4** (`1|init, 2|appearance, 3|appearance accent,
-  4|groups`), `rast doctor` 0 warnings, `rast.service`/`rast-worker.service`
+  4|groups`), `astermon doctor` 0 warnings, `astermon.service`/`astermon-worker.service`
   active.
   - Pre-migration production backup:
-    `/root/rast-db-pre-v0.2.0.sqlite`, sha256
+    `/root/astermon-db-pre-v0.2.0.sqlite`, sha256
     `d9c7e2d434ef8aa0c0f01ae99bf27a668d3d873875925eae439b7d89f3949a19`,
     integrity `ok`, 1 user, 0 shares, migrations 1–3. Post-migration row checks
     confirmed users, appearance settings and shared-folder data were preserved.
@@ -357,7 +357,7 @@ Current tree: **284 lib tests + 22 HTTP end-to-end tests**, all passing, with
     screenshots in this document and `docs/screenshots/user-groups-*.jpg` come
     from that run), and an independent clean-systemd-container installer run
     (**64 PASS / 0 FAIL / 0 SKIP**, Ubuntu 24.04 systemd container, binary
-    reports `RAST 0.2.0 (7513dc7ecfe6)`).
+    reports `Astermon 0.2.0 (7513dc7ecfe6)`).
   - Independent migration adjudication: a real **v0.1.8** database was built with
     the published v0.1.8 binary (admin + user + appearance row + legacy share +
     `share_members=write`), then upgraded with v0.2.0 — schema v4, migration
@@ -366,12 +366,12 @@ Current tree: **284 lib tests + 22 HTTP end-to-end tests**, all passing, with
     `legacy-acl` fallback (roots/list/create all still 200). Fresh install is
     schema v4. Release notes start with the CHANGELOG `[0.2.0]` section and this
     handout is present in the release tree.
-  - Resource measurement after a clean restart (`rast.service` 11.4 MiB /
+  - Resource measurement after a clean restart (`astermon.service` 11.4 MiB /
     0.13% CPU + worker 9.9 MiB / 0.03% CPU ≈ 21.4 MiB total idle).
   - Test artifacts were removed after verification: only the real `admin`
     account remains, groups/shares created by the tests were deleted, shared
     test directories and home directories of fictional users were removed, and
-    the pre-existing `/srv/rast/shared/team` directory was left untouched.
+    the pre-existing `/srv/astermon/shared/team` directory was left untouched.
 
 ### Where to look in the UI
 

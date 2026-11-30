@@ -603,7 +603,7 @@ pub(crate) async fn transport(
     Ok(builder.build())
 }
 
-/// Check that RAST can sign in to the SMTP server.
+/// Check that Astermon can sign in to the SMTP server.
 pub async fn test_connection(state: &AppState, smtp: &Smtp) -> Result<(), String> {
     let password = smtp_password(state, smtp)?;
     let transport = transport(state, smtp, &password).await?;

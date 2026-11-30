@@ -1,6 +1,6 @@
 //! Docker administration. The web server **never** opens the Docker socket
 //! directly: every container operation is delegated to a privileged worker
-//! process (`rast worker`) listening on a Unix socket. This module is the
+//! process (`astermon worker`) listening on a Unix socket. This module is the
 //! unprivileged client side.
 //!
 //! The client opens a short-lived connection per request (which also acts as
@@ -147,7 +147,7 @@ impl DockerManager {
                 "enabled": false,
                 "available": false,
                 "version": Value::Null,
-                "reason": "Docker integration is disabled (RAST_DOCKER_ENABLED=false)",
+                "reason": "Docker integration is disabled (ASTERMON_DOCKER_ENABLED=false)",
             });
         }
         if !self.socket_path.exists() {
@@ -156,7 +156,7 @@ impl DockerManager {
                 "available": false,
                 "version": Value::Null,
                 "reason": format!(
-                    "docker worker socket {} is missing (is rast-worker.service running?)",
+                    "docker worker socket {} is missing (is astermon-worker.service running?)",
                     self.socket_path.display()
                 ),
             });
@@ -164,7 +164,7 @@ impl DockerManager {
         match self.send(&WorkerRequest::new(WorkerOp::Version)).await {
             Ok(data) => {
                 // Helpers before 0.9.1 do not report their version.
-                let worker = data.get("rastVersion").and_then(Value::as_str);
+                let worker = data.get("astermonVersion").and_then(Value::as_str);
                 let outdated = worker != Some(crate::VERSION);
                 json!({
                     "enabled": true,
@@ -174,8 +174,8 @@ impl DockerManager {
                     "workerOutdated": outdated,
                     "reason": if outdated {
                         format!(
-                            "the Docker helper runs {} while RAST is {}; restart rast-worker.service",
-                            worker.map_or_else(|| "an older RAST".to_string(), |v| format!("RAST {v}")),
+                            "the Docker helper runs {} while Astermon is {}; restart astermon-worker.service",
+                            worker.map_or_else(|| "an older Astermon".to_string(), |v| format!("Astermon {v}")),
                             crate::VERSION
                         )
                     } else {
@@ -197,12 +197,12 @@ impl DockerManager {
     pub async fn ensure_available(&self) -> Result<(), AppError> {
         if !self.enabled {
             return Err(AppError::unavailable(
-                "Docker integration is disabled (set RAST_DOCKER_ENABLED=true)",
+                "Docker integration is disabled (set ASTERMON_DOCKER_ENABLED=true)",
             ));
         }
         if !self.socket_path.exists() {
             return Err(AppError::unavailable(format!(
-                "docker worker unavailable: socket {} is missing (is rast-worker.service running?)",
+                "docker worker unavailable: socket {} is missing (is astermon-worker.service running?)",
                 self.socket_path.display()
             )));
         }
@@ -277,7 +277,7 @@ impl DockerManager {
         timeout: Duration,
     ) -> Result<Value, DockerError> {
         if !self.enabled {
-            return Err(DockerError::Disabled("RAST_DOCKER_ENABLED is false".into()));
+            return Err(DockerError::Disabled("ASTERMON_DOCKER_ENABLED is false".into()));
         }
         // Validate once more on the client side: this catches path handling
         // bugs before they reach the privileged process. The worker re-checks.
@@ -311,7 +311,7 @@ impl DockerManager {
         rows: u16,
     ) -> Result<TerminalSession, DockerError> {
         if !self.enabled {
-            return Err(DockerError::Disabled("RAST_DOCKER_ENABLED is false".into()));
+            return Err(DockerError::Disabled("ASTERMON_DOCKER_ENABLED is false".into()));
         }
         let request = WorkerRequest::new(WorkerOp::ContainerExec)
             .ids(vec![container_id.to_string()])
@@ -350,7 +350,7 @@ impl DockerManager {
     /// ([`WorkerOp::Events`]); see [`watch`].
     pub async fn watch_events(&self) -> Result<DockerEvents, DockerError> {
         if !self.enabled {
-            return Err(DockerError::Disabled("RAST_DOCKER_ENABLED is false".into()));
+            return Err(DockerError::Disabled("ASTERMON_DOCKER_ENABLED is false".into()));
         }
         let request = WorkerRequest::new(WorkerOp::Events);
         validate_request(&request, &self.apps_dir).map_err(DockerError::BadRequest)?;
@@ -463,11 +463,11 @@ fn parse_response(request: &WorkerRequest, raw: &[u8]) -> Result<Value, DockerEr
         message: "worker reported an error without details".into(),
     });
     if unreadable {
-        // RAST validated the request before sending it, so this is never the
+        // Astermon validated the request before sending it, so this is never the
         // caller's fault: most likely the helper still runs an older binary.
         return Err(DockerError::Unavailable(format!(
-            "the Docker helper could not read this request ({}); if RAST was just updated, \
-             restart rast-worker.service",
+            "the Docker helper could not read this request ({}); if Astermon was just updated, \
+             restart astermon-worker.service",
             error.message
         )));
     }
@@ -599,7 +599,7 @@ mod tests {
         Arc::new(DockerManager {
             enabled: true,
             socket_path: socket,
-            apps_dir: PathBuf::from("/tmp/rast-test/apps"),
+            apps_dir: PathBuf::from("/tmp/astermon-test/apps"),
             status_cache: Mutex::new(None),
             quick_timeout: timeout,
             compose_timeout: timeout,
@@ -621,15 +621,15 @@ mod tests {
         assert_eq!(status["enabled"], true);
         assert_eq!(status["available"], true);
         assert_eq!(status["version"], "26.1.4");
-        // A helper that does not report its RAST version predates 0.9.1.
+        // A helper that does not report its Astermon version predates 0.9.1.
         assert_eq!(status["workerOutdated"], true);
         let reason = status["reason"].as_str().unwrap();
-        assert!(reason.contains("restart rast-worker.service"), "{reason}");
+        assert!(reason.contains("restart astermon-worker.service"), "{reason}");
         worker.abort();
 
         let socket = dir.path().join("current.sock");
         let worker = fake_worker(socket.clone(), |_| {
-            Ok(json!({"version": "26.1.4", "rastVersion": crate::VERSION}))
+            Ok(json!({"version": "26.1.4", "astermonVersion": crate::VERSION}))
         })
         .await;
         let status = manager_with_timeouts(socket, StdDuration::from_secs(5))
@@ -649,7 +649,7 @@ mod tests {
         match parse_response(&request, raw) {
             Err(DockerError::Unavailable(message)) => {
                 assert!(message.contains("unknown variant"), "{message}");
-                assert!(message.contains("restart rast-worker.service"), "{message}");
+                assert!(message.contains("restart astermon-worker.service"), "{message}");
             }
             other => panic!("expected Unavailable, got {other:?}"),
         }
@@ -822,7 +822,7 @@ case "$1" in
     echo '{"services":{"web":{"image":"nginx:alpine","ports":[{"mode":"ingress","target":80,"published":"8080","protocol":"tcp"}]}}}'
     ;;
   ps)
-    echo '{"ID":"0123456789ab","Image":"nginx:alpine","Names":"shop-web-1","State":"running","Status":"Up 1 min","Ports":"0.0.0.0:8080->80/tcp","Mounts":"","Labels":"com.docker.compose.project=rast-shop,com.docker.compose.service=web"}'
+    echo '{"ID":"0123456789ab","Image":"nginx:alpine","Names":"shop-web-1","State":"running","Status":"Up 1 min","Ports":"0.0.0.0:8080->80/tcp","Mounts":"","Labels":"com.docker.compose.project=astermon-shop,com.docker.compose.service=web"}'
     ;;
 esac
 exit 0

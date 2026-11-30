@@ -15,7 +15,7 @@ use std::{
 use sha2::{Digest, Sha256};
 
 const MAX_HOPS: usize = 6;
-const USER_AGENT: &str = concat!("rast/", env!("CARGO_PKG_VERSION"), " (package-center)");
+const USER_AGENT: &str = concat!("astermon/", env!("CARGO_PKG_VERSION"), " (package-center)");
 
 /// Where downloads may come from.
 #[derive(Debug, Clone, Default)]
@@ -373,7 +373,7 @@ mod tests {
     /// A local catalog's mark follows its size and modification time.
     #[test]
     fn a_local_documents_mark_changes_with_it() {
-        let dir = std::env::temp_dir().join(format!("rast-fingerprint-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("astermon-fingerprint-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("catalog.json");
         std::fs::write(&file, b"{}").unwrap();

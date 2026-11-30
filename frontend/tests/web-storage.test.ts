@@ -21,7 +21,7 @@ import {
 } from "../src/core/web-storage";
 
 const pageScript = readFileSync(join(process.cwd(), "..", "src", "apphost", "web_storage.js"), "utf8");
-const RAST = "https://rast.test";
+const Astermon = "https://astermon.test";
 
 test("values keep what structured clone keeps", async () => {
   const font = Uint8Array.from({ length: 1000 }, (_, i) => i % 251);
@@ -67,7 +67,7 @@ test("keys read back as the same keys", () => {
   assert.throws(() => encodeKey({}));
 });
 
-/** RAST's web storage API, as `src/api/webstorage.rs` answers it. */
+/** Astermon's web storage API, as `src/api/webstorage.rs` answers it. */
 function fakeServer() {
   const local = new Map<string, string>();
   const dbs = new Map<string, { meta: unknown; records: Map<string, { store: string; key: string; value: Uint8Array }> }>();
@@ -94,7 +94,7 @@ function fakeServer() {
     }) as StorageApi["del"],
   };
   const fetcher = (async (input: string, init?: RequestInit) => {
-    const url = new URL(input, RAST);
+    const url = new URL(input, Astermon);
     const name = url.searchParams.get("name") ?? "";
     if (!init?.method || init.method === "GET") {
       const db = dbs.get(name);
@@ -150,7 +150,7 @@ function frameWith(server: ReturnType<typeof fakeServer>, items: Record<string, 
   const parent = {
     // The browser copies what the page posts into the window.
     postMessage: (message: unknown, origin: string) => {
-      assert.equal(origin, RAST);
+      assert.equal(origin, Astermon);
       const copy = structuredClone(message);
       setTimeout(() => bridge.receive(copy), 0);
     },
@@ -161,13 +161,13 @@ function frameWith(server: ReturnType<typeof fakeServer>, items: Record<string, 
       postMessage: (message) => {
         const copy = structuredClone(message);
         setTimeout(() => {
-          for (const fn of listeners.get("message") ?? []) fn({ source: parent, origin: RAST, data: copy });
+          for (const fn of listeners.get("message") ?? []) fn({ source: parent, origin: Astermon, data: copy });
         }, 0);
       },
     },
     { storage: (request) => storage.handle(request) },
   );
-  new Function("window", "location", "addEventListener", pageScript)(page, { origin: RAST }, on);
+  new Function("window", "location", "addEventListener", pageScript)(page, { origin: Astermon }, on);
   return { page, storage, leave: () => (listeners.get("pagehide") ?? []).forEach((fn) => fn({})) };
 }
 
@@ -186,7 +186,7 @@ test("the page has the account's localStorage, and its changes reach the server"
   local.removeItem("wordcraft.ui");
   assert.deepEqual(Object.keys(local).sort(), ["other", "wordcraft_print_settings"]);
   // The frame's name keeps it for a reload of the page.
-  assert.deepEqual(JSON.parse(String(page.name).slice("rast-storage:".length)).local, { wordcraft_print_settings: "{}", other: "x" });
+  assert.deepEqual(JSON.parse(String(page.name).slice("astermon-storage:".length)).local, { wordcraft_print_settings: "{}", other: "x" });
   assert.throws(() => local.setItem("big", "x".repeat(5 * 1024 * 1024)), { name: "QuotaExceededError" });
   await settle();
   await storage.flush();
@@ -289,10 +289,10 @@ function IDBKeyRangeLike(lower: unknown, upper: unknown, lowerOpen: boolean, upp
   return { lower, upper, lowerOpen, upperOpen } as unknown as IDBKeyRange;
 }
 
-test("a page without RAST's name keeps the browser's own stores", () => {
+test("a page without Astermon's name keeps the browser's own stores", () => {
   const page: Record<string, unknown> = { name: "" };
   page.parent = { postMessage: () => assert.fail("nothing to post") };
-  new Function("window", "location", "addEventListener", pageScript)(page, { origin: RAST }, () => {});
+  new Function("window", "location", "addEventListener", pageScript)(page, { origin: Astermon }, () => {});
   assert.equal("localStorage" in page, false);
   assert.equal("indexedDB" in page, false);
 });

@@ -46,8 +46,8 @@ function brandLockup(compact = false): HTMLElement {
     h(
       "div",
       { class: "auth-brand-text" },
-      h("div", { class: "auth-brand-name" }, "RAST"),
-      h("div", { class: "auth-brand-sub" }, "Resource Administration & Storage Toolkit"),
+      h("div", { class: "auth-brand-name" }, "Astermon"),
+      h("div", { class: "auth-brand-sub" }, "Self-hosted server management, file storage, and web desktop"),
     ),
   );
 }
@@ -131,7 +131,7 @@ function renderAuthLayout(
     h(
       "div",
       { class: "auth-foot" },
-      h("span", {}, version ? `RAST v${version}` : "RAST"),
+      h("span", {}, version ? `Astermon v${version}` : "Astermon"),
       h("span", {}, "Sessions are secured with HttpOnly cookies"),
     ),
   );
@@ -259,7 +259,7 @@ export function renderLogin(deps: ShellDeps, options: AuthOptions): void {
             } else if (error instanceof ApiError && error.isNetworkError) {
               alert.className = "auth-alert auth-alert-error";
               alert.hidden = false;
-              alert.textContent = "Cannot reach the RAST server. Check your connection and try again.";
+              alert.textContent = "Cannot reach the Astermon server. Check your connection and try again.";
             } else {
               alert.className = "auth-alert auth-alert-error";
               alert.hidden = false;
@@ -290,7 +290,7 @@ export function renderLogin(deps: ShellDeps, options: AuthOptions): void {
       { class: "auth-hint small muted" },
       "No public registration — ask an administrator for an account.",
     ),
-    h("div", { class: "auth-version small faint" }, version ? `RAST v${version}` : "RAST"),
+    h("div", { class: "auth-version small faint" }, version ? `Astermon v${version}` : "Astermon"),
   );
   renderAuthLayout(deps, content);
   window.setTimeout(() => usernameInput.focus(), 40);
@@ -311,7 +311,7 @@ export function renderSetup(
     type: "text",
     autocomplete: "off",
     spellcheck: false,
-    placeholder: "rast_setup_…",
+    placeholder: "astermon_setup_…",
     ariaLabel: "Setup token",
   });
   const tokenField = formField({
@@ -322,7 +322,7 @@ export function renderSetup(
       ? "Generate one on the server with the command below, then paste it here."
       : "This server does not require a setup token.",
   });
-  const command = "sudo -u rast rast setup-token";
+  const command = "sudo -u astermon astermon setup-token";
   const copyCommand = h(
     "button",
     {
@@ -481,7 +481,7 @@ export function renderSetup(
     "div",
     { class: "auth-content auth-content-setup" },
     h("div", { class: "auth-card-brand" }, brandLockup(true)),
-    h("h1", { class: "auth-title" }, "Set up RAST"),
+    h("h1", { class: "auth-title" }, "Set up Astermon"),
     h(
       "div",
       { class: "auth-subtitle" },

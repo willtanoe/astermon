@@ -1,10 +1,10 @@
 //! Handing AI Agent's data to its Package Center app, once: dump and
 //! restore, never a copy of database files. The app (app id `agent`) reads
-//! the rows of RAST's `ai_*` tables and its two settings
-//! (`GET /v1/migrate/ai`), asks RAST to decrypt the values RAST encrypted
+//! the rows of Astermon's `ai_*` tables and its two settings
+//! (`GET /v1/migrate/ai`), asks Astermon to decrypt the values Astermon encrypted
 //! (`POST /v1/migrate/ai/decrypt`; the app encrypts them again with its own
 //! key), copies the chat files from `filesDir`, and says when it is done
-//! (`POST /v1/migrate/ai/done`). RAST's own tables stay as they are, as a
+//! (`POST /v1/migrate/ai/done`). Astermon's own tables stay as they are, as a
 //! backup, until an administrator removes them.
 
 use std::sync::Arc;
@@ -20,7 +20,7 @@ use crate::{
     state::AppState,
 };
 
-/// RAST's AI Agent tables, parents first.
+/// Astermon's AI Agent tables, parents first.
 pub const AI_TABLES: [&str; 8] = [
     "ai_providers",
     "ai_skills",

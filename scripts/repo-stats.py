@@ -12,7 +12,7 @@ import sys
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-CORE_BINARIES = {"rast-linux-x86_64", "rast-linux-aarch64"}
+CORE_BINARIES = {"astermon-linux-x86_64", "astermon-linux-aarch64"}
 CORE_TAG = re.compile(r"v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?")
 
 
@@ -20,7 +20,7 @@ def api(repo, path, token):
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "rast-repo-stats",
+        "User-Agent": "astermon-repo-stats",
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -61,7 +61,7 @@ def weekly_downloads(current, baseline):
 
 def traffic_views(repo, token):
     if not token:
-        print("::notice::RAST_TRAFFIC_TOKEN is not set; repository views badge is pending.", file=sys.stderr)
+        print("::notice::ASTERMON_TRAFFIC_TOKEN is not set; repository views badge is pending.", file=sys.stderr)
         return "pending"
     try:
         count = api(repo, "traffic/views?per=day", token)["count"]

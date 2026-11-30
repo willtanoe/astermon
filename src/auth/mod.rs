@@ -137,7 +137,7 @@ where
 }
 
 // The extractors read what the sign-in layer put in the request, whatever
-// the router's state (RAST's, or a Package Center app's own).
+// the router's state (Astermon's, or a Package Center app's own).
 impl<S: Send + Sync> FromRequestParts<S> for AuthUser {
     type Rejection = AppError;
 
@@ -282,8 +282,8 @@ mod tests {
         Config {
             bind: "127.0.0.1:8720".parse().unwrap(),
             public_url: None,
-            data_dir: "/tmp/rast".into(),
-            storage_dir: "/tmp/rast-data".into(),
+            data_dir: "/tmp/astermon".into(),
+            storage_dir: "/tmp/astermon-data".into(),
             trusted_proxies: trusted,
             session_ttl_hours: 168,
             monitor_interval_secs: 5,
@@ -341,10 +341,10 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(
             header::COOKIE,
-            HeaderValue::from_static("a=1; rast_session=token123; b=2"),
+            HeaderValue::from_static("a=1; astermon_session=token123; b=2"),
         );
         assert_eq!(
-            cookie_value(&headers, "rast_session").as_deref(),
+            cookie_value(&headers, "astermon_session").as_deref(),
             Some("token123")
         );
         assert!(cookie_value(&headers, "missing").is_none());

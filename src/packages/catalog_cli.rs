@@ -24,7 +24,7 @@
 //!   bytes.
 //!
 //! Validation is delegated to [`super::manifest`] and [`super::catalog`], the
-//! same code RAST itself runs, instead of the Python rules in `rastpkg.py`.
+//! same code Astermon itself runs, instead of the Python rules in `rastpkg.py`.
 //! Extraction uses [`super::archive`]'s safe tar.gz extractor. `gpgv`, `gh` and
 //! `tar` are external commands, as in the reference; signatures use `ring`
 //! (no `openssl`). All HTTP requests go through `ureq`, require the final URL
@@ -76,7 +76,7 @@ const RUST_CHANNEL_TOML: &str = "https://static.rust-lang.org/dist/channel-rust-
 /// The Rust release signing key (ASCII armored; pinned by fingerprint below).
 const RUST_RELEASE_KEY: &str = "https://static.rust-lang.org/rust-key.gpg.ascii";
 /// Fingerprint of the Rust release signing key (> 1.80 releases are signed
-/// with it; a rotation needs a RAST update, which is deliberate).
+/// with it; a rotation needs a Astermon update, which is deliberate).
 const RUST_RELEASE_KEY_FINGERPRINT: &str = "108F66205EAEB0AAA8DD5E1C85AB96E6FA1BE5FE";
 /// Rust dist components installed into one standalone toolchain prefix.
 /// `(component name in the channel manifest, archive name prefix)`.
@@ -96,7 +96,7 @@ const BUN_REPO: &str = "oven-sh/bun";
 /// Where AI Agent's App Center package was released before its source moved
 /// to the package repository (`ai-agent-v<version>`); the default of
 /// `packages.ai-agent.releaseRepos`.
-const RAST_REPO: &str = "Enricko/rast";
+const ASTERMON_REPO: &str = "willtanoe/astermon";
 const DENO_REPO: &str = "denoland/deno";
 /// Deno attests with the in-toto release predicate, not SLSA provenance v1.
 const DENO_RELEASE_PREDICATE: &str = "https://in-toto.io/attestation/release/v0.2";
@@ -358,7 +358,7 @@ struct Config {
     repository: String,
     key_id: String,
     public_key: String,
-    min_rast_version: String,
+    min_astermon_version: String,
     expires_days: i64,
     refresh_before_days: i64,
     allowed_hosts: Vec<String>,
@@ -488,12 +488,12 @@ struct PackageConfig {
     /// Without it the package is a runtime.
     #[serde(default)]
     app: Option<Value>,
-    /// Oldest RAST this package's versions need (default: the catalog's).
+    /// Oldest Astermon this package's versions need (default: the catalog's).
     #[serde(default)]
-    min_rast_version: Option<String>,
+    min_astermon_version: Option<String>,
     /// GitHub repositories (`owner/name`) whose releases provide an app
     /// package's versions, newest home first; a version found in several is
-    /// taken from the first. AI Agent: default [`RAST_REPO`].
+    /// taken from the first. AI Agent: default [`ASTERMON_REPO`].
     #[serde(default)]
     release_repos: Vec<String>,
     channels: Vec<Value>,
@@ -2143,12 +2143,12 @@ fn discover_app(
 }
 
 /// The repositories an app package's releases come from (AI Agent's
-/// default: RAST's own).
+/// default: Astermon's own).
 fn app_repos(id: &str, package: &PackageConfig) -> Result<Vec<String>, String> {
     if !package.release_repos.is_empty() {
         Ok(package.release_repos.clone())
     } else if id == "ai-agent" {
-        Ok(vec![RAST_REPO.to_string()])
+        Ok(vec![ASTERMON_REPO.to_string()])
     } else {
         Err(format!(
             "catalog.config.json packages.{id}.releaseRepos names no repository"
@@ -4067,7 +4067,7 @@ fn run_check(
     home: &Path,
     hints: &[(String, String)],
 ) -> Result<String, String> {
-    // RAST runs under MemoryDenyWriteExecute; check the same way.
+    // Astermon runs under MemoryDenyWriteExecute; check the same way.
     let environment = check_environment(root, home, hints);
     let captured = run_capture(
         &root.join(executable),
@@ -4310,7 +4310,7 @@ fn http_text(url: &str) -> Result<String, String> {
 }
 
 /// Environment for the version checks: no inherited state, a writable home,
-/// and the JIT-free Node.js settings RAST itself runs with.
+/// and the JIT-free Node.js settings Astermon itself runs with.
 fn check_environment(
     root: &Path,
     home: &Path,
@@ -4726,7 +4726,7 @@ fn verify_item(
             verification = if item.package == "deno" {
                 "SHA-256 from the release .sha256sum, equal to the GitHub asset digest; the GitHub release attestation (in-toto release predicate) is confirmed for this exact digest through the GitHub attestations API".into()
             } else if item.package == "ai-agent" {
-                "Built by RAST's ai-agent workflow; SHA-256 from the release SHA256SUMS, equal to the GitHub asset digest; build-provenance attestation verified with gh attestation verify; window files and the server's --version checked on the native runner".into()
+                "Built by Astermon's ai-agent workflow; SHA-256 from the release SHA256SUMS, equal to the GitHub asset digest; build-provenance attestation verified with gh attestation verify; window files and the server's --version checked on the native runner".into()
             } else if app_item(item) {
                 "Built by its repository's release workflow; SHA-256 from the release SHA256SUMS, equal to the GitHub asset digest; build-provenance attestation verified with gh attestation verify; window files checked on the native runner".into()
             } else {
@@ -5175,7 +5175,7 @@ fn verify_item(
 
 fn cmd_verify(plan_path: &Path, target: &str, out: &Path) -> Result<(), String> {
     let plan = read_plan(plan_path)?;
-    let work = WorkDir::new("rast-verify-")?;
+    let work = WorkDir::new("astermon-verify-")?;
     let mut sums_cache: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
     let mut results = Vec::new();
     for item in &plan.items {
@@ -5329,7 +5329,7 @@ fn cmd_php_result(
     attestation_url: &str,
     out: &Path,
 ) -> Result<(), String> {
-    let work = WorkDir::new("rast-php-")?;
+    let work = WorkDir::new("astermon-php-")?;
     let mut result = Map::new();
     result.insert("package".into(), json!("php"));
     result.insert("version".into(), json!(version));
@@ -5361,7 +5361,7 @@ fn cmd_php_result(
 
 // ---------------------------------------------------------------- assemble
 
-/// Executables and version checks per runtime (the checks RAST re-runs).
+/// Executables and version checks per runtime (the checks Astermon re-runs).
 fn runtime_spec(
     package: &str,
     version: &str,
@@ -5805,7 +5805,7 @@ fn base_manifest(cfg: &Config, item: &PlanItem) -> Result<Value, String> {
     let package = package_config(cfg, &item.package)?;
     let mut manifest = Map::new();
     manifest.insert("schemaVersion".into(), json!(1));
-    manifest.insert("kind".into(), json!("rast-package"));
+    manifest.insert("kind".into(), json!("astermon-package"));
     manifest.insert("id".into(), json!(item.package));
     manifest.insert("type".into(), json!(package.package_type()));
     manifest.insert("name".into(), json!(package.name));
@@ -5819,11 +5819,11 @@ fn base_manifest(cfg: &Config, item: &PlanItem) -> Result<Value, String> {
     manifest.insert("version".into(), json!(item.version));
     manifest.insert("revision".into(), json!(item.revision));
     manifest.insert(
-        "minRastVersion".into(),
+        "minAstermonVersion".into(),
         json!(package
-            .min_rast_version
+            .min_astermon_version
             .as_deref()
-            .unwrap_or(&cfg.min_rast_version)),
+            .unwrap_or(&cfg.min_astermon_version)),
     );
     if let Some(channel) = channel_of(&item.package, &item.version)
         .or_else(|| package.app.is_some().then(|| item.channel.clone()))
@@ -5986,7 +5986,7 @@ fn build_manifest(
                 )
             })?;
             let mut provenance = Map::new();
-            // An app package is built by RAST's own workflow.
+            // An app package is built by Astermon's own workflow.
             let kind = if app.is_some() { "built" } else { "upstream" };
             provenance.insert("kind".into(), json!(kind));
             provenance.insert("source".into(), json!(source));
@@ -6055,7 +6055,7 @@ fn build_manifest(
                 }),
                 "ai-agent" => json!({
                     "glibc": "2.35",
-                    "notes": "RAST runs the server program (bin/rast-ai-agent) and opens the window (ui/) with its window SDK."
+                    "notes": "Astermon runs the server program (bin/astermon-ai-agent) and opens the window (ui/) with its window SDK."
                 }),
                 _ if app.as_ref().is_some_and(|app| {
                     app.get("server").is_none()
@@ -6065,11 +6065,11 @@ fn build_manifest(
                 }) =>
                 {
                     json!({
-                        "notes": "A web page (web/) RAST shows in a sandboxed window of its own origin, which reaches nothing of RAST and keeps no storage: there is no server program."
+                        "notes": "A web page (web/) Astermon shows in a sandboxed window of its own origin, which reaches nothing of Astermon and keeps no storage: there is no server program."
                     })
                 }
                 _ if app.as_ref().is_some_and(|app| app.get("server").is_none()) => json!({
-                    "notes": "A window only (ui/), opened by RAST with its window SDK: there is no server program."
+                    "notes": "A window only (ui/), opened by Astermon with its window SDK: there is no server program."
                 }),
                 _ => json!({}),
             };
@@ -6169,7 +6169,7 @@ fn build_manifest(
     }
     match item.package.as_str() {
         "rust" => notes.push(
-            "Standalone rust-installer toolchain: rustup is not involved, so rust-toolchain.toml is not honored (it is a rustup feature); pin a version with RAST instead. CARGO_HOME/RUSTUP_HOME stay in each user's home, never in this read-only prefix."
+            "Standalone rust-installer toolchain: rustup is not involved, so rust-toolchain.toml is not honored (it is a rustup feature); pin a version with Astermon instead. CARGO_HOME/RUSTUP_HOME stay in each user's home, never in this read-only prefix."
                 .into(),
         ),
         "java" => notes.push(
@@ -6210,7 +6210,7 @@ fn build_manifest(
         ),
         "cmake" => notes.push("cmake, ctest and cpack are in bin/.".into()),
         "ai-agent" => notes.push(
-            "On its first start AI Agent takes the chats, providers, agents, skills, limits and chat files RAST kept for it (RAST keeps its copy). Its data then lives in the app's own folder."
+            "On its first start AI Agent takes the chats, providers, agents, skills, limits and chat files Astermon kept for it (Astermon keeps its copy). Its data then lives in the app's own folder."
                 .into(),
         ),
         "gradle" => notes.push(
@@ -6344,7 +6344,7 @@ fn catalog_doc(
         .collect();
     Ok(json!({
         "schemaVersion": 1,
-        "kind": "rast-catalog",
+        "kind": "astermon-catalog",
         "name": cfg.name,
         "publisher": cfg.publisher,
         "repository": cfg.repository,
@@ -6809,7 +6809,7 @@ fn cmd_check(
                     .collect()
             })
             .unwrap_or_default();
-        let work = WorkDir::new("rast-check-")?;
+        let work = WorkDir::new("astermon-check-")?;
         if let Some(packages) = document.get("packages").and_then(Value::as_array) {
             for package in packages {
                 let Some(versions) = package.get("versions").and_then(Value::as_array) else {
@@ -7073,7 +7073,7 @@ fn cmd_php_publish(
             let title = format!("PHP CLI {version} (revision {revision})");
             let run = run_url().unwrap_or_default();
             let notes = format!(
-                "Static PHP {version} CLI built from php.net sources by static-php-cli in CI. Workflow run: {run}. Install through the RAST Package Center."
+                "Static PHP {version} CLI built from php.net sources by static-php-cli in CI. Workflow run: {run}. Install through the Astermon Package Center."
             );
             gh_run(&[
                 "release",
@@ -7373,7 +7373,7 @@ fn cmd_build_php(
             "build {target} on a native {arch} machine (got {host})"
         ));
     }
-    let work_dir = WorkDir::new("rast-php-")?;
+    let work_dir = WorkDir::new("astermon-php-")?;
     let work = work_dir.path().to_path_buf();
     let asset = format!("spc-linux-{arch}.tar.gz");
     gh_run(&[
@@ -7531,16 +7531,16 @@ MCowBQYDK2VwAyEAckXYZF+YAsH3mbVaukQbzqNKfaER3ognkhuqtmZxV4M=\n\
     fn test_config() -> Config {
         serde_json::from_str(
             r#"{
-              "name": "RAST official catalog",
+              "name": "Astermon official catalog",
               "publisher": {
-                "id": "rast",
-                "name": "RAST",
+                "id": "astermon",
+                "name": "Astermon",
                 "url": "https://github.com/Enricko/rast-packages"
               },
               "repository": "https://github.com/Enricko/rast-packages",
               "keyId": "rast-official-2026-11",
               "publicKey": "keys/rast-official-2026-11.pub.pem",
-              "minRastVersion": "0.5.0",
+              "minAstermonVersion": "0.5.0",
               "expiresDays": 30,
               "refreshBeforeDays": 10,
               "allowedHosts": ["github.com", "nodejs.org", "dl.google.com"],
@@ -8098,13 +8098,13 @@ MCowBQYDK2VwAyEAckXYZF+YAsH3mbVaukQbzqNKfaER3ognkhuqtmZxV4M=\n\
         assert_eq!(detail, "");
         let manifest = manifest.expect("a verified target must produce a manifest");
         assert_eq!(manifest["schemaVersion"], 1);
-        assert_eq!(manifest["kind"], "rast-package");
+        assert_eq!(manifest["kind"], "astermon-package");
         assert_eq!(manifest["id"], "python");
         assert_eq!(manifest["type"], "runtime");
         assert_eq!(manifest["name"], "Python");
         assert_eq!(manifest["version"], "3.14.0");
         assert_eq!(manifest["revision"], 1);
-        assert_eq!(manifest["minRastVersion"], "0.5.0");
+        assert_eq!(manifest["minAstermonVersion"], "0.5.0");
         assert_eq!(manifest["releaseDate"], "2026-01-05");
         assert!(
             manifest.get("channel").is_none(),
@@ -8123,7 +8123,7 @@ MCowBQYDK2VwAyEAckXYZF+YAsH3mbVaukQbzqNKfaER3ognkhuqtmZxV4M=\n\
             manifest["artifacts"][0]["url"],
             "https://github.com/astral-sh/python-build-standalone/releases/download/20251010/cpython-3.14.0+20251010-x86_64-unknown-linux-gnu-install_only.tar.gz"
         );
-        // The result must survive RAST's own manifest parser.
+        // The result must survive Astermon's own manifest parser.
         let bytes = serde_json::to_vec(&manifest).unwrap();
         let parsed = manifest::parse(&bytes).unwrap();
         manifest::validate(&parsed).unwrap();
@@ -8132,7 +8132,7 @@ MCowBQYDK2VwAyEAckXYZF+YAsH3mbVaukQbzqNKfaER3ognkhuqtmZxV4M=\n\
         let mut packages = package_entries(&cfg).unwrap();
         push_version(&mut packages, &manifest).unwrap();
         let doc = catalog_doc(&cfg, 3, &mut packages).unwrap();
-        assert_eq!(doc["kind"], "rast-catalog");
+        assert_eq!(doc["kind"], "astermon-catalog");
         assert_eq!(doc["sequence"], 3);
         assert_eq!(doc["allowedHosts"][0], "github.com");
         assert!(catalog_problems(&doc).unwrap().is_empty());
@@ -8828,7 +8828,7 @@ hash = "41920025e43c858e777177468698a88fc270bcceb6ba61059aac1dfee4da1d37"
     const MAVEN_LISTING_FIXTURE: &str = r#"<html><body><table><tr><td><a href="../">../</a></td></tr><tr><td><a href="3.10.1/">3.10.1/</a></td><td>2026-11-05 12:00</td><td>0</td></tr><tr><td><a href="3.10.0/">3.10.0/</a></td><td>2026-10-01 12:00</td><td>0</td></tr><tr><td><a href="3.9.16/">3.9.16/</a></td><td>2026-09-01 12:00</td><td>0</td></tr><tr><td><a href="README.txt">README.txt</a></td></tr></table></body></html>"#;
 
     fn providers_config() -> Config {
-        serde_json::from_str(r#"{"name": "RAST official catalog", "publisher": {"id": "rast", "name": "RAST", "url": "https://github.com/Enricko/rast-packages"}, "repository": "https://github.com/Enricko/rast-packages", "keyId": "rast-official-2026-11", "publicKey": "keys/rast-official-2026-11.pub.pem", "minRastVersion": "0.5.0", "expiresDays": 30, "refreshBeforeDays": 10, "allowedHosts": ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "static.rust-lang.org", "builds.dotnet.microsoft.com"], "targets": {"linux-x86_64": {"runner": "ubuntu-24.04", "go": "amd64", "node": "x64", "python": "x86_64", "rustTriple": "x86_64-unknown-linux-gnu", "javaArch": "x64", "bunArch": "x64", "denoArch": "x86_64", "dotnetRid": "linux-x64", "clangArch": "X64", "flutterArch": "x64", "cmakeArch": "x86_64", "zigArch": "x86_64"}, "linux-aarch64": {"runner": "ubuntu-24.04-arm", "go": "arm64", "node": "arm64", "python": "aarch64", "rustTriple": "aarch64-unknown-linux-gnu", "javaArch": "aarch64", "bunArch": "aarch64", "denoArch": "aarch64", "dotnetRid": "linux-arm64", "clangArch": "ARM64", "flutterArch": "arm64", "cmakeArch": "aarch64", "zigArch": "aarch64"}}, "withheld": [], "revisions": {}, "packages": {"rust": {"name": "Rust", "description": "Rust toolchain", "homepage": "https://www.rust-lang.org", "license": "MIT OR Apache-2.0", "keepPatches": 1, "channels": [{"id": "stable", "label": "Rust stable", "status": "stable"}]}, "java": {"name": "Eclipse Temurin JDK", "description": "Temurin JDK", "homepage": "https://adoptium.net", "license": "GPL-2.0 WITH Classpath-exception-2.0", "keepPatches": 1, "channels": [{"id": "25", "label": "Temurin 25", "status": "LTS"}]}, "bun": {"name": "Bun", "description": "Bun runtime", "homepage": "https://bun.com", "license": "MIT", "keepPatches": 2, "channels": [{"id": "stable", "label": "Bun stable", "status": "stable"}]}, "deno": {"name": "Deno", "description": "Deno runtime", "homepage": "https://deno.com", "license": "MIT", "keepPatches": 2, "githubAttestations": true, "channels": [{"id": "stable", "label": "Deno stable", "status": "stable"}]}, "dotnet": {"name": ".NET SDK", "description": ".NET SDK and runtime", "homepage": "https://dotnet.microsoft.com", "license": "MIT", "keepPatches": 1, "channels": [{"id": "10.0", "label": ".NET 10", "status": "LTS"}]}, "clang": {"name": "Clang/LLVM", "description": "LLVM C/C++ toolchain", "homepage": "https://llvm.org", "license": "Apache-2.0 WITH LLVM-exception", "keepPatches": 1, "githubAttestations": true, "channels": [{"id": "stable", "label": "LLVM stable", "status": "stable"}]}, "flutter": {"name": "Flutter", "description": "Flutter SDK and Dart", "homepage": "https://flutter.dev", "license": "BSD-3-Clause", "keepPatches": 2, "channels": [{"id": "stable", "label": "Flutter stable", "status": "stable"}]}, "composer": {"name": "Composer", "description": "Composer PHP dependency manager", "homepage": "https://getcomposer.org", "license": "MIT", "keepPatches": 2, "channels": [{"id": "stable", "label": "Composer stable", "status": "stable"}]}, "zig": {"name": "Zig", "description": "Zig compiler", "homepage": "https://ziglang.org", "license": "MIT", "keepPatches": 2, "channels": [{"id": "stable", "label": "Zig stable", "status": "stable"}]}, "kotlin": {"name": "Kotlin", "description": "Kotlin command-line compiler", "homepage": "https://kotlinlang.org", "license": "Apache-2.0", "keepPatches": 1, "channels": [{"id": "stable", "label": "Kotlin stable", "status": "stable"}]}, "cmake": {"name": "CMake", "description": "CMake build system", "homepage": "https://cmake.org", "license": "BSD-3-Clause", "keepPatches": 2, "channels": [{"id": "stable", "label": "CMake stable", "status": "stable"}]}, "gradle": {"name": "Gradle", "description": "Gradle build tool", "homepage": "https://gradle.org", "license": "Apache-2.0", "keepPatches": 2, "channels": [{"id": "stable", "label": "Gradle stable", "status": "stable"}]}, "maven": {"name": "Apache Maven", "description": "Maven build tool", "homepage": "https://maven.apache.org", "license": "Apache-2.0", "keepPatches": 2, "channels": [{"id": "3.10", "label": "Maven 3.10", "status": "stable"}]}}}"#).unwrap()
+        serde_json::from_str(r#"{"name": "Astermon official catalog", "publisher": {"id": "astermon", "name": "Astermon", "url": "https://github.com/Enricko/rast-packages"}, "repository": "https://github.com/Enricko/rast-packages", "keyId": "rast-official-2026-11", "publicKey": "keys/rast-official-2026-11.pub.pem", "minAstermonVersion": "0.5.0", "expiresDays": 30, "refreshBeforeDays": 10, "allowedHosts": ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "static.rust-lang.org", "builds.dotnet.microsoft.com"], "targets": {"linux-x86_64": {"runner": "ubuntu-24.04", "go": "amd64", "node": "x64", "python": "x86_64", "rustTriple": "x86_64-unknown-linux-gnu", "javaArch": "x64", "bunArch": "x64", "denoArch": "x86_64", "dotnetRid": "linux-x64", "clangArch": "X64", "flutterArch": "x64", "cmakeArch": "x86_64", "zigArch": "x86_64"}, "linux-aarch64": {"runner": "ubuntu-24.04-arm", "go": "arm64", "node": "arm64", "python": "aarch64", "rustTriple": "aarch64-unknown-linux-gnu", "javaArch": "aarch64", "bunArch": "aarch64", "denoArch": "aarch64", "dotnetRid": "linux-arm64", "clangArch": "ARM64", "flutterArch": "arm64", "cmakeArch": "aarch64", "zigArch": "aarch64"}}, "withheld": [], "revisions": {}, "packages": {"rust": {"name": "Rust", "description": "Rust toolchain", "homepage": "https://www.rust-lang.org", "license": "MIT OR Apache-2.0", "keepPatches": 1, "channels": [{"id": "stable", "label": "Rust stable", "status": "stable"}]}, "java": {"name": "Eclipse Temurin JDK", "description": "Temurin JDK", "homepage": "https://adoptium.net", "license": "GPL-2.0 WITH Classpath-exception-2.0", "keepPatches": 1, "channels": [{"id": "25", "label": "Temurin 25", "status": "LTS"}]}, "bun": {"name": "Bun", "description": "Bun runtime", "homepage": "https://bun.com", "license": "MIT", "keepPatches": 2, "channels": [{"id": "stable", "label": "Bun stable", "status": "stable"}]}, "deno": {"name": "Deno", "description": "Deno runtime", "homepage": "https://deno.com", "license": "MIT", "keepPatches": 2, "githubAttestations": true, "channels": [{"id": "stable", "label": "Deno stable", "status": "stable"}]}, "dotnet": {"name": ".NET SDK", "description": ".NET SDK and runtime", "homepage": "https://dotnet.microsoft.com", "license": "MIT", "keepPatches": 1, "channels": [{"id": "10.0", "label": ".NET 10", "status": "LTS"}]}, "clang": {"name": "Clang/LLVM", "description": "LLVM C/C++ toolchain", "homepage": "https://llvm.org", "license": "Apache-2.0 WITH LLVM-exception", "keepPatches": 1, "githubAttestations": true, "channels": [{"id": "stable", "label": "LLVM stable", "status": "stable"}]}, "flutter": {"name": "Flutter", "description": "Flutter SDK and Dart", "homepage": "https://flutter.dev", "license": "BSD-3-Clause", "keepPatches": 2, "channels": [{"id": "stable", "label": "Flutter stable", "status": "stable"}]}, "composer": {"name": "Composer", "description": "Composer PHP dependency manager", "homepage": "https://getcomposer.org", "license": "MIT", "keepPatches": 2, "channels": [{"id": "stable", "label": "Composer stable", "status": "stable"}]}, "zig": {"name": "Zig", "description": "Zig compiler", "homepage": "https://ziglang.org", "license": "MIT", "keepPatches": 2, "channels": [{"id": "stable", "label": "Zig stable", "status": "stable"}]}, "kotlin": {"name": "Kotlin", "description": "Kotlin command-line compiler", "homepage": "https://kotlinlang.org", "license": "Apache-2.0", "keepPatches": 1, "channels": [{"id": "stable", "label": "Kotlin stable", "status": "stable"}]}, "cmake": {"name": "CMake", "description": "CMake build system", "homepage": "https://cmake.org", "license": "BSD-3-Clause", "keepPatches": 2, "channels": [{"id": "stable", "label": "CMake stable", "status": "stable"}]}, "gradle": {"name": "Gradle", "description": "Gradle build tool", "homepage": "https://gradle.org", "license": "Apache-2.0", "keepPatches": 2, "channels": [{"id": "stable", "label": "Gradle stable", "status": "stable"}]}, "maven": {"name": "Apache Maven", "description": "Maven build tool", "homepage": "https://maven.apache.org", "license": "Apache-2.0", "keepPatches": 2, "channels": [{"id": "3.10", "label": "Maven 3.10", "status": "stable"}]}}}"#).unwrap()
     }
 
     fn rust_doc() -> toml::Value {
@@ -8869,7 +8869,7 @@ hash = "41920025e43c858e777177468698a88fc270bcceb6ba61059aac1dfee4da1d37"
             libc: "glibc".into(),
             glibc_version: Some("2.39".into()),
             kernel: None,
-            rast_version: "0.14.0".into(),
+            astermon_version: "0.14.0".into(),
         }
     }
 
@@ -9032,7 +9032,7 @@ hash = "41920025e43c858e777177468698a88fc270bcceb6ba61059aac1dfee4da1d37"
         assert!(notes.contains("rustup is not involved"), "{notes}");
         assert!(notes.contains("rust-toolchain.toml"), "{notes}");
         assert!(notes.contains("CARGO_HOME"), "{notes}");
-        // The generated manifest must be valid for RAST itself.
+        // The generated manifest must be valid for Astermon itself.
         let parsed = manifest::parse(&serde_json::to_vec(&manifest).unwrap()).unwrap();
         assert_eq!(parsed.version, "1.100.0");
         assert_eq!(parsed.artifacts[0].archives().len(), 5);
@@ -9397,12 +9397,12 @@ hash = "41920025e43c858e777177468698a88fc270bcceb6ba61059aac1dfee4da1d37"
     fn ai_agent_config() -> Config {
         let mut cfg = providers_config();
         let package: PackageConfig = serde_json::from_value(json!({
-            "name": "AI Agent", "description": "Chat with AI agents", "homepage": "https://github.com/Enricko/rast",
-            "license": "MIT", "keepPatches": 2, "githubAttestations": true, "minRastVersion": "0.9.17",
+            "name": "AI Agent", "description": "Chat with AI agents", "homepage": "https://github.com/willtanoe/astermon",
+            "license": "MIT", "keepPatches": 2, "githubAttestations": true, "minAstermonVersion": "0.9.17",
             "app": {
                 "id": "agent",
                 "window": {"entry": "ui/app.js", "styles": ["ui/app.css"], "sdk": 1, "singleton": true, "defaultSize": {"w": 1080, "h": 720}},
-                "server": {"executable": "bin/rast-ai-agent", "hostApi": 1, "apiPrefix": "/api/ai", "eventPrefix": "ai."}
+                "server": {"executable": "bin/astermon-ai-agent", "hostApi": 1, "apiPrefix": "/api/ai", "eventPrefix": "ai."}
             },
             "channels": [{"id": "stable", "label": "AI Agent", "status": "stable"}]
         }))
@@ -9415,13 +9415,13 @@ hash = "41920025e43c858e777177468698a88fc270bcceb6ba61059aac1dfee4da1d37"
         let asset = |name: &str, digest: &str| {
             json!({
                 "name": name, "size": 4096, "digest": format!("sha256:{digest}"),
-                "browser_download_url": format!("https://github.com/Enricko/rast/releases/download/{tag}/{name}"),
+                "browser_download_url": format!("https://github.com/willtanoe/astermon/releases/download/{tag}/{name}"),
             })
         };
         json!({
             "tag_name": tag, "prerelease": false, "draft": false,
             "published_at": "2026-11-28T10:00:00Z",
-            "html_url": format!("https://github.com/Enricko/rast/releases/tag/{tag}"),
+            "html_url": format!("https://github.com/willtanoe/astermon/releases/tag/{tag}"),
             "assets": [
                 asset(&format!("ai-agent-{version}-linux-x86_64.tar.gz"), &"a".repeat(64)),
                 asset(&format!("ai-agent-{version}-linux-aarch64.tar.gz"), &"b".repeat(64)),
@@ -9431,12 +9431,12 @@ hash = "41920025e43c858e777177468698a88fc270bcceb6ba61059aac1dfee4da1d37"
     }
 
     #[test]
-    fn ai_agent_is_an_app_package_from_rast_releases() {
+    fn ai_agent_is_an_app_package_from_astermon_releases() {
         let cfg = ai_agent_config();
         let package = package_config(&cfg, "ai-agent").unwrap().clone();
         let releases = [
             ai_agent_release("ai-agent-v1.0.0", "1.0.0"),
-            // RAST's own releases are not AI Agent's.
+            // Astermon's own releases are not AI Agent's.
             ai_agent_release("v0.9.17", "0.9.17"),
             ai_agent_release("ai-agent-v1.1.0-rc.1", "1.1.0-rc.1"),
         ];
@@ -9456,7 +9456,7 @@ hash = "41920025e43c858e777177468698a88fc270bcceb6ba61059aac1dfee4da1d37"
         let (manifest, _) = build_manifest(&cfg, item, &outcomes_for(item), None).unwrap();
         let manifest = manifest.unwrap();
         assert_eq!(manifest["type"], "app");
-        assert_eq!(manifest["minRastVersion"], "0.9.17");
+        assert_eq!(manifest["minAstermonVersion"], "0.9.17");
         assert!(manifest.get("runtime").is_none());
         assert_eq!(manifest["app"]["server"]["apiPrefix"], "/api/ai");
         assert_eq!(manifest["artifacts"][0]["provenance"]["kind"], "built");
@@ -9554,25 +9554,25 @@ hash = "41920025e43c858e777177468698a88fc270bcceb6ba61059aac1dfee4da1d37"
     #[test]
     fn ai_agent_releases_come_from_its_repositories_newest_home_first() {
         let mut cfg = ai_agent_config();
-        // Older catalogs' config: RAST's repository.
+        // Older catalogs' config: Astermon's repository.
         let package = package_config(&cfg, "ai-agent").unwrap().clone();
-        assert_eq!(app_repos("ai-agent", &package).unwrap(), ["Enricko/rast"]);
+        assert_eq!(app_repos("ai-agent", &package).unwrap(), ["willtanoe/astermon"]);
         let entry = cfg
             .packages
             .entries
             .iter_mut()
             .find(|(id, _)| id == "ai-agent")
             .unwrap();
-        entry.1.release_repos = vec!["Enricko/rast-packages".into(), "Enricko/rast".into()];
+        entry.1.release_repos = vec!["Enricko/rast-packages".into(), "willtanoe/astermon".into()];
         let package = package_config(&cfg, "ai-agent").unwrap().clone();
         assert_eq!(
             app_repos("ai-agent", &package).unwrap(),
-            ["Enricko/rast-packages", "Enricko/rast"]
+            ["Enricko/rast-packages", "willtanoe/astermon"]
         );
         let moved = |tag: &str, version: &str| {
             let text = ai_agent_release(tag, version)
                 .to_string()
-                .replace("Enricko/rast/", "Enricko/rast-packages/");
+                .replace("willtanoe/astermon/", "Enricko/rast-packages/");
             serde_json::from_str::<Value>(&text).unwrap()
         };
         // 1.3.0 in both: the package repository's is taken.
@@ -9592,15 +9592,15 @@ hash = "41920025e43c858e777177468698a88fc270bcceb6ba61059aac1dfee4da1d37"
             Some("Enricko/rast-packages")
         );
         assert_eq!(
-            github_repo_of("https://github.com/Enricko/rast/releases/tag/ai-agent-v1.2.0")
+            github_repo_of("https://github.com/willtanoe/astermon/releases/tag/ai-agent-v1.2.0")
                 .as_deref(),
-            Some("Enricko/rast")
+            Some("willtanoe/astermon")
         );
         for url in [
-            "https://github.com/Enricko/rast",
-            "https://github.com/Enricko/rast/tree/main",
-            "https://example.com/Enricko/rast/releases/tag/x",
-            "https://github.com/../rast/releases/tag/x",
+            "https://github.com/willtanoe/astermon",
+            "https://github.com/willtanoe/astermon/tree/main",
+            "https://example.com/willtanoe/astermon/releases/tag/x",
+            "https://github.com/../astermon/releases/tag/x",
         ] {
             assert_eq!(github_repo_of(url), None, "{url}");
         }
@@ -9621,10 +9621,10 @@ hash = "41920025e43c858e777177468698a88fc270bcceb6ba61059aac1dfee4da1d37"
         std::fs::create_dir_all(root.join("bin")).unwrap();
         std::fs::create_dir_all(root.join("ui")).unwrap();
         std::fs::create_dir_all(&home).unwrap();
-        let program = root.join("bin/rast-ai-agent");
+        let program = root.join("bin/astermon-ai-agent");
         std::fs::write(
             &program,
-            "#!/bin/sh\necho 'rast-ai-agent 1.0.0 (RAST 0.9.17)'\n",
+            "#!/bin/sh\necho 'astermon-ai-agent 1.0.0 (Astermon 0.9.17)'\n",
         )
         .unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -9635,7 +9635,7 @@ hash = "41920025e43c858e777177468698a88fc270bcceb6ba61059aac1dfee4da1d37"
         let checks = check_app_files(&root, &app, "1.0.0", &home).unwrap();
         assert_eq!(
             checks,
-            vec!["rast-ai-agent 1.0.0 (RAST 0.9.17)".to_string()]
+            vec!["astermon-ai-agent 1.0.0 (Astermon 0.9.17)".to_string()]
         );
         let wrong = check_app_files(&root, &app, "1.0.1", &home).unwrap_err();
         assert!(wrong.contains("expected"), "{wrong}");

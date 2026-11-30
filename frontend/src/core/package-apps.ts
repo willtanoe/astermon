@@ -1,6 +1,6 @@
 // Package Center apps on the desktop: `GET /api/appfiles` lists the app
 // windows this account may open; each becomes an app definition whose
-// `mount` loads the package's styles and window module (served by RAST at a
+// `mount` loads the package's styles and window module (served by Astermon at a
 // versioned path) and hands it the window context and the SDK.
 
 import type { ApiClient } from "./api";
@@ -28,7 +28,7 @@ export interface PackageWindow {
   opens?: string[] | null;
   /**
    * Set for a web page window: the page's address. It shows in a sandboxed
-   * frame of its own origin, which reaches nothing of RAST.
+   * frame of its own origin, which reaches nothing of Astermon.
    */
   web?: string | null;
 }

@@ -1,13 +1,13 @@
 //! Package Center apps (`type: "app"` packages, see
 //! [`crate::packages::manifest::AppSpec`]).
 //!
-//! For each installed app package (its default version) RAST:
+//! For each installed app package (its default version) Astermon:
 //!
 //! * runs the app's server program as a child process, restarting it when it
 //!   stops (1 s, 2 s, 4 s … at most 60 s apart), with a cleared environment:
-//!   `RAST_APP_SOCKET` is where it serves HTTP, `RAST_HOST_SOCKET` where RAST
-//!   answers the host API ([`host_api`]), `RAST_APP_TOKEN` the secret both
-//!   sides send, `RAST_APP_DATA` its own data folder;
+//!   `ASTERMON_APP_SOCKET` is where it serves HTTP, `ASTERMON_HOST_SOCKET` where Astermon
+//!   answers the host API ([`host_api`]), `ASTERMON_APP_TOKEN` the secret both
+//!   sides send, `ASTERMON_APP_DATA` its own data folder;
 //! * forwards requests below the app's `apiPrefix` to it ([`proxy`]) once its
 //!   own sign-in, CSRF and app access checks passed, saying who asks;
 //! * serves the app's window files for the desktop to load ([`proxy::files`]).
@@ -46,7 +46,7 @@ use crate::{
     state::AppState,
 };
 
-/// What RAST knows of a running app's server.
+/// What Astermon knows of a running app's server.
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerStatus {
@@ -58,7 +58,7 @@ pub struct ServerStatus {
     pub since: i64,
 }
 
-/// An installed app package, as RAST runs it.
+/// An installed app package, as Astermon runs it.
 pub struct App {
     pub app_id: String,
     pub package_id: String,
@@ -272,7 +272,7 @@ impl AppHost {
         });
     }
 
-    /// Stop every app (RAST is shutting down).
+    /// Stop every app (Astermon is shutting down).
     pub async fn stop_all(&self) {
         let apps: Vec<Arc<App>> = {
             let mut map = self.apps.write().unwrap_or_else(|e| e.into_inner());
@@ -385,14 +385,14 @@ async fn supervise(state: AppState, app: Arc<App>) {
             .env("HOME", app.data_dir())
             .env("LANG", "C.UTF-8")
             .env("TMPDIR", std::env::temp_dir())
-            .env("RAST_VERSION", crate::VERSION)
-            .env("RAST_HOST_API", server.host_api.to_string())
-            .env("RAST_APP_ID", &app.app_id)
-            .env("RAST_APP_VERSION", &app.version)
-            .env("RAST_APP_DATA", app.data_dir())
-            .env("RAST_APP_SOCKET", app.app_socket())
-            .env("RAST_HOST_SOCKET", app.host_socket())
-            .env("RAST_APP_TOKEN", &app.token)
+            .env("ASTERMON_VERSION", crate::VERSION)
+            .env("ASTERMON_HOST_API", server.host_api.to_string())
+            .env("ASTERMON_APP_ID", &app.app_id)
+            .env("ASTERMON_APP_VERSION", &app.version)
+            .env("ASTERMON_APP_DATA", app.data_dir())
+            .env("ASTERMON_APP_SOCKET", app.app_socket())
+            .env("ASTERMON_HOST_SOCKET", app.host_socket())
+            .env("ASTERMON_APP_TOKEN", &app.token)
             .envs(passed_on(std::env::vars()))
             .current_dir(app.data_dir())
             .stdin(Stdio::null())
@@ -448,9 +448,9 @@ async fn supervise(state: AppState, app: Arc<App>) {
                 let mut lines = BufReader::new(stream).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     if is_err {
-                        tracing::warn!(target: "rast::app", app = %id, "{line}");
+                        tracing::warn!(target: "astermon::app", app = %id, "{line}");
                     } else {
-                        tracing::info!(target: "rast::app", app = %id, "{line}");
+                        tracing::info!(target: "astermon::app", app = %id, "{line}");
                     }
                 }
             });
@@ -503,14 +503,14 @@ async fn finish(app: &App, host: Option<tokio::task::JoinHandle<()>>) {
     });
 }
 
-/// The settings in RAST's own environment an app package gets too: the
-/// OAuth clients of its sign-ins, `RAST_<NAME>_CLIENT_ID` and
-/// `RAST_<NAME>_CLIENT_SECRET` (AI Agent's Antigravity, Gemini CLI and iFlow
-/// sign-ins, set in /etc/rast/rast.env). Nothing else of RAST's environment
+/// The settings in Astermon's own environment an app package gets too: the
+/// OAuth clients of its sign-ins, `ASTERMON_<NAME>_CLIENT_ID` and
+/// `ASTERMON_<NAME>_CLIENT_SECRET` (AI Agent's Antigravity, Gemini CLI and iFlow
+/// sign-ins, set in /etc/astermon/astermon.env). Nothing else of Astermon's environment
 /// (its config, catalog keys, GitHub token) reaches an app.
 fn passed_on(vars: impl Iterator<Item = (String, String)>) -> Vec<(String, String)> {
     vars.filter(|(name, _)| {
-        let stem = name.strip_prefix("RAST_").and_then(|rest| {
+        let stem = name.strip_prefix("ASTERMON_").and_then(|rest| {
             rest.strip_suffix("_CLIENT_ID")
                 .or_else(|| rest.strip_suffix("_CLIENT_SECRET"))
         });
@@ -558,19 +558,19 @@ mod tests {
     #[test]
     fn apps_get_only_the_oauth_clients_of_rasts_environment() {
         let vars = [
-            ("RAST_ANTIGRAVITY_CLIENT_ID", "a"),
-            ("RAST_ANTIGRAVITY_CLIENT_SECRET", "b"),
-            ("RAST_GEMINI_CLI_CLIENT_SECRET", "c"),
-            ("RAST_IFLOW_CLIENT_ID", "d"),
-            ("RAST_CONFIG", "/etc/rast/rast.toml"),
-            ("RAST_PACKAGES_GITHUB_TOKEN", "ghp"),
-            ("RAST_PACKAGES_CATALOG_KEYS", "k"),
-            ("RAST_CLIENT_ID", "x"),
-            ("RAST__CLIENT_ID", "x"),
-            ("RAST_lower_CLIENT_ID", "x"),
+            ("ASTERMON_ANTIGRAVITY_CLIENT_ID", "a"),
+            ("ASTERMON_ANTIGRAVITY_CLIENT_SECRET", "b"),
+            ("ASTERMON_GEMINI_CLI_CLIENT_SECRET", "c"),
+            ("ASTERMON_IFLOW_CLIENT_ID", "d"),
+            ("ASTERMON_CONFIG", "/etc/astermon/astermon.toml"),
+            ("ASTERMON_PACKAGES_GITHUB_TOKEN", "ghp"),
+            ("ASTERMON_PACKAGES_CATALOG_KEYS", "k"),
+            ("ASTERMON_CLIENT_ID", "x"),
+            ("ASTERMON__CLIENT_ID", "x"),
+            ("ASTERMON_lower_CLIENT_ID", "x"),
             ("GOOGLE_CLIENT_ID", "x"),
-            ("RAST_ANTIGRAVITY_CLIENT_ID_OLD", "x"),
-            ("HOME", "/var/lib/rast"),
+            ("ASTERMON_ANTIGRAVITY_CLIENT_ID_OLD", "x"),
+            ("HOME", "/var/lib/astermon"),
         ]
         .map(|(n, v)| (n.to_string(), v.to_string()));
         let names: Vec<String> = passed_on(vars.into_iter())
@@ -580,10 +580,10 @@ mod tests {
         assert_eq!(
             names,
             [
-                "RAST_ANTIGRAVITY_CLIENT_ID",
-                "RAST_ANTIGRAVITY_CLIENT_SECRET",
-                "RAST_GEMINI_CLI_CLIENT_SECRET",
-                "RAST_IFLOW_CLIENT_ID"
+                "ASTERMON_ANTIGRAVITY_CLIENT_ID",
+                "ASTERMON_ANTIGRAVITY_CLIENT_SECRET",
+                "ASTERMON_GEMINI_CLI_CLIENT_SECRET",
+                "ASTERMON_IFLOW_CLIENT_ID"
             ]
         );
     }

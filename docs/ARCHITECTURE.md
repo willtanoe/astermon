@@ -1,6 +1,6 @@
 # Architecture
 
-RAST is a self-hosted server administration toolkit shipped as **one Rust
+Astermon is a self-hosted server administration toolkit shipped as **one Rust
 binary** with an embedded web desktop. This document describes how the pieces
 fit together, where the security boundaries are, what lives on disk and which
 resource limits apply. For configuration keys see
@@ -20,12 +20,12 @@ resource limits apply. For configuration keys see
   `rust-embed`; the installed server needs neither Node.js nor a separate static
   file server.
 * **No default credentials, no privileged web process.** The HTTP server runs
-  as the unprivileged `rast` user. Docker operations are delegated to a
+  as the unprivileged `astermon` user. Docker operations are delegated to a
   separate worker unit that holds the `docker` group.
 * **Boring storage.** Metadata in SQLite (WAL mode) on local storage, user files
   on a normal filesystem. No object store, no external database, no message
   broker.
-* **One administrator-controlled deployment.** RAST is not multi-tenant SaaS:
+* **One administrator-controlled deployment.** Astermon is not multi-tenant SaaS:
   users are trusted to the extent the operator chooses, and the filesystem
   permissions of the service user are the final backstop.
 
@@ -39,35 +39,35 @@ resource limits apply. For configuration keys see
                           │  HTTP, loopback only
                           ▼
               ┌───────────────────────────┐
-              │        rast.service       │
-              │  User=rast  Group=rast    │
-              │  /usr/local/bin/rast serve│
+              │        astermon.service       │
+              │  User=astermon  Group=astermon    │
+              │  /usr/local/bin/astermon serve│
               │  ┌─────────────────────┐  │
               │  │  Axum HTTP server   │  │
               │  │  (API + embedded SPA)│ │
               │  └─────────┬───────────┘  │
               └────────────┼──────────────┘
-                           │  Unix socket /run/rast/worker.sock (0660)
+                           │  Unix socket /run/astermon/worker.sock (0660)
                            ▼
               ┌───────────────────────────┐
-              │     rast-worker.service   │
-              │  User=rast-worker         │
-              │  Group=rast               │
+              │     astermon-worker.service   │
+              │  User=astermon-worker         │
+              │  Group=astermon               │
               │  SupplementaryGroups=docker│
-              │  `rast worker`            │
+              │  `astermon worker`            │
               └────────────┬──────────────┘
                            │  /var/run/docker.sock (root:docker)
                            ▼
                     Docker Engine
 
         SQLite + files:                    user files:
-        /var/lib/rast                      /srv/rast
+        /var/lib/astermon                      /srv/astermon
 ```
 
 The web server **never** opens the Docker socket and never runs privileged
 commands. The worker accepts a strict JSON protocol with structured arguments
 and executes only whitelisted `docker` / `docker compose` operations:
-Compose lifecycle and logs for managed apps (always the `rast-<slug>` project
+Compose lifecycle and logs for managed apps (always the `astermon-<slug>` project
 in `<data_dir>/apps/<slug>`), and for the Docker app's engine view
 `start`/`stop`/`restart`/`rm --force` (never `-v`) and `logs` by hex container
 id, `pull`/`image inspect`/`image rm` (never forced) by a validated image reference,
@@ -91,15 +91,15 @@ The web server bridges each session to a WebSocket (see `docs/API.md`).
 
 | Unit | Command | User / groups | Purpose |
 | --- | --- | --- | --- |
-| `rast.service` | `/usr/local/bin/rast serve` | `rast:rast` | HTTP API, embedded UI, SQLite, file storage, background jobs, backup scheduling, SSE event stream |
-| `rast-worker.service` | `/usr/local/bin/rast worker` | `rast-worker`, primary group `rast`, supplementary group `docker` | Privileged Docker operations for the Applications app |
+| `astermon.service` | `/usr/local/bin/astermon serve` | `astermon:astermon` | HTTP API, embedded UI, SQLite, file storage, background jobs, backup scheduling, SSE event stream |
+| `astermon-worker.service` | `/usr/local/bin/astermon worker` | `astermon-worker`, primary group `astermon`, supplementary group `docker` | Privileged Docker operations for the Applications app |
 
 Both units are installed from [`deploy/`](../deploy):
-[`rast.service`](../deploy/rast.service) and
-[`rast-worker.service`](../deploy/rast-worker.service). The worker is optional
+[`astermon.service`](../deploy/astermon.service) and
+[`astermon-worker.service`](../deploy/astermon-worker.service). The worker is optional
 and only installed when Docker is present (or requested explicitly).
 
-`rast.service` is the only unit with `[Install] WantedBy=multi-user.target` in
+`astermon.service` is the only unit with `[Install] WantedBy=multi-user.target` in
 the default profile; the worker has `Wants=docker.service` (not `Requires`) so
 boot does not fail when Docker is absent, and a `ConditionPathExists` guard
 keeps it inactive in that case.
@@ -109,7 +109,7 @@ keeps it inactive in that case.
 | Path | Responsibility |
 | --- | --- |
 | `src/main.rs` | CLI parsing, `serve` bootstrap, `status`, `doctor`, user management, restore entry point |
-| `src/config.rs` | Layered configuration (defaults → TOML → `RAST_*` env → CLI flags), validation, warnings |
+| `src/config.rs` | Layered configuration (defaults → TOML → `ASTERMON_*` env → CLI flags), validation, warnings |
 | `src/state.rs` | Shared `AppState` (config, DB pool, secrets, event bus, jobs, monitor, storage, Docker client), maintenance timer |
 | `src/server.rs` | Embedded static assets (`rust-embed`), cache headers, ETag, CSP, SPA fallback |
 | `src/api/` | Axum router and handlers; auth, users, files, apps, monitor, jobs, logs, settings, backup, system, events |
@@ -131,7 +131,7 @@ keeps it inactive in that case.
 
 1. A browser talks to a TLS terminator (Cloudflare Tunnel, nginx, Caddy).
 2. The proxy forwards HTTP to `127.0.0.1:8720` with `X-Forwarded-For` /
-   `X-Forwarded-Proto` (and Cloudflare's `CF-Connecting-IP`). RAST only honours
+   `X-Forwarded-Proto` (and Cloudflare's `CF-Connecting-IP`). Astermon only honours
    those headers when the immediate peer belongs to `trusted_proxies`.
 3. Axum routes the request:
    * **public**: `GET /healthz`, `GET /api/bootstrap`, `GET /api/setup/status`,
@@ -150,10 +150,10 @@ keeps it inactive in that case.
 ### Background work
 
 * **Jobs** (`src/jobs.rs`): persisted rows in `jobs`, bounded concurrency
-  (`RAST_JOB_CONCURRENCY`), progress throttled to one SQLite write per 250 ms,
+  (`ASTERMON_JOB_CONCURRENCY`), progress throttled to one SQLite write per 250 ms,
   cooperative cancellation, stale-job recovery on startup.
 * **Monitor** (`src/monitor/`): one sampler per process (not per browser tab),
-  interval `RAST_MONITOR_INTERVAL_SECS`, published on the event bus and kept in
+  interval `ASTERMON_MONITOR_INTERVAL_SECS`, published on the event bus and kept in
   a bounded in-memory ring buffer for `/api/monitor/history`.
 * **Maintenance timer** (`src/state.rs`): every ~5 minutes prunes expired
   sessions, old audit rows (90 days), finished jobs (30 days), login attempts
@@ -167,7 +167,7 @@ keeps it inactive in that case.
 
 * **Upload** is streamed: the request body is copied to the destination file
   while quota is reserved transactionally in `storage_usage`; the limit is
-  `RAST_MAX_UPLOAD_BYTES` (and, for proxied deployments, the proxy's body
+  `ASTERMON_MAX_UPLOAD_BYTES` (and, for proxied deployments, the proxy's body
   limit — see [INSTALL.md](INSTALL.md)). Disconnects roll the reservation back.
 * **Download** streams with `Range` support; the server never buffers whole
   files in memory.
@@ -286,12 +286,12 @@ only).
 ## Storage layout
 
 ```
-/usr/local/bin/rast                  binary (0755 root:root)
-/usr/local/lib/rast/rast-<version>   previous binaries kept by the installer (rollback)
-/etc/rast/rast.toml                  configuration (0640 root:rast)
-/etc/rast/rast.env                   optional env overrides (0600 root:rast)
-/var/lib/rast/                       data dir (0750 rast:rast; 0751 with packages_shell_path)
-  rast.db  rast.db-wal  rast.db-shm  SQLite database (WAL)
+/usr/local/bin/astermon                  binary (0755 root:root)
+/usr/local/lib/astermon/astermon-<version>   previous binaries kept by the installer (rollback)
+/etc/astermon/astermon.toml                  configuration (0640 root:astermon)
+/etc/astermon/astermon.env                   optional env overrides (0600 root:astermon)
+/var/lib/astermon/                       data dir (0750 astermon:astermon; 0751 with packages_shell_path)
+  astermon.db  astermon.db-wal  astermon.db-shm  SQLite database (WAL)
   secret.key                         master key, 0600, generate-on-first-start
   backups/                           backup archives + pre-restore copies
   apps/<slug>/compose.yaml            managed Docker Compose definitions
@@ -300,21 +300,21 @@ only).
   packages/                          App Center (0751 with packages_shell_path)
     runtimes/<id>/<version>/         one directory per installed version (readable by all
                                      users with packages_shell_path; 0750 otherwise)
-    runtimes/<id>/current            symlink to the RAST default version
+    runtimes/<id>/current            symlink to the Astermon default version
     bin/<executable>                 shims that follow `current`; first on every login
-                                     shell's PATH via /etc/profile.d/rast-packages.sh
+                                     shell's PATH via /etc/profile.d/astermon-packages.sh
     catalog/catalog.json(.sig)       last verified catalog (used when offline)
     .staging/  .trash/               install staging and removal, cleaned at start
                                      (a replaced version tree waits in .trash/displaced.*
                                      until the new one is recorded; restored after a crash)
-/srv/rast/                           storage dir (0755 rast:rast)
+/srv/astermon/                           storage dir (0755 astermon:astermon)
   homes/<username>/                  per-user home, 0700
   shared/<name>/                     shared folders (ACL in DB)
   .trash/<user_id>/<uuid>/           recycle bin (root 0700, per-user 0700)
-/etc/profile.d/rast-packages.sh      App Center bin/ first on PATH (0644 root, written by
-                                     `rast packages path sync`; absent when packages_shell_path = false)
-/run/rast/worker.sock                worker socket (0660 rast-worker:rast)
-/run/rast/                           runtime dir (0750 rast-worker:rast)
+/etc/profile.d/astermon-packages.sh      App Center bin/ first on PATH (0644 root, written by
+                                     `astermon packages path sync`; absent when packages_shell_path = false)
+/run/astermon/worker.sock                worker socket (0660 astermon-worker:astermon)
+/run/astermon/                           runtime dir (0750 astermon-worker:astermon)
 ```
 
 `data_dir` must live on a local filesystem with working SQLite locking; network
@@ -326,7 +326,7 @@ application secrets unrecoverable — it is included in `config`-scope backups.
 
 All timestamps are Unix epoch milliseconds. Migrations are embedded in the
 binary (`sqlx::migrate!`) and applied at startup; the current schema version is
-reported by `rast status`/`rast doctor` and stored in `_sqlx_migrations`.
+reported by `astermon status`/`astermon doctor` and stored in `_sqlx_migrations`.
 
 | Table | Purpose |
 | --- | --- |
@@ -351,14 +351,14 @@ release notes (see [OPERATIONS.md](OPERATIONS.md#updates)).
 
 | Boundary | Control |
 | --- | --- |
-| Browser ↔ TLS terminator | TLS terminated by the proxy; RAST only listens on loopback by default |
-| Proxy ↔ RAST | Forwarding headers trusted only from `trusted_proxies` CIDRs |
-| RAST ↔ worker | Unix socket, mode 0660, group `rast`, optional peer-uid allowlist (`RAST_WORKER_ALLOWED_UID`, installer sets it), JSON-lines protocol, action whitelist, strict argument validation, timeouts; terminal sessions switch the connection to bounded binary frames |
+| Browser ↔ TLS terminator | TLS terminated by the proxy; Astermon only listens on loopback by default |
+| Proxy ↔ Astermon | Forwarding headers trusted only from `trusted_proxies` CIDRs |
+| Astermon ↔ worker | Unix socket, mode 0660, group `astermon`, optional peer-uid allowlist (`ASTERMON_WORKER_ALLOWED_UID`, installer sets it), JSON-lines protocol, action whitelist, strict argument validation, timeouts; terminal sessions switch the connection to bounded binary frames |
 | Browser ↔ terminal | WebSocket, admin only, same-origin `Origin` required, CSRF token in the first message, session re-checked every minute, terminal policy checked by the API and again by the worker, every session audited |
 | Worker ↔ Docker | Worker is in the `docker` group — practically root-equivalent; it runs no shell and only whitelisted operations |
-| RAST ↔ filesystem | Per-user roots resolved and canonicalised under `storage_dir`; traversal and symlink escapes rejected on every operation |
-| RAST ↔ data dir | Contains the SQLite DB and master key; 0750 `rast:rast`, master key 0600 |
-| RAST ↔ package sources | Official catalog accepted only with a valid Ed25519 signature from a trusted key and a sequence not lower than the last accepted one; artifacts downloaded over HTTPS from the catalog's allowed hosts (redirects re-checked), size and SHA-256 verified before extraction; extraction refuses absolute paths, `..`, devices and links leaving the version directory; extension records over 64 KiB and archives that would leave less than 512 MiB free are refused. Declared version checks execute the package's own files as the `rast` user, without a shell, in a sandbox: own process group (killed on timeout and after exit; `setsid`/`setpgid` denied), seccomp (no sockets, io_uring or ptrace), Landlock (read/execute only in the package and system library directories, write only to a scratch home, TCP denied), no core dumps, 64 MiB file limit, output to files. GitHub imports are third-party code: Landlock is mandatory for them, they are pinned to the inspected release and digests, bound to one repository and publisher (re-checked at install time and in the same transaction that records the install), and can never take an official package id or command name. Expired catalogs drive no installs |
+| Astermon ↔ filesystem | Per-user roots resolved and canonicalised under `storage_dir`; traversal and symlink escapes rejected on every operation |
+| Astermon ↔ data dir | Contains the SQLite DB and master key; 0750 `astermon:astermon`, master key 0600 |
+| Astermon ↔ package sources | Official catalog accepted only with a valid Ed25519 signature from a trusted key and a sequence not lower than the last accepted one; artifacts downloaded over HTTPS from the catalog's allowed hosts (redirects re-checked), size and SHA-256 verified before extraction; extraction refuses absolute paths, `..`, devices and links leaving the version directory; extension records over 64 KiB and archives that would leave less than 512 MiB free are refused. Declared version checks execute the package's own files as the `astermon` user, without a shell, in a sandbox: own process group (killed on timeout and after exit; `setsid`/`setpgid` denied), seccomp (no sockets, io_uring or ptrace), Landlock (read/execute only in the package and system library directories, write only to a scratch home, TCP denied), no core dumps, 64 MiB file limit, output to files. GitHub imports are third-party code: Landlock is mandatory for them, they are pinned to the inspected release and digests, bound to one repository and publisher (re-checked at install time and in the same transaction that records the install), and can never take an official package id or command name. Expired catalogs drive no installs |
 | Secrets at rest | Master key file, encrypted app secrets (AES-256-GCM), session tokens hashed at rest |
 | systemd sandbox | `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, empty capability sets, syscall blacklist, `NoNewPrivileges`, memory caps (see units) |
 
@@ -372,33 +372,33 @@ plenty). Tune with systemd drop-ins and configuration keys.
 
 | Resource | Default | Control |
 | --- | --- | --- |
-| Web server memory | soft 512 MiB, hard 1 GiB | `MemoryHigh`/`MemoryMax` in `rast.service` |
+| Web server memory | soft 512 MiB, hard 1 GiB | `MemoryHigh`/`MemoryMax` in `astermon.service` |
 | Worker memory | soft 256 MiB, hard 1 GiB | unit drop-in |
 | Tokio runtime threads | 2–4 (`available_parallelism` clamped) | `src/main.rs::worker_threads` |
-| SQLite connections | 8 | `RAST_DB_MAX_CONNECTIONS` (1–64) |
-| Background jobs | 2 concurrent | `RAST_JOB_CONCURRENCY` (1–8) |
-| Monitor sampling | one sampler per process every 5 s | `RAST_MONITOR_INTERVAL_SECS` (1–300) |
+| SQLite connections | 8 | `ASTERMON_DB_MAX_CONNECTIONS` (1–64) |
+| Background jobs | 2 concurrent | `ASTERMON_JOB_CONCURRENCY` (1–8) |
+| Monitor sampling | one sampler per process every 5 s | `ASTERMON_MONITOR_INTERVAL_SECS` (1–300) |
 | SSE fan-out | broadcast buffer of 256 events | `src/events.rs::BUS_CAPACITY` |
 | Job queue | 128 pending | `src/jobs.rs::QUEUE_CAPACITY` |
 | File descriptors | 65536 | `LimitNOFILE` in both units |
-| Uploads | streamed, never buffered whole | `RAST_MAX_UPLOAD_BYTES` |
+| Uploads | streamed, never buffered whole | `ASTERMON_MAX_UPLOAD_BYTES` |
 | Binary size | release profile: `opt-level=z`, thin LTO, stripped symbols | `Cargo.toml` release profile |
 
 Disk growth comes from user files (`storage_dir`), backup archives
 (`data_dir/backups`) and the trash directory. Backups are compressed tar.gz
 archives; retention keeps the newest N archives per the schedule. Monitor the
-host with `/api/system/info`, `rast status --json` and `df -h`.
+host with `/api/system/info`, `astermon status --json` and `df -h`.
 
 ## Failure modes and recovery
 
 | Failure | Behaviour | Recovery |
 | --- | --- | --- |
-| Process crash / power loss | SQLite WAL replays on next start; interrupted jobs are marked stale and recovered at startup | `systemctl start rast.service`; check `journalctl -u rast.service` |
-| Worker down / misconfigured | Docker features return "unavailable"; the rest of the app keeps working | `systemctl status rast-worker`; check `/var/run/docker.sock` and `docker` group membership |
-| Disk full | Uploads fail with an explicit error; SQLite writes fail loudly | free space, then `rast doctor` |
-| Corrupt config | Service refuses to start with the parse error in the journal | fix `/etc/rast/rast.toml`, `systemctl restart rast` |
+| Process crash / power loss | SQLite WAL replays on next start; interrupted jobs are marked stale and recovered at startup | `systemctl start astermon.service`; check `journalctl -u astermon.service` |
+| Worker down / misconfigured | Docker features return "unavailable"; the rest of the app keeps working | `systemctl status astermon-worker`; check `/var/run/docker.sock` and `docker` group membership |
+| Disk full | Uploads fail with an explicit error; SQLite writes fail loudly | free space, then `astermon doctor` |
+| Corrupt config | Service refuses to start with the parse error in the journal | fix `/etc/astermon/astermon.toml`, `systemctl restart astermon` |
 | Proxy misconfiguration | 502/504 to the browser; `/healthz` still works from the host | fix proxy; see [INSTALL.md](INSTALL.md#reverse-proxy-and-tls) |
-| Database corruption | `rast doctor` / restore integrity checks fail | restore from the newest verified backup ([OPERATIONS.md](OPERATIONS.md#restore)) |
+| Database corruption | `astermon doctor` / restore integrity checks fail | restore from the newest verified backup ([OPERATIONS.md](OPERATIONS.md#restore)) |
 
 ## Build and release pipeline
 
@@ -410,8 +410,8 @@ host with `/api/system/info`, `rast status --json` and `df -h`.
 2. `.github/workflows/release.yml` runs on a `v*` tag (or manual dispatch),
    cross-checks the version against `Cargo.toml` and `CHANGELOG.md`, builds the
    binaries with the embedded frontend, publishes:
-   `rast-linux-x86_64`, `rast-linux-aarch64`, `SHA256SUMS`, `install.sh`,
-   `uninstall.sh` and `rast.toml.example`.
+   `astermon-linux-x86_64`, `astermon-linux-aarch64`, `SHA256SUMS`, `install.sh`,
+   `uninstall.sh` and `astermon.toml.example`.
 3. The release `install.sh` is pinned to its own tag and verifies the
    `SHA256SUMS` checksum of the downloaded binary before installing anything.
 

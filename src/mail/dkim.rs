@@ -1,4 +1,4 @@
-//! DKIM: the mail domain's signing key, and the signature on mail RAST
+//! DKIM: the mail domain's signing key, and the signature on mail Astermon
 //! sends. The key is RSA-2048 (what every receiving server checks); its
 //! public half goes into DNS as `<selector>._domainkey.<domain>`.
 
@@ -41,7 +41,7 @@ const SIGNED: &[&str] = &[
 pub struct Dkim {
     pub domain: String,
     pub selector: String,
-    /// PKCS#1 DER, base64, sealed with RAST's key.
+    /// PKCS#1 DER, base64, sealed with Astermon's key.
     pub private_key: String,
     /// SubjectPublicKeyInfo DER, base64 (the DNS record's `p=`).
     pub public_key: String,
@@ -86,7 +86,7 @@ pub async fn generate(state: &AppState) -> AppResult<Dkim> {
     // A selector named after when the key was made: a new key never reuses
     // a name that receiving servers may still have cached.
     let now = chrono::Utc::now();
-    let selector = format!("rast{}", now.format("%Y%m%d%H%M"));
+    let selector = format!("astermon{}", now.format("%Y%m%d%H%M"));
     let dkim = Dkim {
         domain,
         selector,
@@ -225,7 +225,7 @@ mod tests {
         .expect("key");
         let header = DkimSigner::from_key(key)
             .domain("example.com")
-            .selector("rast1")
+            .selector("astermon1")
             .headers(["From", "Subject"])
             .sign(b"From: a@example.com\r\nSubject: hi\r\n\r\nhello\r\n")
             .expect("signed")
@@ -235,6 +235,6 @@ mod tests {
             "{header}"
         );
         assert!(header.contains("d=example.com"));
-        assert!(header.contains("s=rast1"));
+        assert!(header.contains("s=astermon1"));
     }
 }

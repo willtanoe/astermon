@@ -113,7 +113,7 @@ pub(crate) fn managed_slug_for(project: &str, slugs: &BTreeSet<String>) -> Optio
     if project.is_empty() {
         return None;
     }
-    if let Some(slug) = project.strip_prefix("rast-") {
+    if let Some(slug) = project.strip_prefix("astermon-") {
         if slugs.contains(slug) {
             return Some(slug.to_string());
         }
@@ -299,7 +299,7 @@ pub async fn restart_container(
 /// DELETE /api/docker/containers/{id}?confirm=<container name>
 ///
 /// Stops and removes the container. Its volumes always stay. Containers of a
-/// managed app are refused: delete the app instead, so RAST's record and the
+/// managed app are refused: delete the app instead, so Astermon's record and the
 /// Compose project stay consistent.
 pub async fn remove_container(
     State(state): State<AppState>,
@@ -709,9 +709,9 @@ mod tests {
     #[test]
     fn managed_slugs_match_compose_projects() {
         let slugs: BTreeSet<String> = ["shop".to_string()].into_iter().collect();
-        assert_eq!(managed_slug_for("rast-shop", &slugs), Some("shop".into()));
+        assert_eq!(managed_slug_for("astermon-shop", &slugs), Some("shop".into()));
         assert_eq!(managed_slug_for("shop", &slugs), Some("shop".into()));
-        assert_eq!(managed_slug_for("rast-other", &slugs), None);
+        assert_eq!(managed_slug_for("astermon-other", &slugs), None);
         assert_eq!(managed_slug_for("", &slugs), None);
     }
 

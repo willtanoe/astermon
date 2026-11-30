@@ -43,7 +43,7 @@ interface NotificationState {
 
 type Listener = (state: NotificationState) => void;
 
-const DND_STORAGE_SLOT = "rast.notifications.dnd.v1";
+const DND_STORAGE_SLOT = "astermon.notifications.dnd.v1";
 const MAX_LOCAL_ITEMS = 200;
 
 function readDnd(): boolean {
@@ -201,7 +201,7 @@ export class NotificationService {
     const body = request.body?.trim() ?? "";
     const kind: ToastKind = request.kind ?? "info";
     const appId = request.appId ?? "system";
-    const appName = request.appName ?? (appId === "system" ? "RAST" : appId);
+    const appName = request.appName ?? (appId === "system" ? "Astermon" : appId);
 
     this.toast.show(body || title, {
       title: body ? title : undefined,

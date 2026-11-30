@@ -5,13 +5,13 @@
 //! `/usr/local/bin` comes before `/usr/bin` in sudo's `secure_path` and in the
 //! PATH systemd gives services, so files installed by apt are never changed:
 //! they are only shadowed. A command someone installed there by hand (for
-//! example a manual Node.js) is renamed in place to `.rast-displaced.<name>`
+//! example a manual Node.js) is renamed in place to `.astermon-displaced.<name>`
 //! (relative links keep working) and put back when App Center no longer
 //! provides that command.
 //!
-//! Only root can write `/usr/local/bin`. `rast packages path sync` installs a
+//! Only root can write `/usr/local/bin`. `astermon packages path sync` installs a
 //! systemd path unit that watches `<data_dir>/packages/bin` and runs
-//! `rast packages path links` as root after every change, so the server itself
+//! `astermon packages path links` as root after every change, so the server itself
 //! never needs root. The root side trusts nothing it reads there beyond this:
 //! a command is linked only when its name is on a fixed list, and its shim
 //! points into the `current` tree of the official package that provides that
@@ -27,11 +27,11 @@ use serde::Serialize;
 
 pub const SYSTEM_BIN: &str = "/usr/local/bin";
 pub const UNIT_DIR: &str = "/etc/systemd/system";
-pub const PATH_UNIT: &str = "rast-packages-links.path";
-pub const SERVICE_UNIT: &str = "rast-packages-links.service";
+pub const PATH_UNIT: &str = "astermon-packages-links.path";
+pub const SERVICE_UNIT: &str = "astermon-packages-links.service";
 /// Prefix of a command moved aside in `/usr/local/bin`.
-pub const DISPLACED_PREFIX: &str = ".rast-displaced.";
-const MARKER: &str = "# Managed by RAST";
+pub const DISPLACED_PREFIX: &str = ".astermon-displaced.";
+const MARKER: &str = "# Managed by Astermon";
 
 /// The official package that must provide `name` for it to be linked.
 pub fn owner_of(name: &str) -> Option<&'static str> {
@@ -104,7 +104,7 @@ pub fn eligible(bin_dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Whether `system_bin/name` is RAST's link to the shim.
+/// Whether `system_bin/name` is Astermon's link to the shim.
 fn ours(system_bin: &Path, bin_dir: &Path, name: &str) -> bool {
     fs::read_link(system_bin.join(name)).is_ok_and(|t| t == bin_dir.join(name))
 }
@@ -155,7 +155,7 @@ pub fn status(enabled: bool, bin_dir: &Path, system_bin: &Path, unit_dir: &Path)
     }
 }
 
-/// Link the eligible commands into `system_bin`; remove RAST's links that are
+/// Link the eligible commands into `system_bin`; remove Astermon's links that are
 /// no longer wanted (all of them when `enabled` is false) and put back what
 /// was moved aside. Never replaces or removes anything else. Returns what was
 /// done.
@@ -190,7 +190,7 @@ pub fn sync(enabled: bool, bin_dir: &Path, system_bin: &Path) -> Result<Vec<Stri
             ));
         }
         let target = bin_dir.join(name);
-        let tmp = system_bin.join(format!(".rast-link-{name}.tmp"));
+        let tmp = system_bin.join(format!(".astermon-link-{name}.tmp"));
         let _ = fs::remove_file(&tmp);
         std::os::unix::fs::symlink(&target, &tmp)
             .and_then(|_| fs::rename(&tmp, &link))
@@ -208,7 +208,7 @@ pub fn sync(enabled: bool, bin_dir: &Path, system_bin: &Path) -> Result<Vec<Stri
             done.push(format!("removed {}", link.display()));
         }
     }
-    // Put back what was moved aside once RAST no longer links that name.
+    // Put back what was moved aside once Astermon no longer links that name.
     for name in names(system_bin) {
         let Some(original) = name.strip_prefix(DISPLACED_PREFIX) else {
             continue;
@@ -236,7 +236,7 @@ pub fn sync(enabled: bool, bin_dir: &Path, system_bin: &Path) -> Result<Vec<Stri
 /// The watcher units for `bin_dir`. `config` is passed on when the server
 /// was started with a non-default configuration file.
 pub fn units(
-    rast_bin: &str,
+    astermon_bin: &str,
     bin_dir: &Path,
     data_dir: &Path,
     config: Option<&Path>,
@@ -244,10 +244,10 @@ pub fn units(
     let config = config
         .map(|c| format!(" --config '{}'", c.display().to_string().replace('\'', "")))
         .unwrap_or_default();
-    let header = format!("{MARKER} (rast packages path sync); it is rewritten, do not edit.\n");
+    let header = format!("{MARKER} (astermon packages path sync); it is rewritten, do not edit.\n");
     let path = format!(
         "{header}[Unit]\n\
-         Description=RAST App Center: watch the default commands\n\
+         Description=Astermon App Center: watch the default commands\n\
          \n\
          [Path]\n\
          PathChanged={bin}\n\
@@ -259,12 +259,12 @@ pub fn units(
     );
     let service = format!(
         "{header}[Unit]\n\
-         Description=RAST App Center: link the default commands into {SYSTEM_BIN}\n\
+         Description=Astermon App Center: link the default commands into {SYSTEM_BIN}\n\
          \n\
          [Service]\n\
          Type=oneshot\n\
-         EnvironmentFile=-/etc/rast/rast.env\n\
-         ExecStart={rast_bin}{config} packages path links\n\
+         EnvironmentFile=-/etc/astermon/astermon.env\n\
+         ExecStart={astermon_bin}{config} packages path links\n\
          NoNewPrivileges=yes\n\
          PrivateTmp=yes\n\
          PrivateNetwork=yes\n\
@@ -281,7 +281,7 @@ pub fn units(
 }
 
 /// Install (or remove) the watcher units in `unit_dir`. `systemctl` runs
-/// `systemctl <args>`; a unit file RAST did not write is never replaced.
+/// `systemctl <args>`; a unit file Astermon did not write is never replaced.
 pub fn sync_units(
     enabled: bool,
     unit_dir: &Path,
@@ -294,7 +294,7 @@ pub fn sync_units(
             let path = unit_dir.join(name);
             if fs::read_to_string(&path).is_ok_and(|t| !t.starts_with(MARKER)) {
                 return Err(format!(
-                    "{} exists and was not written by RAST; move it away first",
+                    "{} exists and was not written by Astermon; move it away first",
                     path.display()
                 ));
             }
@@ -403,7 +403,7 @@ mod tests {
             fs::read_link(system.join("node")).unwrap(),
             bin.join("node")
         );
-        let aside = system.join(".rast-displaced.node");
+        let aside = system.join(".astermon-displaced.node");
         assert_eq!(
             fs::read_to_string(&aside).unwrap(),
             "manual",
@@ -425,7 +425,7 @@ mod tests {
         assert!(!aside.exists());
         assert!(system.join("php").is_symlink());
 
-        // Turned off: every RAST link goes; other files are untouched.
+        // Turned off: every Astermon link goes; other files are untouched.
         sync(false, &bin, &system).unwrap();
         assert!(!system.join("php").exists() && !system.join("php").is_symlink());
         assert_eq!(
@@ -448,7 +448,7 @@ mod tests {
         symlink("../runtimes/go/current/bin/go", bin.join("go")).unwrap();
         fs::write(system.join("go"), "manual go").unwrap();
         sync(true, &bin, &system).unwrap();
-        // Someone installs go by hand again, then RAST stops providing it.
+        // Someone installs go by hand again, then Astermon stops providing it.
         fs::remove_file(system.join("go")).unwrap();
         fs::write(system.join("go"), "newer manual go").unwrap();
         fs::remove_file(bin.join("go")).unwrap();
@@ -459,7 +459,7 @@ mod tests {
             "newer manual go"
         );
         assert_eq!(
-            fs::read_to_string(system.join(".rast-displaced.go")).unwrap(),
+            fs::read_to_string(system.join(".astermon-displaced.go")).unwrap(),
             "manual go"
         );
     }
@@ -473,35 +473,35 @@ mod tests {
             Ok(())
         };
         let units = units(
-            "/usr/local/bin/rast",
-            Path::new("/var/lib/rast/packages/bin"),
-            Path::new("/var/lib/rast"),
+            "/usr/local/bin/astermon",
+            Path::new("/var/lib/astermon/packages/bin"),
+            Path::new("/var/lib/astermon"),
             None,
         );
         assert!(units[0]
             .1
-            .contains("PathChanged=/var/lib/rast/packages/bin"));
+            .contains("PathChanged=/var/lib/astermon/packages/bin"));
         assert!(units[1]
             .1
-            .contains("ExecStart=/usr/local/bin/rast packages path links"));
+            .contains("ExecStart=/usr/local/bin/astermon packages path links"));
         assert!(units[1]
             .1
-            .contains("ReadWritePaths=/usr/local/bin\nReadOnlyPaths=/var/lib/rast\n"));
+            .contains("ReadWritePaths=/usr/local/bin\nReadOnlyPaths=/var/lib/astermon\n"));
         let custom = super::units(
-            "/usr/local/bin/rast",
+            "/usr/local/bin/astermon",
             Path::new("/b"),
             Path::new("/d"),
-            Some(Path::new("/etc/rast/x.toml")),
+            Some(Path::new("/etc/astermon/x.toml")),
         );
         assert!(custom[1].1.contains(
-            "ExecStart=/usr/local/bin/rast --config '/etc/rast/x.toml' packages path links"
+            "ExecStart=/usr/local/bin/astermon --config '/etc/astermon/x.toml' packages path links"
         ));
 
         let done = sync_units(true, dir.path(), &units, &systemctl).unwrap();
         assert_eq!(done.len(), 2);
         assert_eq!(
             *calls.borrow(),
-            ["daemon-reload", "enable --now rast-packages-links.path"]
+            ["daemon-reload", "enable --now astermon-packages-links.path"]
         );
         calls.borrow_mut().clear();
         assert!(sync_units(true, dir.path(), &units, &systemctl)
@@ -509,7 +509,7 @@ mod tests {
             .is_empty());
         assert_eq!(
             *calls.borrow(),
-            ["enable --now rast-packages-links.path"],
+            ["enable --now astermon-packages-links.path"],
             "no reload when unchanged"
         );
 
@@ -518,10 +518,10 @@ mod tests {
         assert!(!dir.path().join(PATH_UNIT).exists());
         assert_eq!(
             *calls.borrow(),
-            ["disable --now rast-packages-links.path", "daemon-reload"]
+            ["disable --now astermon-packages-links.path", "daemon-reload"]
         );
 
-        // A unit file RAST did not write is never replaced, and nothing is
+        // A unit file Astermon did not write is never replaced, and nothing is
         // written next to it.
         fs::write(dir.path().join(SERVICE_UNIT), "[Service]\n").unwrap();
         assert!(sync_units(true, dir.path(), &units, &systemctl).is_err());

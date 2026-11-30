@@ -354,7 +354,7 @@ impl ResyncThrottle {
 pub(crate) fn should_ignore_name(name: &str) -> bool {
     name == ".trash"
         || name.starts_with(TEMP_PREFIX)
-        || name.starts_with(".rast-")
+        || name.starts_with(".astermon-")
         || name.starts_with(".tmp-")
         || name.ends_with(".part")
 }
@@ -520,8 +520,8 @@ mod tests {
     #[test]
     fn maps_home_paths_to_private_audiences() {
         let mapper = mapper();
-        let homes = Path::new("/srv/rast/homes");
-        let shared = Path::new("/srv/rast/shared");
+        let homes = Path::new("/srv/astermon/homes");
+        let shared = Path::new("/srv/astermon/shared");
         let mapped = mapper
             .map(&homes.join("alice/docs/report.txt"), homes, shared)
             .unwrap();
@@ -535,7 +535,7 @@ mod tests {
             .map(&homes.join("nobody/docs/a.txt"), homes, shared)
             .is_none());
         assert!(mapper
-            .map(&homes.join("alice/.rast-tmp-part"), homes, shared)
+            .map(&homes.join("alice/.astermon-tmp-part"), homes, shared)
             .is_none());
         assert!(mapper
             .map(&homes.join("alice/.trash/old.txt"), homes, shared)
@@ -552,8 +552,8 @@ mod tests {
     #[test]
     fn maps_shared_paths_to_member_audiences() {
         let mapper = mapper();
-        let homes = Path::new("/srv/rast/homes");
-        let shared = Path::new("/srv/rast/shared");
+        let homes = Path::new("/srv/astermon/homes");
+        let shared = Path::new("/srv/astermon/shared");
         let mapped = mapper
             .map(&shared.join("team/docs/budget.xlsx"), homes, shared)
             .unwrap();
@@ -573,8 +573,8 @@ mod tests {
     fn trigger_names_are_ignored() {
         for name in [
             ".trash",
-            ".rast-tmp-abc",
-            ".rast-upload",
+            ".astermon-tmp-abc",
+            ".astermon-upload",
             ".tmp-file",
             "download.part",
         ] {
@@ -588,9 +588,9 @@ mod tests {
     #[test]
     fn debouncer_coalesces_and_bounds() {
         let mut debouncer = Debouncer::default();
-        debouncer.record(PathBuf::from("/srv/rast/homes/alice/a.txt"));
-        debouncer.record(PathBuf::from("/srv/rast/homes/alice/a.txt"));
-        debouncer.record(PathBuf::from("/srv/rast/homes/alice/b.txt"));
+        debouncer.record(PathBuf::from("/srv/astermon/homes/alice/a.txt"));
+        debouncer.record(PathBuf::from("/srv/astermon/homes/alice/a.txt"));
+        debouncer.record(PathBuf::from("/srv/astermon/homes/alice/b.txt"));
         assert_eq!(debouncer.len(), 2);
         assert!(!debouncer.overflowed());
         let batch = debouncer.take();
@@ -601,7 +601,7 @@ mod tests {
         // Exceeding the pending cap flags an overflow instead of growing.
         let mut debouncer = Debouncer::default();
         for index in 0..=MAX_PENDING_PATHS {
-            debouncer.record(PathBuf::from(format!("/srv/rast/homes/alice/f{index}")));
+            debouncer.record(PathBuf::from(format!("/srv/astermon/homes/alice/f{index}")));
         }
         assert!(debouncer.overflowed());
         assert_eq!(debouncer.len(), MAX_PENDING_PATHS);

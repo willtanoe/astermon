@@ -104,7 +104,7 @@ export class ToastCenter {
     const title = options.title?.trim() || message;
     const body = options.title?.trim() ? message : "";
     const appId = options.appId ?? "system";
-    const appName = options.appName ?? (appId === "system" ? "RAST" : appId);
+    const appName = options.appName ?? (appId === "system" ? "Astermon" : appId);
 
     if (options.persist !== false && this.sink) {
       this.sink({

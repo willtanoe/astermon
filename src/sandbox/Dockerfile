@@ -12,9 +12,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && (userdel -r ubuntu 2>/dev/null || true)
 RUN printf '%s\n' \
-      '# RAST Terminal sandbox: App Center runtimes first, a coloured prompt.' \
-      'if [ -d "${RAST_PACKAGES_BIN:-}" ]; then PATH="$RAST_PACKAGES_BIN:$PATH"; export PATH; fi' \
+      '# Astermon Terminal sandbox: App Center runtimes first, a coloured prompt.' \
+      'if [ -d "${ASTERMON_PACKAGES_BIN:-}" ]; then PATH="$ASTERMON_PACKAGES_BIN:$PATH"; export PATH; fi' \
       'if [ -n "${BASH_VERSION:-}" ] && [ -n "${PS1:-}" ]; then' \
-      '  PS1='"'"'\[\e[1;32m\]\u@rast\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '"'"'' \
-      'fi' > /etc/profile.d/zz-rast.sh
+      '  PS1='"'"'\[\e[1;32m\]\u@astermon\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '"'"'' \
+      'fi' > /etc/profile.d/zz-astermon.sh
 CMD ["sleep", "infinity"]

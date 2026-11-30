@@ -1,6 +1,6 @@
 //! App Center: verified, side-by-side runtime packages.
 //!
-//! * [`manifest`] — the versioned `rast-package.json` format.
+//! * [`manifest`] — the versioned `astermon-package.json` format.
 //! * [`catalog`] — the signed official catalog (Ed25519, anti-rollback).
 //! * [`github`] — resolving and cross-checking third-party GitHub releases.
 //! * [`net`] / [`archive`] — origin-restricted downloads and safe extraction.

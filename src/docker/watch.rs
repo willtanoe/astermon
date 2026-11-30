@@ -1,7 +1,7 @@
-//! Docker's own change stream, turned into RAST's realtime events.
+//! Docker's own change stream, turned into Astermon's realtime events.
 //!
 //! The worker passes on `docker events` ([`super::DockerManager::watch_events`]),
-//! so a container that crashes, stops or starts outside RAST (or an image or
+//! so a container that crashes, stops or starts outside Astermon (or an image or
 //! volume another tool adds or removes) shows up in Applications at once,
 //! instead of at the reconciler's next pass:
 //!

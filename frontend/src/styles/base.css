@@ -1,5 +1,5 @@
 /* ==========================================================================
-   RAST desktop design system
+   Astermon desktop design system
    Original visual identity: deep space-navy canvas, aurora accent, glass
    surfaces and a geometric hex logo. Dark by default, light mode supported.
    ========================================================================== */
@@ -115,7 +115,7 @@ body {
 
 /* Display (core/display.ts): <body> is the desktop at its own resolution and
    scale. Script sizes and transforms it to fill the window, so browser zoom does
-   not change the layout. It is the size container "rast-stage" that the shell's
+   not change the layout. It is the size container "astermon-stage" that the shell's
    breakpoints query, and --vw/--vh stand in for viewport units. */
 :root {
   --vw: 1vw;
@@ -130,7 +130,7 @@ html {
 }
 
 body {
-  container: rast-stage / size;
+  container: astermon-stage / size;
   transform-origin: 0 0;
 }
 
@@ -1648,7 +1648,7 @@ pre.code {
 }
 
 /* mobile */
-@container rast-stage (max-width: 820px) {
+@container astermon-stage (max-width: 820px) {
   /* (The taskbar and title bar heights stay as theme.css sets them: its :root
      tokens always overrode the 62px/44px that used to be declared here.) */
 
@@ -1733,7 +1733,7 @@ pre.code {
 }
 
 /* ==========================================================================
-   RAST component library additions
+   Astermon component library additions
    Shared building blocks used by the shell and the admin applications.
    ========================================================================== */
 
@@ -3457,13 +3457,13 @@ kbd {
 
 /* --------------------------------------------------- responsive admin apps */
 
-@container rast-stage (max-width: 980px) {
+@container astermon-stage (max-width: 980px) {
   .hide-md {
     display: none !important;
   }
 }
 
-@container rast-stage (max-width: 1180px) {
+@container astermon-stage (max-width: 1180px) {
   .hide-lg {
     display: none !important;
   }
@@ -3519,7 +3519,7 @@ kbd {
   }
 }
 
-@container rast-stage (max-width: 700px) {
+@container astermon-stage (max-width: 700px) {
   .hide-sm {
     display: none !important;
   }

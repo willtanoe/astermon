@@ -2,7 +2,7 @@
 //! stays with a hosting provider, or an old mailbox being moved here. No
 //! public address or DNS change is needed.
 //!
-//! Every two minutes (or at once from Control Panel) RAST signs in to each
+//! Every two minutes (or at once from Control Panel) Astermon signs in to each
 //! account, takes the messages newer than the last one it took (by UID),
 //! and puts them in the address the account is set to, or in the address
 //! each message was sent to. It leaves them there or deletes them, as the
@@ -334,7 +334,7 @@ pub async fn test(state: &AppState, input: Input, saved_id: Option<i64>) -> Resu
     ))
 }
 
-/// Check every account that is due, while RAST runs.
+/// Check every account that is due, while Astermon runs.
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
         loop {

@@ -328,7 +328,7 @@ async fn package_app(
 ) -> AppResult<Json<Value>> {
     let project = owned_project(&state.db, &user, &id).await?;
     let ver = body.and_then(|Json(b)| b.version);
-    let result = package::package_as_rast_app(&state, &user, &project, ver.as_deref()).await?;
+    let result = package::package_as_astermon_app(&state, &user, &project, ver.as_deref()).await?;
     let _ = crate::notifications::create(
         &state.db,
         &state.events,
@@ -337,7 +337,7 @@ async fn package_app(
             "studio",
             "Sandbox Studio",
             "success",
-            format!("Packaged {} as RAST app", project.name),
+            format!("Packaged {} as Astermon app", project.name),
         )
         .action("studio", None),
     )
@@ -436,7 +436,7 @@ async fn handle_deployed(
                     [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
                     "<!doctype html><meta charset=utf-8><title>Sign in required</title>\
                      <style>body{font:15px/1.6 system-ui;background:#0e1217;color:#e5ebf3;display:grid;place-items:center;min-height:100vh;margin:0}a{color:#58a6ff}</style>\
-                     <div><h2>Sign in required</h2><p>This RAST app requires an authenticated account. <a href=\"/\">Sign in to RAST</a>.</p></div>",
+                     <div><h2>Sign in required</h2><p>This Astermon app requires an authenticated account. <a href=\"/\">Sign in to Astermon</a>.</p></div>",
                 )
                     .into_response();
             }

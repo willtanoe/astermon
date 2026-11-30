@@ -77,7 +77,7 @@ impl SandboxLauncher {
             .socket_path
             .parent()
             .map(|dir| dir.join("shells"))
-            .unwrap_or_else(|| PathBuf::from("/run/rast/shells"));
+            .unwrap_or_else(|| PathBuf::from("/run/astermon/shells"));
         Self {
             options,
             homes_dir: cfg.homes_dir(),
@@ -195,7 +195,7 @@ impl SandboxLauncher {
         }
         if meta.uid() == 0 || meta.gid() == 0 {
             return Err(unusable(
-                "it belongs to root; an administrator can give it back to the RAST account",
+                "it belongs to root; an administrator can give it back to the Astermon account",
             ));
         }
         // Docker's --mount list is comma separated.
@@ -315,7 +315,7 @@ impl SandboxLauncher {
             "--label",
             &format!("{LABEL_SPEC}={spec}"),
             "--hostname",
-            "rast",
+            "astermon",
             "--user",
             &format!("{}:{}", home.uid, home.gid),
             "--read-only",
@@ -413,7 +413,7 @@ impl SandboxLauncher {
             .args(["-e", &format!("HOME={home_target}")])
             .args(["-e", &format!("USER={}", home.name)])
             .args(["-e", &format!("LOGNAME={}", home.name)])
-            .args(["-e", &format!("RAST_USER={}", home.name)])
+            .args(["-e", &format!("ASTERMON_USER={}", home.name)])
             .args(["-e", "SHELL=/bin/bash"])
             .args(["-e", "LANG=C.UTF-8"]);
         if tty {
@@ -430,7 +430,7 @@ impl SandboxLauncher {
             }
         }
         if let Some((bin, _)) = self.runtimes() {
-            let mut env = OsString::from("RAST_PACKAGES_BIN=");
+            let mut env = OsString::from("ASTERMON_PACKAGES_BIN=");
             env.push(bin);
             command.arg("-e").arg(env);
         }

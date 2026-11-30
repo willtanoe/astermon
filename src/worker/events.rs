@@ -1,4 +1,4 @@
-//! `events`: Docker's own change stream (`docker events`), so RAST hears
+//! `events`: Docker's own change stream (`docker events`), so Astermon hears
 //! about containers, images and volumes that change outside it (a crash, a
 //! manual `docker stop`, another tool) the moment they do.
 //!
@@ -23,7 +23,7 @@ use crate::docker::{
     protocol::{validate_request, WorkerRequest, WorkerResponse},
 };
 
-/// Streams at most open at once (RAST keeps one).
+/// Streams at most open at once (Astermon keeps one).
 static WATCHERS: Semaphore = Semaphore::const_new(4);
 
 /// Longest line taken from `docker events` (an event is a few hundred bytes).
@@ -108,7 +108,7 @@ pub(super) async fn serve(
 }
 
 /// The type and action of one `docker events` line, or `None` for lines
-/// that change nothing RAST shows (commands run inside containers, terminal
+/// that change nothing Astermon shows (commands run inside containers, terminal
 /// resizes, attaching) and for anything unreadable.
 pub(super) fn summary(line: &[u8]) -> Option<Value> {
     let event: Value = serde_json::from_slice(line).ok()?;
@@ -141,7 +141,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn only_changes_rast_shows_leave_the_worker() {
+    fn only_changes_astermon_shows_leave_the_worker() {
         let line = br#"{"Type":"container","Action":"die","Actor":{"ID":"abc","Attributes":{"name":"web","secret":"x"}}}"#;
         assert_eq!(
             summary(line),

@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# RAST deployment smoke test.
+# Astermon deployment smoke test.
 #
-# Exercises a *running* RAST instance over HTTP(S) the same way the web UI does:
+# Exercises a *running* Astermon instance over HTTP(S) the same way the web UI does:
 # authentication, CSRF, user isolation, uploads/downloads, quota, path traversal
 # rejection, recycle bin, monitoring, backups and activity logs.
 #
 # Usage:
-#   RAST_SMOKE_ADMIN_PASS='<admin password>' ./tests/smoke.sh https://rast.example.com
+#   ASTERMON_SMOKE_ADMIN_PASS='<admin password>' ./tests/smoke.sh https://astermon.example.com
 #
 # Options via environment:
-#   RAST_SMOKE_ADMIN_USER   admin username           (default: admin)
-#   RAST_SMOKE_ADMIN_PASS   admin password           (required)
-#   RAST_SMOKE_KEEP_USERS   1 = do not deactivate the users created by the test
-#   RAST_SMOKE_SSE_SECONDS  how long to watch SSE     (default: 8)
+#   ASTERMON_SMOKE_ADMIN_USER   admin username           (default: admin)
+#   ASTERMON_SMOKE_ADMIN_PASS   admin password           (required)
+#   ASTERMON_SMOKE_KEEP_USERS   1 = do not deactivate the users created by the test
+#   ASTERMON_SMOKE_SSE_SECONDS  how long to watch SSE     (default: 8)
 #
 # Exit code 0 = all checks passed (skips allowed for features not available on
 # this host, e.g. Docker). Exit code 1 = at least one check failed.
@@ -21,12 +21,12 @@ set -uo pipefail
 
 BASE="${1:-http://127.0.0.1:8720}"
 BASE="${BASE%/}"
-ADMIN_USER="${RAST_SMOKE_ADMIN_USER:-admin}"
-ADMIN_PASS="${RAST_SMOKE_ADMIN_PASS:?set RAST_SMOKE_ADMIN_PASS to the administrator password}"
-SSE_SECONDS="${RAST_SMOKE_SSE_SECONDS:-8}"
-KEEP_USERS="${RAST_SMOKE_KEEP_USERS:-0}"
+ADMIN_USER="${ASTERMON_SMOKE_ADMIN_USER:-admin}"
+ADMIN_PASS="${ASTERMON_SMOKE_ADMIN_PASS:?set ASTERMON_SMOKE_ADMIN_PASS to the administrator password}"
+SSE_SECONDS="${ASTERMON_SMOKE_SSE_SECONDS:-8}"
+KEEP_USERS="${ASTERMON_SMOKE_KEEP_USERS:-0}"
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/rast-smoke.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/astermon-smoke.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 PASS=0
@@ -109,7 +109,7 @@ STATUS="$(api "$WORK/public.jar" GET /api/bootstrap)"
 if [ "$STATUS" = "200" ]; then
     PRODUCT="$(json_get "$WORK/body" "d['product']")"
     VERSION="$(json_get "$WORK/body" "d['version']")"
-    if [ "$PRODUCT" = "RAST" ]; then pass "bootstrap reports product=RAST version=$VERSION"; else fail "bootstrap product is '$PRODUCT'"; fi
+    if [ "$PRODUCT" = "Astermon" ]; then pass "bootstrap reports product=Astermon version=$VERSION"; else fail "bootstrap product is '$PRODUCT'"; fi
     SETUP_REQUIRED="$(json_get "$WORK/body" "d['setupRequired']")"
     if [ "$SETUP_REQUIRED" = "false" ]; then pass "setup is completed"; else fail "setupRequired=true: no administrator configured"; fi
 else
@@ -119,7 +119,7 @@ fi
 # Static UI must be served by the backend (not a proxy error page).
 STATUS="$(curl -sS -o "$WORK/index.html" -w '%{http_code}' "$BASE/")"
 if [ "$STATUS" = "200" ] && grep -q 'id="app"' "$WORK/index.html"; then
-    pass "GET / serves the RAST desktop shell"
+    pass "GET / serves the Astermon desktop shell"
 else
     fail "GET / did not serve the SPA (status $STATUS)"
 fi
@@ -206,7 +206,7 @@ if [ "$STATUS" = "200" ]; then pass "file roots listed"; else fail "GET /api/fil
 STATUS="$(api "$ALICE_JAR" POST /api/files/mkdir '{"path":"/smoke-folder"}' "$ALICE_CSRF")"
 if [ "$STATUS" = "200" ] || [ "$STATUS" = "201" ]; then pass "mkdir /smoke-folder"; else fail "mkdir failed ($STATUS: $(cat "$WORK/body"))"; fi
 
-echo "RAST smoke test payload $SUFFIX" > "$WORK/payload.txt"
+echo "Astermon smoke test payload $SUFFIX" > "$WORK/payload.txt"
 head -c 2048 /dev/urandom >> "$WORK/payload.txt"
 STATUS="$(upload_file "$ALICE_JAR" "$ALICE_CSRF" /smoke-folder payload.txt "$WORK/payload.txt")"
 if [ "$STATUS" = "200" ] || [ "$STATUS" = "201" ]; then pass "upload payload.txt"; else fail "upload failed ($STATUS: $(cat "$WORK/body"))"; fi
@@ -657,7 +657,7 @@ if [ "$STATUS" = "200" ]; then pass "user account survives group deletion"; else
 info "Cleanup"
 ########################################################################
 if [ "$KEEP_USERS" = "1" ]; then
-    skip "test users kept (RAST_SMOKE_KEEP_USERS=1)"
+    skip "test users kept (ASTERMON_SMOKE_KEEP_USERS=1)"
 else
     for name in "$ALICE" "$BOB"; do
         ID="$(api "$ADMIN_JAR" GET "/api/users?q=$name" "" >/dev/null; json_get "$WORK/body" "d['items'][0]['id']" 2>/dev/null)"
@@ -670,7 +670,7 @@ fi
 
 ########################################################################
 printf '\n=========================================\n'
-printf 'RAST smoke test: %d passed, %d failed, %d skipped\n' "$PASS" "$FAIL" "$SKIP"
+printf 'Astermon smoke test: %d passed, %d failed, %d skipped\n' "$PASS" "$FAIL" "$SKIP"
 if [ "$FAIL" -gt 0 ]; then
     printf '\nFailures:\n'
     for failure in "${FAILURES[@]}"; do printf '  - %s\n' "$failure"; done

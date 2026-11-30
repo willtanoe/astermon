@@ -578,7 +578,7 @@ async fn write_file(state: &AppState, address_id: i64, raw: &[u8]) -> AppResult<
     Ok(relative)
 }
 
-/// The path of a message's file (only paths RAST itself wrote).
+/// The path of a message's file (only paths Astermon itself wrote).
 pub fn file_path(state: &AppState, relative: &str) -> Option<PathBuf> {
     let ok = !relative.is_empty()
         && std::path::Path::new(relative)

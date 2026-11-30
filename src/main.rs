@@ -1,4 +1,4 @@
-//! RAST command-line interface and server entry point.
+//! Astermon command-line interface and server entry point.
 //!
 //! Commands: `serve`, `status`, `doctor`, `user create-admin`, `setup-token`,
 //! `backup`, `update`, `version`, `package` (authoring), `worker` (internal),
@@ -15,22 +15,22 @@ use std::{
 use clap::{Parser, Subcommand};
 use serde_json::json;
 
-use rast::{backup, config::Config, db, error::AppResult, state::AppState, users, VERSION};
+use astermon::{backup, config::Config, db, error::AppResult, state::AppState, users, VERSION};
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "rast",
+    name = "astermon",
     version,
-    about = "RAST — Resource Administration & Storage Toolkit",
-    long_about = "RAST is a self-hosted server administration toolkit with a desktop-like web UI: \
+    about = "Astermon — Self-hosted server management, file storage, and web desktop",
+    long_about = "Astermon is a self-hosted server administration toolkit with a desktop-like web UI: \
 file station, application deployment, resource monitoring, control panel, backups and audit logs."
 )]
 struct Cli {
-    /// Path to the configuration file (default: /etc/rast/rast.toml, env RAST_CONFIG)
+    /// Path to the configuration file (default: /etc/astermon/astermon.toml, env ASTERMON_CONFIG)
     #[arg(long, global = true, value_name = "PATH")]
     config: Option<PathBuf>,
 
-    /// Log level: error, warn, info, debug, trace (env RAST_LOG_LEVEL)
+    /// Log level: error, warn, info, debug, trace (env ASTERMON_LOG_LEVEL)
     #[arg(long, global = true, value_name = "LEVEL")]
     log_level: Option<String>,
 
@@ -109,7 +109,7 @@ enum Command {
     },
     /// Restore a database from a backup archive (offline operation)
     Restore {
-        /// Backup archive produced by `rast backup`
+        /// Backup archive produced by `astermon backup`
         #[arg(long, value_name = "FILE")]
         from: PathBuf,
         /// Verify the archive without changing anything
@@ -123,38 +123,38 @@ enum Command {
 
 #[derive(Subcommand, Debug)]
 enum TerminalCommand {
-    /// Turn the Terminal app on: install and start rast-terminal.service,
+    /// Turn the Terminal app on: install and start astermon-terminal.service,
     /// which gives administrators root shells in the browser (needs root)
     Enable,
-    /// Turn it off: stop and remove rast-terminal.service; open shells end
+    /// Turn it off: stop and remove astermon-terminal.service; open shells end
     /// (needs root)
     Disable,
     /// Show whether the Terminal app is on
     Status,
-    /// Internal: the root helper run by rast-terminal.service
+    /// Internal: the root helper run by astermon-terminal.service
     #[command(hide = true)]
     Helper,
 }
 
 #[derive(Subcommand, Debug)]
 enum PackageCommand {
-    /// Validate rast-package.json (optionally against local archives)
+    /// Validate astermon-package.json (optionally against local archives)
     Validate {
-        /// Manifest to check (default: rast-package.json)
+        /// Manifest to check (default: astermon-package.json)
         manifest: Option<PathBuf>,
         /// Directory that holds the release archives
         #[arg(long, value_name = "DIR")]
         dist: Option<PathBuf>,
     },
-    /// Embed an SVG/PNG icon into a package manifest (default rast-package.json)
+    /// Embed an SVG/PNG icon into a package manifest (default astermon-package.json)
     EmbedIcon {
         /// SVG or PNG icon to embed (max 64 KiB)
         image: PathBuf,
-        /// Manifest to update (default: rast-package.json)
+        /// Manifest to update (default: astermon-package.json)
         #[arg(long, value_name = "FILE")]
         manifest: Option<PathBuf>,
     },
-    /// Write rast-package.json for a release tag from archives in dist/
+    /// Write astermon-package.json for a release tag from archives in dist/
     Manifest {
         /// Repository package.json with the manifest template
         #[arg(long, value_name = "FILE", default_value = "package.json")]
@@ -174,8 +174,8 @@ enum PackageCommand {
         /// Skip targets whose archive has not been built
         #[arg(long)]
         allow_missing: bool,
-        /// Output file (default: rast-package.json)
-        #[arg(long, value_name = "FILE", default_value = "rast-package.json")]
+        /// Output file (default: astermon-package.json)
+        #[arg(long, value_name = "FILE", default_value = "astermon-package.json")]
         out: PathBuf,
     },
     /// Extract an archive like the installer and run the manifest checks
@@ -340,7 +340,7 @@ enum PackagesCommand {
 
 #[derive(Subcommand, Debug, PartialEq, Eq)]
 enum PathCommand {
-    /// Write or remove /etc/profile.d/rast-packages.sh to match
+    /// Write or remove /etc/profile.d/astermon-packages.sh to match
     /// packages_shell_path, set the runtime permissions and, with
     /// packages_system_wide, install the watcher that links the defaults
     /// into /usr/local/bin (needs root)
@@ -349,7 +349,7 @@ enum PathCommand {
     /// defaults
     Status,
     /// Link the defaults into /usr/local/bin now (run as root by the
-    /// rast-packages-links watcher after every change)
+    /// astermon-packages-links watcher after every change)
     Links,
 }
 
@@ -394,7 +394,7 @@ fn main() -> ExitCode {
     {
         Ok(rt) => rt,
         Err(e) => {
-            eprintln!("rast: cannot start async runtime: {e}");
+            eprintln!("astermon: cannot start async runtime: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -402,7 +402,7 @@ fn main() -> ExitCode {
     match result {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("rast: {e}");
+            eprintln!("astermon: {e}");
             ExitCode::FAILURE
         }
     }
@@ -426,16 +426,16 @@ async fn run(
         Command::Catalog { cmd } => catalog_command(cmd),
         Command::Version => {
             // Render once and tolerate a closed stdout: release pipelines and
-            // shell recipes routinely run `rast version | head -n 1`, which is
+            // shell recipes routinely run `astermon version | head -n 1`, which is
             // a broken pipe for the remaining lines. A closed pipe must never
             // turn a successful version query into a panic/exit code 134.
             use std::io::Write;
             let banner = format!(
-                "{} {} ({})\n{}\nhttps://github.com/Enricko/rast\n",
-                rast::NAME,
+                "{} {} ({})\n{}\nhttps://github.com/willtanoe/astermon\n",
+                astermon::NAME,
                 VERSION,
-                env!("RAST_GIT_SHA"),
-                rast::DESCRIPTION
+                env!("ASTERMON_GIT_SHA"),
+                astermon::DESCRIPTION
             );
             let _ = std::io::stdout().write_all(banner.as_bytes());
             Ok(ExitCode::SUCCESS)
@@ -452,7 +452,7 @@ async fn run(
                 Command::User { cmd } => user_command(cfg, cmd).await,
                 Command::SetupToken => {
                     let pool = db::init(&cfg).await?;
-                    let token = rast::api::auth::issue_setup_token(&pool).await?;
+                    let token = astermon::api::auth::issue_setup_token(&pool).await?;
                     println!("Setup token (valid for 60 minutes, single use):\n\n  {token}\n");
                     println!(
                         "Open {} and paste it into the first-run setup form.",
@@ -470,7 +470,7 @@ async fn run(
                         .collect();
                     let pool = db::init(&cfg).await?;
                     eprintln!("creating backup (scopes: {})...", scopes.join(","));
-                    let progress: rast::backup::ProgressFn = {
+                    let progress: astermon::backup::ProgressFn = {
                         let last =
                             std::sync::Arc::new(std::sync::Mutex::new((0u64, String::new())));
                         std::sync::Arc::new(move |done, total, message| {
@@ -496,12 +496,12 @@ async fn run(
                 }
                 Command::Restore { from, dry_run, yes } => restore(cfg, from, dry_run, yes).await,
                 Command::Update { version, check } => {
-                    rast::update::run(cfg, version.as_deref(), check).await
+                    astermon::update::run(cfg, version.as_deref(), check).await
                 }
                 Command::Packages {
                     cmd: PackagesCommand::Path { cmd },
                 } => packages_path(&cfg, cmd),
-                Command::Worker => rast::worker::run(cfg).await,
+                Command::Worker => astermon::worker::run(cfg).await,
                 Command::Terminal { cmd } => terminal_command(&cfg, cmd).await,
                 Command::Serve { .. }
                 | Command::Version
@@ -516,7 +516,7 @@ async fn terminal_command(
     cfg: &Config,
     cmd: TerminalCommand,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    use rast::terminal::{helper, unit};
+    use astermon::terminal::{helper, unit};
     let done = match cmd {
         TerminalCommand::Helper => return helper::run().await,
         TerminalCommand::Status => {
@@ -539,7 +539,7 @@ async fn terminal_command(
     }
     match unit::describe().await {
         Ok(line) => println!(
-            "terminal: {line}\nAdministrators can now open root shells in RAST: Start → Terminal."
+            "terminal: {line}\nAdministrators can now open root shells in Astermon: Start → Terminal."
         ),
         Err(line) => println!("terminal: {line}"),
     }
@@ -547,11 +547,11 @@ async fn terminal_command(
 }
 
 fn package_command(cmd: PackageCommand) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    use rast::packages::authoring;
+    use astermon::packages::authoring;
     use std::collections::BTreeMap;
     match cmd {
         PackageCommand::Validate { manifest, dist } => {
-            let path = manifest.unwrap_or_else(|| PathBuf::from("rast-package.json"));
+            let path = manifest.unwrap_or_else(|| PathBuf::from("astermon-package.json"));
             let value = authoring::validate_file(&path, dist.as_deref())?;
             println!(
                 "{}: valid ({} {} rev {})",
@@ -562,7 +562,7 @@ fn package_command(cmd: PackageCommand) -> Result<ExitCode, Box<dyn std::error::
             );
         }
         PackageCommand::EmbedIcon { image, manifest } => {
-            let path = manifest.unwrap_or_else(|| PathBuf::from("rast-package.json"));
+            let path = manifest.unwrap_or_else(|| PathBuf::from("astermon-package.json"));
             let package = authoring::embed_icon(&path, &image)?;
             let icon = package.icon.as_ref().expect("embed_icon sets the icon");
             println!(
@@ -638,7 +638,7 @@ fn package_command(cmd: PackageCommand) -> Result<ExitCode, Box<dyn std::error::
 }
 
 fn catalog_command(cmd: CatalogCommand) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    use rast::packages::catalog_cli::{self, Command as PortCommand, DownloadMode};
+    use astermon::packages::catalog_cli::{self, Command as PortCommand, DownloadMode};
     let command = match cmd {
         CatalogCommand::Previous { out } => PortCommand::Previous { out },
         CatalogCommand::Discover {
@@ -755,7 +755,7 @@ fn catalog_command(cmd: CatalogCommand) -> Result<ExitCode, Box<dyn std::error::
 }
 
 fn packages_path(cfg: &Config, cmd: PathCommand) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    use rast::packages::{install::Layout, links, shell};
+    use astermon::packages::{install::Layout, links, shell};
     use std::path::Path;
     let layout = Layout::new(cfg.packages_dir());
     let bin_dir = layout.bin_dir();
@@ -797,8 +797,8 @@ fn packages_path(cfg: &Config, cmd: PathCommand) -> Result<ExitCode, Box<dyn std
         let config = cfg
             .loaded_from
             .as_deref()
-            .filter(|p| *p != Path::new(rast::config::DEFAULT_CONFIG_PATH));
-        let units = links::units(rast::update::BIN_PATH, &bin_dir, &cfg.data_dir, config);
+            .filter(|p| *p != Path::new(astermon::config::DEFAULT_CONFIG_PATH));
+        let units = links::units(astermon::update::BIN_PATH, &bin_dir, &cfg.data_dir, config);
         let systemctl = |args: &[&str]| -> Result<(), String> {
             let out = std::process::Command::new("systemctl")
                 .args(args)
@@ -904,13 +904,13 @@ async fn serve(
         bind = %cfg.bind,
         data_dir = %cfg.data_dir.display(),
         storage_dir = %cfg.storage_dir.display(),
-        "starting RAST"
+        "starting Astermon"
     );
-    for warning in rast::config::warnings(&cfg) {
+    for warning in astermon::config::warnings(&cfg) {
         tracing::warn!("{warning}");
     }
 
-    // One server per data directory; also lets `rast restore` detect a live
+    // One server per data directory; also lets `astermon restore` detect a live
     // server regardless of how it was started.
     cfg.ensure_dirs()
         .map_err(|e| format!("cannot create data directories: {e}"))?;
@@ -918,7 +918,7 @@ async fn serve(
         .map_err(|e| format!("cannot open the instance lock: {e}"))?
         .ok_or_else(|| {
             format!(
-                "another RAST server is already running on data directory {} (lock {})",
+                "another Astermon server is already running on data directory {} (lock {})",
                 cfg.data_dir.display(),
                 db::InstanceLock::path(&cfg).display()
             )
@@ -926,19 +926,19 @@ async fn serve(
 
     let state = AppState::new(cfg.clone()).await?;
     // Package Center apps: start them and follow package changes.
-    rast::apphost::AppHost::spawn(state.clone());
+    astermon::apphost::AppHost::spawn(state.clone());
     // Control Panel → Update: look for new releases, finish an install.
-    rast::update_center::spawn(state.clone());
-    let app = rast::api::router(state.clone());
+    astermon::update_center::spawn(state.clone());
+    let app = astermon::api::router(state.clone());
 
     let listener = tokio::net::TcpListener::bind(cfg.bind).await.map_err(|e| {
         format!(
-            "cannot listen on {}: {e} (is another RAST instance running?)",
+            "cannot listen on {}: {e} (is another Astermon instance running?)",
             cfg.bind
         )
     })?;
     tracing::info!("listening on http://{}", cfg.bind);
-    println!("RAST {VERSION} listening on http://{}", cfg.bind);
+    println!("Astermon {VERSION} listening on http://{}", cfg.bind);
 
     let events = state.events.clone();
     axum::serve(
@@ -990,9 +990,9 @@ async fn status(cfg: Config, as_json: bool) -> Result<ExitCode, Box<dyn std::err
         println!(
             "{}",
             serde_json::to_string_pretty(&json!({
-                "product": rast::NAME,
+                "product": astermon::NAME,
                 "version": VERSION,
-                "gitSha": env!("RAST_GIT_SHA"),
+                "gitSha": env!("ASTERMON_GIT_SHA"),
                 "bind": addr.to_string(),
                 "publicUrl": cfg.public_url,
                 "configFile": cfg.loaded_from.as_ref().map(|p| p.display().to_string()),
@@ -1004,7 +1004,7 @@ async fn status(cfg: Config, as_json: bool) -> Result<ExitCode, Box<dyn std::err
             }))?
         );
     } else {
-        println!("{} {} ({})", rast::NAME, VERSION, env!("RAST_GIT_SHA"));
+        println!("{} {} ({})", astermon::NAME, VERSION, env!("ASTERMON_GIT_SHA"));
         println!("bind:        {addr}");
         if let Some(url) = &cfg.public_url {
             println!("public url:  {url}");
@@ -1023,7 +1023,7 @@ async fn status(cfg: Config, as_json: bool) -> Result<ExitCode, Box<dyn std::err
 
 fn service_state() -> String {
     std::process::Command::new("systemctl")
-        .args(["is-active", "rast.service"])
+        .args(["is-active", "astermon.service"])
         .output()
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -1065,14 +1065,14 @@ async fn probe_health(addr: SocketAddr) -> Option<String> {
 async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut failures = 0;
     let mut warnings = 0;
-    println!("RAST doctor — {} {}\n", rast::NAME, VERSION);
+    println!("Astermon doctor — {} {}\n", astermon::NAME, VERSION);
 
     println!("[{:4}] configuration file", "INFO");
     match &cfg.loaded_from {
         Some(p) => println!("        loaded {}", p.display()),
         None => println!("        defaults (no config file found)"),
     }
-    for warning in rast::config::warnings(&cfg) {
+    for warning in astermon::config::warnings(&cfg) {
         warnings += 1;
         println!("[WARN] {warning}");
     }
@@ -1128,7 +1128,7 @@ async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
         }
     }
 
-    // Bind availability. If RAST itself is running, the address being in use is
+    // Bind availability. If Astermon itself is running, the address being in use is
     // the expected state rather than a failure.
     print!("[    ] listen address ... ");
     match tokio::net::TcpListener::bind(cfg.bind).await {
@@ -1138,7 +1138,7 @@ async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
         }
         Err(e) => {
             if service_state() == "active" {
-                println!("in use by rast.service ({})", cfg.bind);
+                println!("in use by astermon.service ({})", cfg.bind);
             } else {
                 failures += 1;
                 println!("FAIL: {} ({e})", cfg.bind);
@@ -1146,19 +1146,19 @@ async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
         }
     }
 
-    // Terminal app (optional, off until `sudo rast terminal enable`).
+    // Terminal app (optional, off until `sudo astermon terminal enable`).
     print!("[    ] terminal ... ");
-    match rast::terminal::unit::describe().await {
+    match astermon::terminal::unit::describe().await {
         Ok(line) | Err(line) => println!("{line}"),
     }
 
     // Docker (optional). The web service intentionally has no Docker socket
-    // access: administration is delegated to rast-worker.service, which owns the
+    // access: administration is delegated to astermon-worker.service, which owns the
     // socket. Check the worker rather than the (unprivileged) CLI.
     print!("[    ] docker worker ... ");
     if cfg.docker_enabled {
         let worker_unit = std::process::Command::new("systemctl")
-            .args(["is-active", "rast-worker.service"])
+            .args(["is-active", "astermon-worker.service"])
             .output()
             .ok()
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -1167,7 +1167,7 @@ async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
         if worker_unit == "active" && socket_ok {
             // The helper runs the same binary: after an update it must have
             // been restarted too, or newer Docker actions are refused.
-            let status = rast::docker::DockerManager::new(&cfg)
+            let status = astermon::docker::DockerManager::new(&cfg)
                 .refresh_status()
                 .await;
             if status["workerOutdated"] == true {
@@ -1180,13 +1180,13 @@ async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 );
             } else if status["available"] == true {
                 println!(
-                    "ok (rast-worker.service {} + {})",
+                    "ok (astermon-worker.service {} + {})",
                     status["workerVersion"].as_str().unwrap_or("?"),
                     cfg.worker_socket.display()
                 );
             } else {
                 println!(
-                    "ok (rast-worker.service + {}; version not checked: {})",
+                    "ok (astermon-worker.service + {}; version not checked: {})",
                     cfg.worker_socket.display(),
                     status["reason"].as_str().unwrap_or("no answer")
                 );
@@ -1194,7 +1194,7 @@ async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
         } else if socket_ok {
             warnings += 1;
             println!(
-                "WARN: socket {} exists but rast-worker.service is {}",
+                "WARN: socket {} exists but astermon-worker.service is {}",
                 cfg.worker_socket.display(),
                 if worker_unit.is_empty() {
                     "not installed"
@@ -1205,7 +1205,7 @@ async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
         } else {
             warnings += 1;
             println!(
-                "WARN: docker_enabled=true but worker socket {} is missing (start rast-worker.service)",
+                "WARN: docker_enabled=true but worker socket {} is missing (start astermon-worker.service)",
                 cfg.worker_socket.display()
             );
         }
@@ -1256,8 +1256,8 @@ async fn user_command(
         } => {
             if db::has_admin(&pool).await {
                 eprintln!(
-                    "rast: an administrator already exists; use the web UI to add users \
-                     (or `rast user reset-password`)"
+                    "astermon: an administrator already exists; use the web UI to add users \
+                     (or `astermon user reset-password`)"
                 );
                 return Ok(ExitCode::FAILURE);
             }
@@ -1267,14 +1267,14 @@ async fn user_command(
                 &cfg,
                 &username,
                 &pw,
-                rast::auth::Role::Admin,
+                astermon::auth::Role::Admin,
                 display_name.as_deref(),
                 quota_bytes,
             )
             .await?;
-            rast::audit::record(
+            astermon::audit::record(
                 &pool,
-                rast::audit::AuditLog::new("user.create_admin")
+                astermon::audit::AuditLog::new("user.create_admin")
                     .anonymous(&user.username)
                     .object("user", user.id.to_string())
                     .path(&user.username)
@@ -1320,9 +1320,9 @@ async fn user_command(
                 .ok_or_else(|| format!("user {username:?} not found"))?;
             let pw = read_password(password, password_stdin)?;
             users::set_password(&pool, user.id, &pw, false, None).await?;
-            rast::audit::record(
+            astermon::audit::record(
                 &pool,
-                rast::audit::AuditLog::new("user.password_reset_cli")
+                astermon::audit::AuditLog::new("user.password_reset_cli")
                     .anonymous(&user.username)
                     .object("user", user.id.to_string())
                     .success()
@@ -1345,7 +1345,7 @@ fn read_password(
     if let Some(pw) = direct {
         return Ok(pw);
     }
-    if let Ok(pw) = std::env::var("RAST_PASSWORD") {
+    if let Ok(pw) = std::env::var("ASTERMON_PASSWORD") {
         if !pw.is_empty() {
             return Ok(pw);
         }
@@ -1361,7 +1361,7 @@ fn read_password(
     }
     let stdin = std::io::stdin();
     if !stdin.is_terminal() {
-        return Err("no terminal available: pass --password-stdin or set RAST_PASSWORD".into());
+        return Err("no terminal available: pass --password-stdin or set ASTERMON_PASSWORD".into());
     }
     eprint!("Password: ");
     std::io::stderr().flush()?;
@@ -1391,7 +1391,7 @@ async fn restore(
     }
     if !yes {
         eprintln!(
-            "\nRestoring replaces the live database. Stop rast.service first, then re-run with --yes."
+            "\nRestoring replaces the live database. Stop astermon.service first, then re-run with --yes."
         );
         return Ok(ExitCode::FAILURE);
     }

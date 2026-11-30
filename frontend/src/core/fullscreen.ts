@@ -1,4 +1,4 @@
-// Full screen for the whole RAST desktop: the taskbar button (bottom right),
+// Full screen for the whole Astermon desktop: the taskbar button (bottom right),
 // Ctrl+Shift+F (⌘⇧F on a Mac) and the desktop and taskbar menus. It uses the
 // browser's Fullscreen API (webkit-prefixed on older Safari); where the
 // browser offers none (iPhone) the controls stay hidden. Esc also leaves full

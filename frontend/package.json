@@ -1,9 +1,9 @@
 {
-  "name": "rast-frontend",
+  "name": "astermon-frontend",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "RAST desktop web frontend (built with Vite + TypeScript, embedded into the Rust binary)",
+  "description": "Astermon desktop web frontend (built with Vite + TypeScript, embedded into the Rust binary)",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

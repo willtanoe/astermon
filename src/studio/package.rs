@@ -1,4 +1,4 @@
-//! Custom RAST App Package builder (`source = 'local'`).
+//! Custom Astermon App Package builder (`source = 'local'`).
 
 use std::path::Path;
 
@@ -17,7 +17,7 @@ use crate::{
     state::AppState,
 };
 
-pub async fn package_as_rast_app(
+pub async fn package_as_astermon_app(
     state: &AppState,
     user: &AuthUser,
     project: &SandboxProject,
@@ -25,7 +25,7 @@ pub async fn package_as_rast_app(
 ) -> AppResult<serde_json::Value> {
     if !user.is_admin() {
         return Err(AppError::Forbidden(
-            "only administrators can install custom RAST packages",
+            "only administrators can install custom Astermon packages",
         ));
     }
     let dir = resolve_project_dir(state, project).await?;
@@ -40,7 +40,7 @@ pub async fn package_as_rast_app(
 
     if !src_root.join("index.html").is_file() {
         return Err(AppError::bad_request(
-            "packaging as a RAST web app requires an index.html in the project root (or publicDir — build your app first, e.g. into dist/)",
+            "packaging as a Astermon web app requires an index.html in the project root (or publicDir — build your app first, e.g. into dist/)",
         ));
     }
 
@@ -94,9 +94,9 @@ pub async fn package_as_rast_app(
         version: version.clone(),
         revision: 1,
         channel: Some("custom".into()),
-        min_rast_version: None,
+        min_astermon_version: None,
         description: format!(
-            "Custom RAST web app packaged from Sandbox Studio ({}).",
+            "Custom Astermon web app packaged from Sandbox Studio ({}).",
             project.folder
         ),
         homepage: None,

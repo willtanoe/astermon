@@ -1,8 +1,8 @@
 //! Confinement for package version checks.
 //!
 //! A version check executes a file from the package. For an imported GitHub
-//! package that is code written by a third party, and it runs as the RAST
-//! service account, which can read the RAST database and reach the Docker
+//! package that is code written by a third party, and it runs as the Astermon
+//! service account, which can read the Astermon database and reach the Docker
 //! worker socket. Before `exec`, the check process is confined:
 //!
 //! * **Process group** — the check runs in its own process group, which is
@@ -50,7 +50,7 @@ pub fn imported_unsupported_reason() -> Option<String> {
         );
     }
     landlock_abi().is_none().then(|| {
-        "This server's kernel does not provide Landlock, which RAST needs to confine the \
+        "This server's kernel does not provide Landlock, which Astermon needs to confine the \
          version checks of imported packages. Official catalog packages still install."
             .to_string()
     })
@@ -109,7 +109,7 @@ mod linux {
         "/usr", "/lib", "/lib64", "/lib32", "/libx32", "/bin", "/sbin",
     ];
     /// Read-only files and directories for the dynamic loader, name service,
-    /// time zone and TLS roots. Nothing else under `/etc` (RAST's configuration
+    /// time zone and TLS roots. Nothing else under `/etc` (Astermon's configuration
     /// lives there) is readable.
     const SYSTEM_READ: &[&str] = &[
         "/etc/ld.so.cache",
@@ -530,8 +530,8 @@ pub fn run(
     limit: usize,
 ) -> Result<String, String> {
     let id = uuid::Uuid::new_v4();
-    let out_path = scratch.join(format!(".rast-check-{id}.out"));
-    let err_path = scratch.join(format!(".rast-check-{id}.err"));
+    let out_path = scratch.join(format!(".astermon-check-{id}.out"));
+    let err_path = scratch.join(format!(".astermon-check-{id}.err"));
     let create = |p: &Path| {
         fs::OpenOptions::new()
             .write(true)

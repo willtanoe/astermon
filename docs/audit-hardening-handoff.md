@@ -1,6 +1,6 @@
-# Audit & hardening handoff — RAST 0.2.0 → 0.3.0
+# Audit & hardening handoff — Astermon 0.2.0 → 0.3.0
 
-This document records a full audit of RAST after the Users & Groups release,
+This document records a full audit of Astermon after the Users & Groups release,
 the fixes and improvements that followed, how they were verified, and the
 release and deployment state. It is written for operators and contributors;
 all accounts, groups, folders and files in tests and screenshots are
@@ -16,12 +16,12 @@ evidence; where this audit contradicts it, this document wins.
 | Release | v0.2.0 (tag commit `7513dc7`) | **v0.3.0** (tag commit `12460eb`) |
 | `main` | `d436d53` | `7f0521b` + this handoff commit |
 | SQLite schema | v4 (`0004_groups`) | **v5** (`0005_share_rule_ids`) |
-| Production | `RAST 0.2.0 (7513dc7ecfe6)`, schema v4 | **`RAST 0.3.0 (12460ebd2045)`, schema v5** |
+| Production | `Astermon 0.2.0 (7513dc7ecfe6)`, schema v4 | **`Astermon 0.3.0 (12460ebd2045)`, schema v5** |
 | Tests | 284 lib + 22 e2e | **297 lib + 27 e2e** |
 
 Starting state was verified, not assumed: `git status` clean on `main`
-tracking `origin/main`, production reported `RAST 0.2.0 (7513dc7ecfe6)`,
-`rast doctor` "schema v4, 0 warnings", all gates green (fmt, clippy
+tracking `origin/main`, production reported `Astermon 0.2.0 (7513dc7ecfe6)`,
+`astermon doctor` "schema v4, 0 warnings", all gates green (fmt, clippy
 `-D warnings`, 284 + 22 tests, `tsc`, Vite build).
 
 ## 2. Areas audited
@@ -45,7 +45,7 @@ or proven from code before it was fixed.
 
 | ID | Pri | Finding (evidence) | Fix | Commit |
 | --- | --- | --- | --- | --- |
-| F1 | P1 | `src/api/backup.rs` `download_backup` and `restore_guide` accepted the read-only Backup Center grant. Archives contain `db/rast.db` (password/session hashes), `config/secret.key` (decrypts app secrets), `rast.toml` and optionally every user's files. A v0.2.0 unit test asserted the download was allowed. | Download + restore guide admin-only; read-only list returns metadata only (`fileName`/`sha256`/`note` blank, generic error, `downloadable:false`); downloads audited (`backup.download`). | `c7eba9d` |
+| F1 | P1 | `src/api/backup.rs` `download_backup` and `restore_guide` accepted the read-only Backup Center grant. Archives contain `db/astermon.db` (password/session hashes), `config/secret.key` (decrypts app secrets), `astermon.toml` and optionally every user's files. A v0.2.0 unit test asserted the download was allowed. | Download + restore guide admin-only; read-only list returns metadata only (`fileName`/`sha256`/`note` blank, generic error, `downloadable:false`); downloads audited (`backup.download`). | `c7eba9d` |
 | F2 | P1 | `src/api/apps.rs`: read-only Applications grant received non-secret env values, full container logs (REST + SSE stream), history `detail` and Docker reasons with socket paths. | Read-only gets `envCount`/`secretCount`, no `env`/`compose`, first line of `lastError`; logs and stream admin-only; history without `detail`; generic Docker reason. | `8ffc1cc` |
 | F3 | P1 | The v0.2.0 handoff said older binaries "ignore the group tables". Reproduced on an isolated copy: v0.1.8 on schema v4 exits with `migration 4 was previously applied but is missing`. A pre-0.2.0 binary also never evaluates group deny rules. | Rollback procedure rewritten (restore DB first, then binary; access-widening warning); restore guide carries a `rollback` note. | `c7eba9d`, `20afbe4` |
 | F4 | P1 | Restore guide command `tar -xzf ARCHIVE -C / --strip-components=2 users/` extracts every home/shared folder **directly into `/`** (reproduced on an isolated archive). | Commands target `<storage>/homes` and `<storage>/shared` with `--strip-components=2 users/homes` / `users/shared`, plus chown and isolated-copy guidance. | `c7eba9d`, `20afbe4` |
@@ -58,7 +58,7 @@ or proven from code before it was fixed.
 | F11 | P3 | Light `--text-faint` 3.09:1 on white / 2.83:1 on `surface-2`; primary disabled label ≈2.1:1; dark `.form-error` 3.21:1. | Tokens and shared control states adjusted (table in §6). | `f8814c8`, `07ebbaf` |
 | F12 | P3 | Member pickers loaded the first 100 accounts; deactivated members hidden; selection lost across pages. One/two-character account searches returned everything. | Server search + pagination, persistent selection, Disabled members listed; search fixed + `active=` filter. | `f2e1db0`, `043c60e`, `0ad100e` |
 | F13 | P3 | Effective Access returned every share unpaginated, no search/filter, no conflict explanation; "No grant" folders were labelled "Legacy share membership". | Search/level filter/pagination from the evaluator, `conflict` field, correct `none` fallback, deletion impact preview. | `f2e1db0`, `59abd15`, `9cc8a2f`, `043c60e` |
-| F14 | P2 | Found during the restore drill: `rast restore` refused whenever *any* `rast.service` was active and did **not** detect a server started any other way, so it could replace the DB under a live server. | `<data_dir>/rast.lock` held by `rast serve`; restore takes the same lock; a second server on a data dir refuses to start. | `a5926ea` |
+| F14 | P2 | Found during the restore drill: `astermon restore` refused whenever *any* `astermon.service` was active and did **not** detect a server started any other way, so it could replace the DB under a live server. | `<data_dir>/astermon.lock` held by `astermon serve`; restore takes the same lock; a second server on a data dir refuses to start. | `a5926ea` |
 | F15 | P3 | Found in browser verification: the shared save workflow swallowed server errors (e.g. 409 duplicate group name showed "Unsaved changes" and nothing else). | Error banner stays visible with "Try again" until the draft changes. | `043c60e` |
 
 Two defects were found in this work's own code during review and fixed before
@@ -77,11 +77,11 @@ timing-sensitive under load — made frame-driven (`09cc634`).
 - Activity Logs force `user_id = self` for non-admins on list/actions/export.
 - Compose sandbox rejects privileged mode, host network/PID/IPC, devices,
   external volumes, `volumes_from` and bind mounts outside the app directory.
-- `rast.service`: no capabilities, `ProtectSystem=strict`, `RestrictNamespaces`,
-  `ReadWritePaths=/var/lib/rast /srv/rast`; the worker runs as `rast-worker`
+- `astermon.service`: no capabilities, `ProtectSystem=strict`, `RestrictNamespaces`,
+  `ReadWritePaths=/var/lib/astermon /srv/astermon`; the worker runs as `astermon-worker`
   with only the `docker` group.
-- Installer and `rast update` verify SHA-256 and probe the binary version
-  before replacement; `rast update` takes a db+config backup first.
+- Installer and `astermon update` verify SHA-256 and probe the binary version
+  before replacement; `astermon update` takes a db+config backup first.
 
 ## 4. Permission behaviour changes administrators should know
 
@@ -98,7 +98,7 @@ timing-sensitive under load — made frame-driven (`09cc634`).
 5. **Folder rules follow the share**, not its name: renaming keeps rules,
    deleting a share removes its rules.
 6. **Forced password change** blocks the API until the password is changed.
-7. **One server per data directory**; `rast restore` refuses while a server
+7. **One server per data directory**; `astermon restore` refuses while a server
    uses the same data directory.
 
 ## 5. Migrations, upgrade, rollback and recovery
@@ -138,15 +138,15 @@ cascade.
 | --- | --- |
 | v0.2.0 binary on the upgraded schema-v5 DB | refuses to start: `migration 5 was previously applied but is missing in the resolved migrations` (exit 1) |
 | Documented rollback: restore the pre-upgrade `.backup`, then run v0.2.0 | healthy; snapshot vs pre-upgrade: **0 differences** |
-| `rast restore --from <archive> --yes` (current build) | dry-run OK; restore OK; a group written **after** the backup is gone (expected) and preserved in `backups/pre-restore-*`; server healthy; snapshot: **0 differences** |
-| Restore while a server runs on the data dir | refused: "a RAST server is running on this data directory" |
+| `astermon restore --from <archive> --yes` (current build) | dry-run OK; restore OK; a group written **after** the backup is gone (expected) and preserved in `backups/pre-restore-*`; server healthy; snapshot: **0 differences** |
+| Restore while a server runs on the data dir | refused: "a Astermon server is running on this data directory" |
 | User-file restore commands from the guide | files land in `homes/` and `shared/` of the scratch storage, nothing outside |
 
 ### Recovery guidance (also in `docs/OPERATIONS.md`)
 
 - **Prefer fix-forward.** Migrations are forward-only; an older binary will not
   start on a newer schema.
-- To roll back: stop `rast.service` → keep a copy of the current DB → restore
+- To roll back: stop `astermon.service` → keep a copy of the current DB → restore
   the pre-upgrade backup → install the older binary → start → verify.
   Everything written after the backup (accounts, rules, audit rows, uploads
   metadata) is lost unless re-applied manually from the kept copy.
@@ -159,12 +159,12 @@ cascade.
 
 ### Production upgrade performed
 
-1. `sqlite3 .backup` of `/var/lib/rast/rast.db` to a root-only file under
+1. `sqlite3 .backup` of `/var/lib/astermon/astermon.db` to a root-only file under
    `/root/` (integrity `ok`, migrations 1–4).
-2. Release installer (SHA-256 verified) → `RAST updated from 0.2.0 to 0.3.0`,
+2. Release installer (SHA-256 verified) → `Astermon updated from 0.2.0 to 0.3.0`,
    health check passed.
-3. `rast doctor`: schema v5, worker OK, 0 warnings; `orphaned_rules=0`,
-   `conflicts=0`; appearance rows unchanged; `rast.lock` owned by `rast`.
+3. `astermon doctor`: schema v5, worker OK, 0 warnings; `orphaned_rules=0`,
+   `conflicts=0`; appearance rows unchanged; `astermon.lock` owned by `astermon`.
 
 ## 6. Verification results
 
@@ -260,17 +260,17 @@ of the final three-round set.
 Per-round load CPU and p95 swung both ways between builds (single rounds from
 21.7 % to 40.5 %), so the difference is **within host noise**: no measurable
 regression or improvement. Production after a clean restart (60 s idle, no
-clients): v0.2.0 `rast` 0.15 % / 14.8 MiB (measured at the start of the
-audit, service up for ~20 min) vs v0.3.0 `rast` 0.22 % / 10.7 MiB, worker
+clients): v0.2.0 `astermon` 0.15 % / 14.8 MiB (measured at the start of the
+audit, service up for ~20 min) vs v0.3.0 `astermon` 0.22 % / 10.7 MiB, worker
 0.03 % / 7.6 MiB, total 18.3 MiB.
 
 ## 7. Open findings
 
 | ID | Impact | Next action |
 | --- | --- | --- |
-| O1 | `rast update` verifies SHA-256 and the version but not build provenance; attestation enforcement exists in the installer only. | Add optional provenance verification to `rast update` (sigstore verification library or `gh` when present), fail closed when requested. |
+| O1 | `astermon update` verifies SHA-256 and the version but not build provenance; attestation enforcement exists in the installer only. | Add optional provenance verification to `astermon update` (sigstore verification library or `gh` when present), fail closed when requested. |
 | O2 | The Docker worker is root-equivalent by design (docker group); the Compose sandbox reduces but cannot remove that trust. | Keep Applications admin-only for mutations; consider rootless Docker/podman support and per-app user namespaces. |
-| O3 | Release artifacts are not signed with a project key (keyless provenance only). | Decide on a minisign/cosign key policy; the installer already supports `RAST_REQUIRE_SIGNATURE`. |
+| O3 | Release artifacts are not signed with a project key (keyless provenance only). | Decide on a minisign/cosign key policy; the installer already supports `ASTERMON_REQUIRE_SIGNATURE`. |
 | O4 | ARM64 is runtime smoke-tested in CI but the full installer/systemd flow is exercised on x86_64 only. | Add an arm64 clean-container installer job when arm64 runners with systemd containers are available. |
 | O5 | Effective Access evaluates every share for each page request (cached per account); fine for hundreds of shares, untested beyond that. | Measure with thousands of shares; add a bulk evaluator if needed. |
 | O6 | Background copy/move/delete job audits are not broadcast live, and external filesystem changes do not update quota usage (carried over from earlier releases). | Publish job audit events; schedule a periodic quota rescan. |
@@ -278,7 +278,7 @@ audit, service up for ~20 min) vs v0.3.0 `rast` 0.22 % / 10.7 MiB, worker
 
 ## 8. Commit, branch, push, release and deployment status
 
-**Branch:** `main` → `origin` (`https://github.com/Enricko/rast`). No force
+**Branch:** `main` → `origin` (`https://github.com/willtanoe/astermon`). No force
 pushes.
 
 **Commits** (oldest first; each reviewed with its staged diff and the relevant
@@ -310,11 +310,11 @@ checks before committing):
 CI is green on every pushed commit checked (latest runs: `42967460753` for
 the tag commit, `42967825710` for the smoke extension).
 
-**Release status:** [v0.3.0](https://github.com/Enricko/rast/releases/tag/v0.3.0),
+**Release status:** [v0.3.0](https://github.com/willtanoe/astermon/releases/tag/v0.3.0),
 run `42967463304` (success, 5/5 jobs). Six assets; `SHA256SUMS` verifies all
 five others; `install.sh` pinned to v0.3.0; `latest/download` redirects to
-v0.3.0. Build-provenance attestations for `rast-linux-x86_64`,
-`rast-linux-aarch64` and `SHA256SUMS` verified in the workflow and
+v0.3.0. Build-provenance attestations for `astermon-linux-x86_64`,
+`astermon-linux-aarch64` and `SHA256SUMS` verified in the workflow and
 independently with `gh attestation verify` (SLSA v1 provenance, workflow
 `release.yml@refs/tags/v0.3.0`). Native runtime smoke passed on x86_64 and
 arm64. Clean systemd container installer suite against the published
@@ -323,8 +323,8 @@ after the tag (`4b8dd23`, `7f0521b`, this handoff) change tests, installer
 diagnostics and docs only; they ship with the next release.
 
 **Deployment status (separate from push):** production runs
-**RAST 0.3.0 (`12460ebd2045`)**, schema v5, `rast.service` and
-`rast-worker.service` active, `rast doctor` 0 warnings, public UI and
+**Astermon 0.3.0 (`12460ebd2045`)**, schema v5, `astermon.service` and
+`astermon-worker.service` active, `astermon doctor` 0 warnings, public UI and
 `/healthz` 200, production smoke 91/91, browser workflow 38/38. The
 pre-migration database backup is kept as a root-only file on the host. All
 test accounts, groups, shared folders, archives and home directories created

@@ -1,8 +1,8 @@
-//! RAST's own SMTP server: mail for the server's addresses straight from
+//! Astermon's own SMTP server: mail for the server's addresses straight from
 //! other mail servers, for a server with a public address (an MX record
 //! pointing at it and port 25 open).
 //!
-//! It takes mail only for addresses RAST has (never relays), up to 25 MB and
+//! It takes mail only for addresses Astermon has (never relays), up to 25 MB and
 //! 100 recipients a message, offers STARTTLS (with the configured
 //! certificate or one it makes for its name), ends DATA only at
 //! `<CR><LF>.<CR><LF>` after a CRLF line (no SMTP smuggling), and checks
@@ -118,7 +118,7 @@ async fn start(state: &AppState) {
         Err(error) => {
             let detail = if error.kind() == std::io::ErrorKind::PermissionDenied {
                 format!(
-                    "RAST may not listen on port {}: ports below 1024 need the \
+                    "Astermon may not listen on port {}: ports below 1024 need the \
                      CAP_NET_BIND_SERVICE capability (Control Panel can grant it)",
                     server.port
                 )
@@ -237,7 +237,7 @@ fn canonical(ip: IpAddr) -> IpAddr {
 async fn serve(state: &AppState, context: &Context, stream: TcpStream, ip: IpAddr) {
     let mut session = Session::new(ip);
     let mut reader = BufReader::new(stream);
-    let greeting = format!("220 {} ESMTP RAST\r\n", context.hostname);
+    let greeting = format!("220 {} ESMTP Astermon\r\n", context.hostname);
     if reader
         .get_mut()
         .write_all(greeting.as_bytes())
@@ -642,7 +642,7 @@ async fn take(state: &AppState, context: &Context, session: &Session, data: Vec<
     full.extend_from_slice(checked.header.as_bytes());
     full.extend_from_slice(
         format!(
-            "Received: from {helo} ({} [{}])\r\n\tby {} (RAST) with {with} id {id}{for_part};\r\n\t{}\r\n",
+            "Received: from {helo} ({} [{}])\r\n\tby {} (Astermon) with {with} id {id}{for_part};\r\n\t{}\r\n",
             rdns.as_deref().unwrap_or("unknown"),
             session.ip,
             context.hostname,
@@ -790,7 +790,7 @@ async fn acceptor(
     Ok(TlsAcceptor::from(Arc::new(config)))
 }
 
-/// A certificate RAST makes for its own name (kept under
+/// A certificate Astermon makes for its own name (kept under
 /// `<data_dir>/mail/tls`; made again when the name changes). Mail servers
 /// take one like it for STARTTLS.
 async fn self_signed(state: &AppState, hostname: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
@@ -847,15 +847,15 @@ async fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<
 // Port 25
 // ---------------------------------------------------------------------------
 
-/// Commands that let `rast.service` listen on ports below 1024 (a systemd
+/// Commands that let `astermon.service` listen on ports below 1024 (a systemd
 /// drop-in) and restart it.
-pub const ALLOW_LOW_PORTS: &str = "install -d -m 0755 /etc/systemd/system/rast.service.d\n\
+pub const ALLOW_LOW_PORTS: &str = "install -d -m 0755 /etc/systemd/system/astermon.service.d\n\
 printf '[Service]\\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\\nAmbientCapabilities=CAP_NET_BIND_SERVICE\\n' \
-> /etc/systemd/system/rast.service.d/40-mail-port.conf\n\
+> /etc/systemd/system/astermon.service.d/40-mail-port.conf\n\
 systemctl daemon-reload\n\
-systemctl --no-block restart rast.service\n";
+systemctl --no-block restart astermon.service\n";
 
-/// Run [`ALLOW_LOW_PORTS`] through the root terminal helper. RAST restarts
+/// Run [`ALLOW_LOW_PORTS`] through the root terminal helper. Astermon restarts
 /// right after.
 pub async fn allow_low_ports(user_id: i64, username: &str) -> Result<(), String> {
     let client = crate::terminal::TerminalClient::default();

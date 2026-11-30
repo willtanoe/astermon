@@ -1,7 +1,7 @@
 //! Chunked / resumable uploads.
 //!
 //! Cloudflare (and several reverse proxies) cap a single HTTP request body
-//! well below RAST's configured upload limit, so large files are uploaded in
+//! well below Astermon's configured upload limit, so large files are uploaded in
 //! chunks:
 //!
 //! 1. `POST /api/files/upload/init` validates the destination, reserves the

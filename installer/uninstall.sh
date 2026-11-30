@@ -1,98 +1,98 @@
 #!/bin/sh
-# RAST uninstaller — Resource Administration & Storage Toolkit
+# Astermon uninstaller — Self-hosted server management, file storage, and web desktop
 #
-# Removes the RAST systemd units and the installed binary. Configuration
-# (/etc/rast), the database (/var/lib/rast) and user files (/srv/rast) are
+# Removes the Astermon systemd units and the installed binary. Configuration
+# (/etc/astermon), the database (/var/lib/astermon) and user files (/srv/astermon) are
 # PRESERVED by default; only --purge deletes them, and --purge asks for a typed
 # confirmation.
 #
 # Usage:
-#   curl -fsSL https://github.com/Enricko/rast/releases/latest/download/uninstall.sh | sudo sh
+#   curl -fsSL https://github.com/willtanoe/astermon/releases/latest/download/uninstall.sh | sudo sh
 #   sh uninstall.sh --purge
 #   sh uninstall.sh --dry-run
 #
 # Run with --help for all options.
 #
-# Source: https://github.com/Enricko/rast  License: MIT
+# Source: https://github.com/willtanoe/astermon  License: MIT
 
 set -eu
 
-REPO_SLUG="Enricko/rast"
-DEFAULT_DATA_DIR="/var/lib/rast"
-DEFAULT_STORAGE_DIR="/srv/rast"
-CONFIG_DIR="/etc/rast"
-ENV_FILE="/etc/rast/rast.env"
-BIN_PATH="/usr/local/bin/rast"
-LIB_DIR="/usr/local/lib/rast"
+REPO_SLUG="willtanoe/astermon"
+DEFAULT_DATA_DIR="/var/lib/astermon"
+DEFAULT_STORAGE_DIR="/srv/astermon"
+CONFIG_DIR="/etc/astermon"
+ENV_FILE="/etc/astermon/astermon.env"
+BIN_PATH="/usr/local/bin/astermon"
+LIB_DIR="/usr/local/lib/astermon"
 UNIT_DIR="/etc/systemd/system"
-RUNTIME_DIR="/run/rast"
-MAIN_DROPIN_DIR="/etc/systemd/system/rast.service.d"
-WORKER_DROPIN_DIR="/etc/systemd/system/rast-worker.service.d"
-UNITS="rast.service rast-worker.service"
-LINK_UNITS="rast-packages-links.path rast-packages-links.service"
-# Terminal app helper (`rast terminal enable`); only removed when RAST wrote it.
-TERMINAL_UNIT="rast-terminal.service"
-PROFILE_SCRIPT="/etc/profile.d/rast-packages.sh"
+RUNTIME_DIR="/run/astermon"
+MAIN_DROPIN_DIR="/etc/systemd/system/astermon.service.d"
+WORKER_DROPIN_DIR="/etc/systemd/system/astermon-worker.service.d"
+UNITS="astermon.service astermon-worker.service"
+LINK_UNITS="astermon-packages-links.path astermon-packages-links.service"
+# Terminal app helper (`astermon terminal enable`); only removed when Astermon wrote it.
+TERMINAL_UNIT="astermon-terminal.service"
+PROFILE_SCRIPT="/etc/profile.d/astermon-packages.sh"
 
-RAST_PURGE=${RAST_PURGE:-0}
-RAST_ASSUME_YES=${RAST_ASSUME_YES:-0}
-RAST_REMOVE_USER=${RAST_REMOVE_USER:-0}
-RAST_KEEP_USER=${RAST_KEEP_USER:-0}
-RAST_DRY_RUN=${RAST_DRY_RUN:-0}
-RAST_SUDO=${RAST_SUDO:-}
+ASTERMON_PURGE=${ASTERMON_PURGE:-0}
+ASTERMON_ASSUME_YES=${ASTERMON_ASSUME_YES:-0}
+ASTERMON_REMOVE_USER=${ASTERMON_REMOVE_USER:-0}
+ASTERMON_KEEP_USER=${ASTERMON_KEEP_USER:-0}
+ASTERMON_DRY_RUN=${ASTERMON_DRY_RUN:-0}
+ASTERMON_SUDO=${ASTERMON_SUDO:-}
 
 SUDO=""
 PARSED_BOOL=""
 
 umask 0022
 
-log() { printf '[rast] %s\n' "$*"; }
-warn() { printf '[rast] WARNING: %s\n' "$*" >&2; }
+log() { printf '[astermon] %s\n' "$*"; }
+warn() { printf '[astermon] WARNING: %s\n' "$*" >&2; }
 die() {
-    printf '[rast] ERROR: %s\n' "$*" >&2
+    printf '[astermon] ERROR: %s\n' "$*" >&2
     exit 1
 }
 
 usage() {
-    cat <<'RAST_USAGE'
-RAST uninstaller
+    cat <<'ASTERMON_USAGE'
+Astermon uninstaller
 
 Usage:
   uninstall.sh [options]
 
 Options:
-  --purge          ALSO delete /etc/rast, the data directory (default
-                   /var/lib/rast) and the storage directory (default /srv/rast).
+  --purge          ALSO delete /etc/astermon, the data directory (default
+                   /var/lib/astermon) and the storage directory (default /srv/astermon).
                    Requires an interactive typed confirmation.
   --yes, -y        Skip the typed confirmation for --purge (unattended use).
-  --keep-user      Keep the rast/rast-worker service accounts (default).
+  --keep-user      Keep the astermon/astermon-worker service accounts (default).
   --remove-user    Delete the service accounts after removing the service.
                    Preserved files keep their numeric UID.
   --dry-run        Show what would be removed without changing anything.
   -h, --help       Show this help and exit.
 
 Environment variables:
-  RAST_PURGE=1          Same as --purge.
-  RAST_ASSUME_YES=1     Same as --yes.
-  RAST_REMOVE_USER=1    Same as --remove-user.
-  RAST_DRY_RUN=1        Same as --dry-run.
-  RAST_SUDO             Command used to elevate privileges (default: sudo).
+  ASTERMON_PURGE=1          Same as --purge.
+  ASTERMON_ASSUME_YES=1     Same as --yes.
+  ASTERMON_REMOVE_USER=1    Same as --remove-user.
+  ASTERMON_DRY_RUN=1        Same as --dry-run.
+  ASTERMON_SUDO             Command used to elevate privileges (default: sudo).
 
 By default the following is preserved:
-  /etc/rast/ (configuration), /var/lib/rast/ (database, secrets, backups) and
-  /srv/rast/ (user files). Re-installing RAST will pick them up again.
-RAST_USAGE
+  /etc/astermon/ (configuration), /var/lib/astermon/ (database, secrets, backups) and
+  /srv/astermon/ (user files). Re-installing Astermon will pick them up again.
+ASTERMON_USAGE
 }
 
-rast_cleanup() {
+astermon_cleanup() {
     _rc=$?
     if [ "$_rc" -ne 0 ]; then
-        printf '\n[rast] Uninstall did not complete (exit %s).\n' "$_rc" >&2
+        printf '\n[astermon] Uninstall did not complete (exit %s).\n' "$_rc" >&2
     fi
     exit "$_rc"
 }
 
-trap 'rast_cleanup' EXIT
+trap 'astermon_cleanup' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -105,11 +105,11 @@ while [ "$#" -gt 0 ]; do
             usage
             exit 0
             ;;
-        --purge) RAST_PURGE=1 ;;
-        --yes | -y) RAST_ASSUME_YES=1 ;;
-        --keep-user) RAST_KEEP_USER=1 ;;
-        --remove-user) RAST_REMOVE_USER=1 ;;
-        --dry-run) RAST_DRY_RUN=1 ;;
+        --purge) ASTERMON_PURGE=1 ;;
+        --yes | -y) ASTERMON_ASSUME_YES=1 ;;
+        --keep-user) ASTERMON_KEEP_USER=1 ;;
+        --remove-user) ASTERMON_REMOVE_USER=1 ;;
+        --dry-run) ASTERMON_DRY_RUN=1 ;;
         *) die "unknown option: $1 (run with --help for usage)" ;;
     esac
     shift
@@ -124,15 +124,15 @@ parse_bool() {
     esac
 }
 
-parse_bool "RAST_PURGE" "$RAST_PURGE"
+parse_bool "ASTERMON_PURGE" "$ASTERMON_PURGE"
 PURGE=$PARSED_BOOL
-parse_bool "RAST_ASSUME_YES" "$RAST_ASSUME_YES"
+parse_bool "ASTERMON_ASSUME_YES" "$ASTERMON_ASSUME_YES"
 ASSUME_YES=$PARSED_BOOL
-parse_bool "RAST_REMOVE_USER" "$RAST_REMOVE_USER"
+parse_bool "ASTERMON_REMOVE_USER" "$ASTERMON_REMOVE_USER"
 REMOVE_USER=$PARSED_BOOL
-parse_bool "RAST_KEEP_USER" "$RAST_KEEP_USER"
+parse_bool "ASTERMON_KEEP_USER" "$ASTERMON_KEEP_USER"
 KEEP_USER=$PARSED_BOOL
-parse_bool "RAST_DRY_RUN" "$RAST_DRY_RUN"
+parse_bool "ASTERMON_DRY_RUN" "$ASTERMON_DRY_RUN"
 DRY_RUN=$PARSED_BOOL
 
 if [ "$KEEP_USER" -eq 1 ] && [ "$REMOVE_USER" -eq 1 ]; then
@@ -150,12 +150,12 @@ setup_privilege() {
         SUDO=""
         return 0
     fi
-    if [ -n "$RAST_SUDO" ]; then
-        SUDO=$RAST_SUDO
+    if [ -n "$ASTERMON_SUDO" ]; then
+        SUDO=$ASTERMON_SUDO
     elif command -v sudo >/dev/null 2>&1; then
         SUDO=sudo
     else
-        die "root privileges are required (run as root, or install sudo or set RAST_SUDO)"
+        die "root privileges are required (run as root, or install sudo or set ASTERMON_SUDO)"
     fi
     log "root privileges required for system changes; using '$SUDO'"
 }
@@ -173,8 +173,8 @@ have_systemd() {
 }
 
 config_value() {
-    # Read `key = "value"` from rast.toml without a TOML parser.
-    [ -f "$CONFIG_DIR/rast.toml" ] || return 0
+    # Read `key = "value"` from astermon.toml without a TOML parser.
+    [ -f "$CONFIG_DIR/astermon.toml" ] || return 0
     awk -v key="$1" '
         $1 == key && $2 == "=" {
             line = $0
@@ -183,11 +183,11 @@ config_value() {
             print line
             exit
         }
-    ' "$CONFIG_DIR/rast.toml"
+    ' "$CONFIG_DIR/astermon.toml"
 }
 
 env_value() {
-    # Read `KEY=value` from rast.env (last assignment wins).
+    # Read `KEY=value` from astermon.env (last assignment wins).
     [ -f "$ENV_FILE" ] || return 0
     sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$ENV_FILE" |
         tail -n 1 |
@@ -201,7 +201,7 @@ strip_slash() {
 
 is_purgeable_path() {
     case "$1" in
-        "" | / | /etc | /var | /srv | /usr | /usr/local | /var/lib | /srv/rast/) return 1 ;;
+        "" | / | /etc | /var | /srv | /usr | /usr/local | /var/lib | /srv/astermon/) return 1 ;;
         /*) return 0 ;;
         *) return 1 ;;
     esac
@@ -239,20 +239,20 @@ systemctl_maybe() {
 # Inspection (read-only, also used by --dry-run)
 # ---------------------------------------------------------------------------
 DATA_DIR=$(config_value data_dir)
-[ -n "$DATA_DIR" ] || DATA_DIR=$(env_value RAST_DATA_DIR)
+[ -n "$DATA_DIR" ] || DATA_DIR=$(env_value ASTERMON_DATA_DIR)
 DATA_DIR=$(strip_slash "${DATA_DIR:-$DEFAULT_DATA_DIR}")
 
 STORAGE_DIR=$(config_value storage_dir)
-[ -n "$STORAGE_DIR" ] || STORAGE_DIR=$(env_value RAST_STORAGE_DIR)
+[ -n "$STORAGE_DIR" ] || STORAGE_DIR=$(env_value ASTERMON_STORAGE_DIR)
 STORAGE_DIR=$(strip_slash "${STORAGE_DIR:-$DEFAULT_STORAGE_DIR}")
 
-CUSTOM_CONFIG=$(env_value RAST_CONFIG)
-if [ -n "$CUSTOM_CONFIG" ] && [ "${CUSTOM_CONFIG%/}" != "$CONFIG_DIR/rast.toml" ]; then
-    warn "rast.env points RAST_CONFIG at $CUSTOM_CONFIG; this uninstaller only manages $CONFIG_DIR/rast.toml"
+CUSTOM_CONFIG=$(env_value ASTERMON_CONFIG)
+if [ -n "$CUSTOM_CONFIG" ] && [ "${CUSTOM_CONFIG%/}" != "$CONFIG_DIR/astermon.toml" ]; then
+    warn "astermon.env points ASTERMON_CONFIG at $CUSTOM_CONFIG; this uninstaller only manages $CONFIG_DIR/astermon.toml"
 fi
 
 if [ "$PURGE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "$ASSUME_YES" -eq 0 ]; then
-    printf '\n[rast] WARNING: --purge permanently deletes configuration and user data:\n' >&2
+    printf '\n[astermon] WARNING: --purge permanently deletes configuration and user data:\n' >&2
     printf '         %s\n' "$CONFIG_DIR" >&2
     printf '         %s\n' "$DATA_DIR" >&2
     printf '         %s\n' "$STORAGE_DIR" >&2
@@ -273,7 +273,7 @@ else
     fi
 fi
 
-log "RAST uninstaller$([ "$DRY_RUN" -eq 1 ] && printf ' (dry run)')"
+log "Astermon uninstaller$([ "$DRY_RUN" -eq 1 ] && printf ' (dry run)')"
 log "data directory:    $DATA_DIR"
 log "storage directory: $STORAGE_DIR"
 log "purge data:        $([ "$PURGE" -eq 1 ] && printf yes || printf no)"
@@ -281,13 +281,13 @@ log "service accounts:  $([ "$REMOVE_USER" -eq 1 ] && printf 'remove' || printf 
 
 # ---------------------------------------------------------------------------
 # App Center system-wide commands (packages_system_wide): stop the
-# watcher, remove RAST's links in /usr/local/bin and put back what it moved
-# aside. Only files RAST wrote are touched.
+# watcher, remove Astermon's links in /usr/local/bin and put back what it moved
+# aside. Only files Astermon wrote are touched.
 # ---------------------------------------------------------------------------
 LINKS_BIN="/usr/local/bin"
 PACKAGES_BIN="$DATA_DIR/packages/bin"
 for _unit in $LINK_UNITS; do
-    if [ -f "$UNIT_DIR/$_unit" ] && head -n 1 "$UNIT_DIR/$_unit" | grep -q '^# Managed by RAST'; then
+    if [ -f "$UNIT_DIR/$_unit" ] && head -n 1 "$UNIT_DIR/$_unit" | grep -q '^# Managed by Astermon'; then
         if [ "$DRY_RUN" -eq 1 ]; then
             log "dry run: would stop, disable and remove $_unit"
         else
@@ -303,9 +303,9 @@ for _link in "$LINKS_BIN"/*; do
         remove_file "$_link"
     fi
 done
-for _aside in "$LINKS_BIN"/.rast-displaced.*; do
+for _aside in "$LINKS_BIN"/.astermon-displaced.*; do
     [ -e "$_aside" ] || [ -L "$_aside" ] || continue
-    _name=${_aside##*/.rast-displaced.}
+    _name=${_aside##*/.astermon-displaced.}
     if [ -e "$LINKS_BIN/$_name" ] || [ -L "$LINKS_BIN/$_name" ]; then
         warn "kept $_aside: $LINKS_BIN/$_name exists again"
     elif [ "$DRY_RUN" -eq 1 ]; then
@@ -319,7 +319,7 @@ done
 # ---------------------------------------------------------------------------
 # Terminal app: stop the helper (this ends every open shell) and remove it.
 # ---------------------------------------------------------------------------
-if [ -f "$UNIT_DIR/$TERMINAL_UNIT" ] && head -n 1 "$UNIT_DIR/$TERMINAL_UNIT" | grep -q '^# Managed by RAST'; then
+if [ -f "$UNIT_DIR/$TERMINAL_UNIT" ] && head -n 1 "$UNIT_DIR/$TERMINAL_UNIT" | grep -q '^# Managed by Astermon'; then
     if [ "$DRY_RUN" -eq 1 ]; then
         log "dry run: would stop, disable and remove $TERMINAL_UNIT"
     else
@@ -329,13 +329,13 @@ if [ -f "$UNIT_DIR/$TERMINAL_UNIT" ] && head -n 1 "$UNIT_DIR/$TERMINAL_UNIT" | g
 fi
 
 # ---------------------------------------------------------------------------
-# Terminal sandboxes: RAST's own throwaway containers (label rast.shell=1)
+# Terminal sandboxes: Astermon's own throwaway containers (label astermon.shell=1)
 # and their image. Files they wrote live in the home folders and stay.
-# Docker Compose apps deployed through RAST are not touched.
+# Docker Compose apps deployed through Astermon are not touched.
 # ---------------------------------------------------------------------------
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-    _shells=$(docker ps -aq --filter label=rast.shell=1 2>/dev/null || true)
-    _images=$(docker image ls rast-shell --format '{{.Repository}}:{{.Tag}}' 2>/dev/null || true)
+    _shells=$(docker ps -aq --filter label=astermon.shell=1 2>/dev/null || true)
+    _images=$(docker image ls astermon-shell --format '{{.Repository}}:{{.Tag}}' 2>/dev/null || true)
     if [ "$DRY_RUN" -eq 1 ]; then
         [ -n "$_shells" ] && log "dry run: would remove the Terminal sandbox containers"
         [ -n "$_images" ] && log "dry run: would remove the Terminal sandbox image"
@@ -379,19 +379,19 @@ if have_systemd; then
     fi
 fi
 
-remove_file "$MAIN_DROPIN_DIR/10-rast-paths.conf"
+remove_file "$MAIN_DROPIN_DIR/10-astermon-paths.conf"
 if [ -d "$MAIN_DROPIN_DIR" ] && [ "$DRY_RUN" -eq 0 ]; then
     run rmdir "$MAIN_DROPIN_DIR" 2>/dev/null || true
 fi
-remove_file "$WORKER_DROPIN_DIR/10-rast-paths.conf"
+remove_file "$WORKER_DROPIN_DIR/10-astermon-paths.conf"
 remove_file "$WORKER_DROPIN_DIR/20-peer-uid.conf"
 if [ -d "$WORKER_DROPIN_DIR" ] && [ "$DRY_RUN" -eq 0 ]; then
     run rmdir "$WORKER_DROPIN_DIR" 2>/dev/null || true
 fi
 
 remove_file "$RUNTIME_DIR/worker.sock"
-# App Center's login-shell PATH entry (only the script RAST wrote).
-if [ -f "$PROFILE_SCRIPT" ] && head -n 1 "$PROFILE_SCRIPT" | grep -q '^# Managed by RAST'; then
+# App Center's login-shell PATH entry (only the script Astermon wrote).
+if [ -f "$PROFILE_SCRIPT" ] && head -n 1 "$PROFILE_SCRIPT" | grep -q '^# Managed by Astermon'; then
     remove_file "$PROFILE_SCRIPT"
 fi
 remove_tree "$RUNTIME_DIR"
@@ -420,7 +420,7 @@ fi
 # Optional: remove service accounts
 # ---------------------------------------------------------------------------
 if [ "$REMOVE_USER" -eq 1 ]; then
-    for _user in rast-worker rast; do
+    for _user in astermon-worker astermon; do
         if id "$_user" >/dev/null 2>&1; then
             _uid=$(id -u "$_user" 2>/dev/null || true)
             if [ "$DRY_RUN" -eq 1 ]; then
@@ -437,9 +437,9 @@ if [ "$REMOVE_USER" -eq 1 ]; then
     if [ "$PURGE" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
         warn "data directories were preserved but their files keep the deleted numeric UID"
         warn "chown them to a recreated account (or a new owner) before re-installing:"
-        warn "  groupadd --system rast"
-        warn "  useradd --system --gid rast --home-dir $DATA_DIR --no-create-home rast"
-        warn "  chown -R rast:rast $DATA_DIR $STORAGE_DIR"
+        warn "  groupadd --system astermon"
+        warn "  useradd --system --gid astermon --home-dir $DATA_DIR --no-create-home astermon"
+        warn "  chown -R astermon:astermon $DATA_DIR $STORAGE_DIR"
     fi
 fi
 
@@ -450,9 +450,9 @@ printf '\n'
 if [ "$DRY_RUN" -eq 1 ]; then
     log "dry run complete — nothing was changed"
 else
-    log "RAST uninstall complete"
+    log "Astermon uninstall complete"
 fi
-printf '  removed:  %s, %s (if present)\n' "$UNIT_DIR/rast.service" "$UNIT_DIR/rast-worker.service"
+printf '  removed:  %s, %s (if present)\n' "$UNIT_DIR/astermon.service" "$UNIT_DIR/astermon-worker.service"
 printf '            %s\n' "$BIN_PATH"
 printf '  removed:  %s (runtime socket directory)\n' "$RUNTIME_DIR"
 if [ "$PURGE" -eq 1 ]; then
@@ -463,14 +463,14 @@ else
     printf '  kept:     %s (configuration)\n' "$CONFIG_DIR"
     printf '            %s (database, secrets, backups)\n' "$DATA_DIR"
     printf '            %s (user files)\n' "$STORAGE_DIR"
-    if [ -n "$CUSTOM_CONFIG" ] && [ "${CUSTOM_CONFIG%/}" != "$CONFIG_DIR/rast.toml" ]; then
-        printf '            %s (custom configuration referenced by rast.env)\n' "$CUSTOM_CONFIG"
+    if [ -n "$CUSTOM_CONFIG" ] && [ "${CUSTOM_CONFIG%/}" != "$CONFIG_DIR/astermon.toml" ]; then
+        printf '            %s (custom configuration referenced by astermon.env)\n' "$CUSTOM_CONFIG"
     fi
     printf '\n  Re-install with the installer to reuse this data, or delete it\n'
     printf '  permanently by re-running this script with --purge.\n'
 fi
 if [ "$REMOVE_USER" -eq 1 ]; then
-    printf '  service accounts rast/rast-worker were deleted\n'
+    printf '  service accounts astermon/astermon-worker were deleted\n'
 else
     printf '  service accounts: kept (use --remove-user to delete them)\n'
 fi

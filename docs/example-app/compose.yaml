@@ -1,8 +1,8 @@
-# RAST example application (tiny, safe to run anywhere).
+# Astermon example application (tiny, safe to run anywhere).
 #
 # Deploy through the Applications UI or with POST /api/apps:
-#   {"name": "Hello RAST", "compose": "<contents of this file>",
-#    "env": [{"key": "MESSAGE", "value": "hello from RAST", "secret": false}]}
+#   {"name": "Hello Astermon", "compose": "<contents of this file>",
+#    "env": [{"key": "MESSAGE", "value": "hello from Astermon", "secret": false}]}
 #
 # Notes
 # * Only prebuilt images are allowed (no `build:` sections).

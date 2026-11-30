@@ -60,7 +60,7 @@ representative at an online or offline event.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the project maintainer privately via the contact options on
-[GitHub](https://github.com/Enricko). All complaints will be reviewed and
+[GitHub](https://github.com/willtanoe). All complaints will be reviewed and
 investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the

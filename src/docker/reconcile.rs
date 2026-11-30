@@ -1,7 +1,7 @@
 //! Low-frequency application/container reconciler and realtime change events.
 //!
-//! Docker can change outside RAST (manual `docker stop`, a container crash, an
-//! operator recreating a project) and RAST itself changes it through background
+//! Docker can change outside Astermon (manual `docker stop`, a container crash, an
+//! operator recreating a project) and Astermon itself changes it through background
 //! jobs. The reconciler compares the *managed* applications and their containers
 //! against the last known observation every few seconds and publishes scoped
 //! events through [`EventBus`]:
@@ -669,7 +669,7 @@ mod tests {
                     "image": "nginx:alpine",
                     "state": state,
                     "status": "Up",
-                    "project": "rast-shop",
+                    "project": "astermon-shop",
                 }]}))
             }
             _ => Reply::Error("invalid_request", "unsupported op"),

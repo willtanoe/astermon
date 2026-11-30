@@ -231,7 +231,7 @@ const DANGEROUS_CAPS: &[&str] = &[
 /// Whether a terminal may be opened into a container, from its parsed
 /// inspect data ([`crate::docker::containers::parse_inspect_json`]).
 ///
-/// A RAST admin must not become root on the host through a container, so
+/// A Astermon admin must not become root on the host through a container, so
 /// containers that are privileged, share host namespaces, have dangerous
 /// capabilities or devices, or bind-mount system folders or the Docker socket
 /// are refused. The reason is written for the person who asked.

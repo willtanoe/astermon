@@ -51,7 +51,7 @@ type Section = "files" | "trash";
 type ViewMode = "list" | "grid";
 type SortKey = "name" | "size" | "modified";
 
-const VIEW_KEY = "rast.files.view";
+const VIEW_KEY = "astermon.files.view";
 const PER_PAGE_DEFAULT = 50;
 
 /** `file.changed` payload (docs/REALTIME.md). */

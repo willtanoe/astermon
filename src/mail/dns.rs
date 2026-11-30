@@ -238,7 +238,7 @@ pub async fn records(state: &AppState) -> AppResult<Value> {
     }
     records.push(spf);
 
-    // DKIM: the key mail RAST sends is signed with.
+    // DKIM: the key mail Astermon sends is signed with.
     match &dkim {
         Some(key) => {
             let mut record = Record::new(

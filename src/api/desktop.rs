@@ -19,7 +19,7 @@
 //! `desktop.session` event (`{session, updatedAt, origin}`), so the other
 //! tabs and devices show the change live. `updatedAt` only ever grows for an
 //! account: pages apply a session only when it is newer than the one they
-//! have, and ignore their own saves by `origin` (the `X-RAST-Desktop` header
+//! have, and ignore their own saves by `origin` (the `X-Astermon-Desktop` header
 //! the page sent, a random id per page).
 
 use axum::{extract::State, http::HeaderMap, routing::get, Json, Router};
@@ -52,7 +52,7 @@ const MAX_SCROLL: f64 = 10_000_000.0;
 /// Dialogs open in one window (one may open another on top).
 const MAX_DIALOGS: usize = 4;
 /// Header naming the page that saved (echoed as the event's `origin`).
-pub const ORIGIN_HEADER: &str = "x-rast-desktop";
+pub const ORIGIN_HEADER: &str = "x-astermon-desktop";
 /// Realtime event published to the account's pages after every save.
 pub const SESSION_EVENT: &str = "desktop.session";
 

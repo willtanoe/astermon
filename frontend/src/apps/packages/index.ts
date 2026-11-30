@@ -100,7 +100,7 @@ class PackageCenterApp {
   private componentGrid: HTMLElement | null = null;
   private componentSection: HTMLElement | null = null;
   private selectedId: string | null = null;
-  /** The RAST app whose page is open (instead of a package's). */
+  /** The Astermon app whose page is open (instead of a package's). */
   private selectedApp: string | null = null;
   /** Apps this account can open now (their tiles offer Open). */
   private openableSignature = "";
@@ -980,7 +980,7 @@ class PackageCenterApp {
         h(
           "div",
           { class: "pkg-hero-body" },
-          h("div", { class: "pkg-hero-publisher" }, iconSvg("shield", 13), `RAST · ${kind}`),
+          h("div", { class: "pkg-hero-publisher" }, iconSvg("shield", 13), `Astermon · ${kind}`),
           h("h2", { class: "pkg-hero-name" }, app.name),
           h("div", { class: `pkg-hero-status is-${app.installed ? "installed" : "available"}` }, app.installed ? "Installed" : "Not installed"),
           this.appActions(app),
@@ -989,10 +989,10 @@ class PackageCenterApp {
       h("p", { class: "pkg-about" }, app.description),
     );
     const items: Array<[string, string]> = [
-      ["Developer", "RAST"],
-      ["Version", this.ctx.store.get().version ? `RAST ${this.ctx.store.get().version}` : "Comes with RAST"],
+      ["Developer", "Astermon"],
+      ["Version", this.ctx.store.get().version ? `Astermon ${this.ctx.store.get().version}` : "Comes with Astermon"],
       ["Type", app.removable ? "Optional: can be uninstalled" : "Built-in: always installed"],
-      ["Updates", "Updated together with RAST"],
+      ["Updates", "Updated together with Astermon"],
     ];
     if (app.removable) items.push(["When uninstalled", uninstallKeeps(app)]);
     content.appendChild(
@@ -1314,7 +1314,7 @@ class PackageCenterApp {
         h("span", {}, everywhere.text, everywhere.sub ? h("span", { class: "pkg-info-sub" }, everywhere.sub) : null),
       ]);
     }
-    items.push(["Source", p.official ? "Official RAST catalog" : externalLink(`https://github.com/${p.sourceRepo ?? ""}`, p.sourceRepo ?? "GitHub")]);
+    items.push(["Source", p.official ? "Official Astermon catalog" : externalLink(`https://github.com/${p.sourceRepo ?? ""}`, p.sourceRepo ?? "GitHub")]);
     items.push(["Category", p.packageType === "runtime" ? "Runtime" : isAppPackage(p) ? "App" : p.packageType]);
     if (p.license) items.push(["License", p.license]);
     if (p.homepage) items.push(["Homepage", externalLink(p.homepage, linkLabel(p.homepage))]);
@@ -1405,7 +1405,7 @@ class PackageCenterApp {
         "span",
         { class: "pkg-vrow-info", title: v.path },
         v.isDefault ? h("span", { class: "badge info" }, "Default") : null,
-        v.status !== "ok" ? h("span", { class: "badge error", title: "The files were removed outside RAST" }, "Files missing") : null,
+        v.status !== "ok" ? h("span", { class: "badge error", title: "The files were removed outside Astermon" }, "Files missing") : null,
         v.pinnedBy.length ? h("span", { class: "badge warn", title: `Pinned by ${v.pinnedBy.join(", ")}` }, "Pinned") : null,
         h("span", { class: "pkg-vrow-meta", title: formatDateTime(v.installedAt) }, `${formatBytes(v.sizeBytes)} · installed ${relativeTime(v.installedAt)}`),
       ),
@@ -1480,7 +1480,7 @@ class PackageCenterApp {
             s.detectedAt ? ` · checked ${relativeTime(s.detectedAt)}` : "",
           ),
           h("pre", { class: "code pkg-check-output" }, s.output),
-          h("p", { class: "small muted" }, "Installed outside App Center: RAST never changes or removes it. Updates install next to it."),
+          h("p", { class: "small muted" }, "Installed outside App Center: Astermon never changes or removes it. Updates install next to it."),
         ),
       );
     }
@@ -1496,7 +1496,7 @@ class PackageCenterApp {
     if (p.unsupported.length) {
       blocks.push(
         techBlock(
-          `${p.unsupported.length} catalog version${p.unsupported.length === 1 ? "" : "s"} this RAST cannot use`,
+          `${p.unsupported.length} catalog version${p.unsupported.length === 1 ? "" : "s"} this Astermon cannot use`,
           h("ul", { class: "pkg-unsupported" }, ...p.unsupported.map((u) => h("li", {}, h("strong", {}, u.version), ` — ${u.reason}`))),
         ),
       );
@@ -1649,7 +1649,7 @@ class PackageCenterApp {
           ? h("span", { class: "badge warn" }, "Not checked recently")
           : h("span", { class: "badge ok" }, "Verified");
     const catalogRows: Array<[string, Node | string]> = [
-      ["Source", c.official ? "Official RAST catalog" : c.name || c.url],
+      ["Source", c.official ? "Official Astermon catalog" : c.name || c.url],
       ["Signing key", c.keyId ? `${c.keyId}${c.officialKey ? " (official)" : ""}` : "—"],
       ["Sequence", c.sequence != null ? `${c.sequence}${c.generatedAt ? ` · generated ${c.generatedAt.replace("T", " ").replace("Z", " UTC")}` : ""}` : "—"],
       ["Last verified", c.checkedAt ? `${relativeTime(c.checkedAt)} (${formatDateTime(c.checkedAt)})` : "Never"],
@@ -1706,7 +1706,7 @@ class PackageCenterApp {
         kvList([
           ["Platform", host.target],
           ["C library", host.libc === "glibc" ? `glibc ${host.glibcVersion ?? "?"}` : host.libc],
-          ["RAST", host.rastVersion],
+          ["Astermon", host.astermonVersion],
           ["Terminal PATH", terminal],
           ["sudo and services", everywhere],
         ]),

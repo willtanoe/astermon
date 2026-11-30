@@ -148,7 +148,7 @@ async fn insert(
     Ok(())
 }
 
-/// Run the queue while RAST runs.
+/// Run the queue while Astermon runs.
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
         recover(&state).await;
@@ -190,7 +190,7 @@ pub async fn recover(state: &AppState) {
         .await;
     let _ = sqlx::query(
         "UPDATE mail_messages SET status = 'failed',
-           status_detail = 'RAST restarted while this was being sent; send it again'
+           status_detail = 'Astermon restarted while this was being sent; send it again'
          WHERE status = 'sending'
            AND NOT EXISTS (SELECT 1 FROM mail_outbox o WHERE o.message_id = mail_messages.id)",
     )

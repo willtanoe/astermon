@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use crate::error::{AppError, AppResult};
 
 /// Temporary upload/copy file prefix. Never listed, searchable or addressable.
-pub const TEMP_PREFIX: &str = ".rast-tmp-";
+pub const TEMP_PREFIX: &str = ".astermon-tmp-";
 
 /// Maximum length of a single path component in bytes.
 pub const MAX_NAME_BYTES: usize = 255;
@@ -493,7 +493,7 @@ mod tests {
     fn rejects_reserved_new_names() {
         assert!(validate_new_name("normal.txt").is_ok());
         assert!(validate_new_name(".hidden").is_ok());
-        assert!(validate_new_name(".rast-tmp-abc").is_err());
+        assert!(validate_new_name(".astermon-tmp-abc").is_err());
         assert!(validate_new_name("..").is_err());
         assert!(validate_new_name("a/b").is_err());
         assert!(validate_new_name("").is_err());
@@ -587,9 +587,9 @@ mod tests {
 
     #[test]
     fn physical_path_rebuilds_safely() {
-        let root = Path::new("/srv/rast/homes/alice");
+        let root = Path::new("/srv/astermon/homes/alice");
         let path = physical_path(root, &["docs".to_string(), "a.txt".to_string()]).unwrap();
-        assert_eq!(path, Path::new("/srv/rast/homes/alice/docs/a.txt"));
+        assert_eq!(path, Path::new("/srv/astermon/homes/alice/docs/a.txt"));
         assert!(physical_path(root, &["..".to_string()]).is_err());
         assert!(physical_path(root, &["/etc".to_string()]).is_err());
     }

@@ -99,7 +99,7 @@ pub async fn versions(pool: &SqlitePool, package_id: Option<&str>) -> AppResult<
     for row in rows {
         let json: String = row.get("manifest_json");
         // Stored manifests were validated at install time; skip a row only if
-        // it was corrupted outside RAST.
+        // it was corrupted outside Astermon.
         let Ok(manifest) = manifest::parse(json.as_bytes()) else {
             tracing::warn!(package = %row.get::<String, _>("package_id"), "stored package manifest is invalid");
             continue;

@@ -24,7 +24,7 @@ import {
 export { formatScale } from "./display-math";
 export type { DisplayGeometry } from "./display-math";
 
-const STORAGE_KEY = "rast.display.v1";
+const STORAGE_KEY = "astermon.display.v1";
 
 export interface DisplayInfo extends DisplayGeometry {
   recommended: number;

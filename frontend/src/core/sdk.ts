@@ -1,7 +1,7 @@
-// The window SDK RAST lends Package Center apps (`app.window.sdk` in their
+// The window SDK Astermon lends Package Center apps (`app.window.sdk` in their
 // manifest). An app's window module is built against these modules (its
-// `../../core/<name>` imports become `globalThis.__RAST_SDK__.<name>`), so it
-// uses RAST's own helpers: one live-event connection, one dialog layer, one
+// `../../core/<name>` imports become `globalThis.__ASTERMON_SDK__.<name>`), so it
+// uses Astermon's own helpers: one live-event connection, one dialog layer, one
 // look. Version 1 keeps every export listed in `sdk-v1.json`
 // (tests/sdk.test.ts); a later version may add, never remove or change.
 
@@ -21,11 +21,11 @@ export type Sdk = typeof SDK_MODULES & { version: number };
 
 let installed: Sdk | null = null;
 
-/** The SDK, also published as `globalThis.__RAST_SDK__` for app modules. */
+/** The SDK, also published as `globalThis.__ASTERMON_SDK__` for app modules. */
 export function sdk(): Sdk {
   if (!installed) {
     installed = Object.freeze({ ...SDK_MODULES, version: SDK_VERSION });
-    (globalThis as { __RAST_SDK__?: Sdk }).__RAST_SDK__ = installed;
+    (globalThis as { __ASTERMON_SDK__?: Sdk }).__ASTERMON_SDK__ = installed;
   }
   return installed;
 }

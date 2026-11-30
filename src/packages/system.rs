@@ -4,7 +4,7 @@
 //! installs so a newer verified version can be offered as an update.
 //!
 //! The version is read by running the command, confined like a package check
-//! (see [`super::sandbox`]); the owner comes from dpkg's file lists. RAST never
+//! (see [`super::sandbox`]); the owner comes from dpkg's file lists. Astermon never
 //! changes these files: an update installs the new version next to them.
 
 use std::collections::{HashMap, HashSet};
@@ -169,7 +169,7 @@ pub struct SystemInstall {
     /// False for well-known locations a shell does not search, such as
     /// `/usr/local/go/bin` without a PATH entry.
     pub on_path: bool,
-    /// Moved aside (`.rast-displaced.<command>`) while App Center
+    /// Moved aside (`.astermon-displaced.<command>`) while App Center
     /// provides the command system-wide; it is put back by "Use the system
     /// version" or an uninstall.
     #[serde(default)]
@@ -347,7 +347,7 @@ fn read_version(probe: &Probe, f: &Found, scratch: &Path) -> Result<(String, Str
                 .env("HOME", &home)
                 .env("TMPDIR", &home)
                 .env("LANG", "C.UTF-8")
-                // No JIT under the RAST service; no toolchain downloads.
+                // No JIT under the Astermon service; no toolchain downloads.
                 .env("NODE_OPTIONS", "--jitless")
                 .env("GOTOOLCHAIN", "local")
                 .env("GOENV", "off"),
@@ -757,7 +757,7 @@ mod tests {
         fs::write(own.join("bin/node"), "#!/bin/sh\necho v22.23.5\n").unwrap();
         fs::set_permissions(own.join("bin/node"), fs::Permissions::from_mode(0o755)).unwrap();
         symlink(own.join("bin/node"), local.join("node")).unwrap();
-        symlink("../lib/nodejs/bin/node", local.join(".rast-displaced.node")).unwrap();
+        symlink("../lib/nodejs/bin/node", local.join(".astermon-displaced.node")).unwrap();
         let search = Search {
             path: vec![local.clone()],
             extra_root: dir.path().to_path_buf(),
@@ -766,7 +766,7 @@ mod tests {
         let probe = PROBES.iter().find(|p| p.id == "nodejs").unwrap();
         let found = find(probe, &search, &fs::canonicalize(&own).unwrap()).unwrap();
         assert!(found.displaced && found.on_path);
-        assert_eq!(found.path, local.join(".rast-displaced.node"));
+        assert_eq!(found.path, local.join(".astermon-displaced.node"));
         assert_eq!(found.real, fs::canonicalize(&manual).unwrap());
     }
 

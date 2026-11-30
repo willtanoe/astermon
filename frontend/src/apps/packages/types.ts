@@ -92,7 +92,7 @@ export interface SystemInstall {
   source: "apt" | "snap" | "manual" | string;
   sourcePackage?: string | null;
   onPath: boolean;
-  /** Moved aside (`.rast-displaced.<command>`) while App Center provides the command system-wide. */
+  /** Moved aside (`.astermon-displaced.<command>`) while App Center provides the command system-wide. */
   displaced?: boolean;
   detectedAt: number;
 }
@@ -238,10 +238,10 @@ export interface HostInfo {
   libc: string;
   glibcVersion?: string | null;
   kernel?: string | null;
-  rastVersion: string;
+  astermonVersion: string;
 }
 
-/** One of RAST's own apps: built-in ones are always installed. */
+/** One of Astermon's own apps: built-in ones are always installed. */
 export interface AppPackage {
   id: string;
   name: string;
@@ -250,7 +250,7 @@ export interface AppPackage {
   removable: boolean;
 }
 
-/** A part of the operating system RAST's apps use, added with apt
+/** A part of the operating system Astermon's apps use, added with apt
  * (src/packages/components.rs). */
 export interface ServerComponent {
   id: string;
@@ -269,7 +269,7 @@ export interface ServerComponent {
 }
 
 export interface Overview {
-  /** RAST's own apps (absent on older servers). */
+  /** Astermon's own apps (absent on older servers). */
   apps?: AppPackage[];
   /** Server components (absent on older servers). */
   components?: ServerComponent[];
@@ -320,7 +320,7 @@ export interface ManifestView {
   publisher: Publisher;
   version: string;
   revision: number;
-  minRastVersion?: string | null;
+  minAstermonVersion?: string | null;
   artifacts: ArtifactView[];
   runtime: { executables: ExecutablePath[]; bundled?: Bundled[]; extensions?: string[] };
 }

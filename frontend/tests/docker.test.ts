@@ -48,14 +48,14 @@ test("containers group into apps, compose projects and standalone containers", (
     container("zeta"),
     container("drive-db", { project: "drive" }),
     container("drive-app", { project: "drive" }),
-    container("rast-shop-web-1", { project: "rast-shop", slug: "shop", managed: true }),
+    container("astermon-shop-web-1", { project: "astermon-shop", slug: "shop", managed: true }),
     container("alpha"),
   ];
   const groups = groupContainers(containers, [shopApp]);
   assert.deepEqual(
     groups.map((g) => [g.kind, g.name, g.containers.map((c) => c.name)]),
     [
-      ["app", "Shop", ["rast-shop-web-1"]],
+      ["app", "Shop", ["astermon-shop-web-1"]],
       ["project", "drive", ["drive-app", "drive-db"]],
       ["single", "alpha", ["alpha"]],
       ["single", "zeta", ["zeta"]],
@@ -76,9 +76,9 @@ test("apps without containers still show, and read-only accounts use the app's c
 });
 
 test("containers of an unknown app fall back to a project group", () => {
-  const groups = groupContainers([container("rast-new-web-1", { project: "rast-new", slug: "new", managed: true })], []);
+  const groups = groupContainers([container("astermon-new-web-1", { project: "astermon-new", slug: "new", managed: true })], []);
   assert.equal(groups[0]!.kind, "project");
-  assert.equal(groups[0]!.name, "rast-new");
+  assert.equal(groups[0]!.name, "astermon-new");
 });
 
 test("group state summarises running containers", () => {

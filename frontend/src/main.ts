@@ -1,4 +1,4 @@
-// RAST web entry point: load design system styles and start the desktop shell.
+// Astermon web entry point: load design system styles and start the desktop shell.
 //
 // Styles are imported in cascade order: the base design system first, then the
 // shell, then application-specific styles (apps.css is owned by the app team).
@@ -37,7 +37,7 @@ function fatalFallback(error: unknown): void {
   card.className = "auth-card auth-card-fatal";
   const title = document.createElement("h1");
   title.className = "auth-title";
-  title.textContent = "RAST could not start";
+  title.textContent = "Astermon could not start";
   const detail = document.createElement("div");
   detail.className = "auth-subtitle";
   detail.textContent = error instanceof Error ? error.message : "Unexpected startup error";
@@ -66,7 +66,7 @@ function bootstrap(): void {
     })
     .catch((error: unknown) => {
       window.clearTimeout(failsafe);
-      console.error("RAST failed to start", error);
+      console.error("Astermon failed to start", error);
       dismissSplash();
       fatalFallback(error);
     });

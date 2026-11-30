@@ -31,7 +31,7 @@ pub struct AppState {
     pub storage: Arc<crate::storage::Storage>,
     pub docker: Arc<crate::docker::DockerManager>,
     pub packages: Arc<crate::packages::PackageManager>,
-    /// Package Center apps RAST runs (see `crate::apphost`).
+    /// Package Center apps Astermon runs (see `crate::apphost`).
     pub apps: crate::apphost::AppHost,
     /// Sandbox Studio preview & /app/<slug> runner.
     pub studio: crate::studio::StudioManager,
@@ -128,7 +128,7 @@ impl AppState {
         self.config.bind.to_string()
     }
 
-    /// Public, unauthenticated summary used by `/healthz` and `rast status`.
+    /// Public, unauthenticated summary used by `/healthz` and `astermon status`.
     pub fn health_summary(&self) -> serde_json::Value {
         serde_json::json!({
             "status": "ok",

@@ -17,8 +17,8 @@ function tokenColor(name: string, fallback: string): string {
 }
 
 export function setDocumentTitle(siteName: string): void {
-  const name = siteName.trim() || "RAST";
-  document.title = name === "RAST" ? "RAST · Server Administration" : `${name} · Server Administration`;
+  const name = siteName.trim() || "Astermon";
+  document.title = name === "Astermon" ? "Astermon · Server Administration" : `${name} · Server Administration`;
 }
 
 /** Build the geometric hex logomark as an inline SVG data URI. */

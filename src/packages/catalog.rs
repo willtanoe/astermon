@@ -1,13 +1,13 @@
 //! The official package catalog: a JSON document published by
 //! `Enricko/rast-packages` CI and signed with an Ed25519 key whose public half
-//! is compiled into RAST.
+//! is compiled into Astermon.
 //!
 //! * `catalog.json` lists every package, its verified versions (full package
-//!   manifests, the same schema as `rast-package.json`) and upstream versions
+//!   manifests, the same schema as `astermon-package.json`) and upstream versions
 //!   that were detected but are not verified yet.
 //! * `catalog.json.sig` holds `{keyId, algorithm: "ed25519", signature}` over
 //!   the exact bytes of `catalog.json`.
-//! * `sequence` only ever increases; RAST refuses a catalog older than the one
+//! * `sequence` only ever increases; Astermon refuses a catalog older than the one
 //!   it already accepted (no rollback to hide updates).
 //! * The last verified catalog is cached under `<data_dir>/packages/catalog/`
 //!   and re-verified when loaded.
@@ -33,7 +33,7 @@ pub const OFFICIAL_KEYS: &[(&str, &str)] = &[(
     "rast-official-2026-11",
     "ckXYZF+YAsH3mbVaukQbzqNKfaER3ognkhuqtmZxV4M=",
 )];
-pub const CATALOG_KIND: &str = "rast-catalog";
+pub const CATALOG_KIND: &str = "astermon-catalog";
 pub const MAX_CATALOG_BYTES: u64 = 8 * 1024 * 1024;
 /// Hosts GitHub uses for release downloads.
 pub const GITHUB_DOWNLOAD_HOSTS: &[&str] = &[
@@ -211,7 +211,7 @@ pub struct CatalogPackage {
     pub channels: Vec<Channel>,
     /// Valid versions, newest first.
     pub versions: Vec<Manifest>,
-    /// Entries this RAST cannot use (newer schema, invalid data).
+    /// Entries this Astermon cannot use (newer schema, invalid data).
     pub unsupported: Vec<Unsupported>,
     pub detected: Vec<Detected>,
 }
@@ -247,7 +247,7 @@ impl Catalog {
     }
 }
 
-/// Parse a verified catalog document. Individual versions that this RAST
+/// Parse a verified catalog document. Individual versions that this Astermon
 /// cannot use are reported per package instead of failing the whole catalog.
 pub fn parse(bytes: &[u8]) -> Result<Catalog, String> {
     let raw: RawCatalog =
@@ -257,7 +257,7 @@ pub fn parse(bytes: &[u8]) -> Result<Catalog, String> {
     }
     if raw.schema_version != 1 {
         return Err(format!(
-            "catalog schema version {} is not supported by this RAST",
+            "catalog schema version {} is not supported by this Astermon",
             raw.schema_version
         ));
     }
@@ -473,7 +473,7 @@ pub(crate) mod tests {
     pub fn catalog_json(sequence: u64, versions: Vec<serde_json::Value>) -> Vec<u8> {
         serde_json::to_vec(&serde_json::json!({
             "schemaVersion": 1,
-            "kind": "rast-catalog",
+            "kind": "astermon-catalog",
             "name": "Test catalog",
             "publisher": {"id": "example", "name": "Example Publisher"},
             "sequence": sequence,
@@ -551,7 +551,7 @@ pub(crate) mod tests {
             r#"<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h24v24H0z"/></svg>"#;
 
         // Catalogs written before icons parse unchanged: the package has no
-        // icon and serializes no `icon` key (the RAST API omits it too).
+        // icon and serializes no `icon` key (the Astermon API omits it too).
         let old = parse(&catalog_json(1, vec![])).unwrap();
         assert!(old.packages[0].icon.is_none());
         let value = serde_json::to_value(&old.packages[0]).unwrap();

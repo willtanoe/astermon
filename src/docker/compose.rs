@@ -472,18 +472,18 @@ mod tests {
     use serde_json::json;
 
     fn app_dir() -> PathBuf {
-        PathBuf::from("/var/lib/rast/apps/shop")
+        PathBuf::from("/var/lib/astermon/apps/shop")
     }
 
     fn sample_config() -> Value {
         json!({
-            "name": "rast-shop",
+            "name": "astermon-shop",
             "services": {
                 "web": {
                     "image": "nginx:alpine",
                     "ports": [{"mode": "ingress", "target": 80, "published": "8080", "protocol": "tcp"}],
                     "volumes": [
-                        {"type": "bind", "source": "/var/lib/rast/apps/shop/data/html", "target": "/usr/share/nginx/html", "read_only": true},
+                        {"type": "bind", "source": "/var/lib/astermon/apps/shop/data/html", "target": "/usr/share/nginx/html", "read_only": true},
                         {"type": "volume", "source": "cache", "target": "/var/cache/nginx", "volume": {}}
                     ]
                 }
@@ -592,7 +592,7 @@ mod tests {
 
         let mut cfg = sample_config();
         cfg["services"]["web"]["volumes"] = json!([
-            {"type": "bind", "source": "/var/lib/rast/apps/shop/data/../../other", "target": "/data"}
+            {"type": "bind", "source": "/var/lib/astermon/apps/shop/data/../../other", "target": "/data"}
         ]);
         assert!(validate_normalized_config(&cfg, &app_dir()).is_err());
     }
@@ -603,10 +603,10 @@ mod tests {
         cfg["configs"] = json!({"conf": {"file": "/etc/passwd"}});
         assert!(validate_normalized_config(&cfg, &app_dir()).is_err());
         let mut cfg = sample_config();
-        cfg["secrets"] = json!({"tok": {"file": "/var/lib/rast/secret.key"}});
+        cfg["secrets"] = json!({"tok": {"file": "/var/lib/astermon/secret.key"}});
         assert!(validate_normalized_config(&cfg, &app_dir()).is_err());
         let mut cfg = sample_config();
-        cfg["configs"] = json!({"conf": {"file": "/var/lib/rast/apps/shop/conf/x.conf"}});
+        cfg["configs"] = json!({"conf": {"file": "/var/lib/astermon/apps/shop/conf/x.conf"}});
         assert!(validate_normalized_config(&cfg, &app_dir()).is_ok());
         let mut cfg = sample_config();
         cfg["networks"] = json!({"default": {"external": true}});

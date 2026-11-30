@@ -681,7 +681,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.status(), axum::http::StatusCode::CONFLICT);
         // Invalid names are rejected.
-        for bad in ["../x", "a/b", "", "..", ".rast-tmp-x"] {
+        for bad in ["../x", "a/b", "", "..", ".astermon-tmp-x"] {
             assert!(
                 create(&pool, &storage, &admin, input(bad)).await.is_err(),
                 "{bad:?} accepted"

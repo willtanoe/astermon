@@ -1,14 +1,14 @@
 // Loading screen wallpaper: show the account's own wallpaper while the app
 // loads, instead of the default one (the sign-in screen uses the same values).
 // Runs before <body> is parsed (a classic, blocking script: CSP allows only
-// same-origin scripts, no inline ones). The app keeps `rast.splash.v1` up to
+// same-origin scripts, no inline ones). The app keeps `astermon.splash.v1` up to
 // date (core/appearance.ts, writeSplashWallpaper); it stays after sign-out,
 // like a lock screen. An uploaded wallpaper is stored as a reduced JPEG copy
 // (data: URL) because the upload itself is served to its owner only. Every
 // value is checked here so a tampered entry cannot inject CSS.
 (function () {
   try {
-    var raw = window.localStorage.getItem("rast.splash.v1");
+    var raw = window.localStorage.getItem("astermon.splash.v1");
     if (!raw) return;
     var saved = JSON.parse(raw);
     if (!saved || typeof saved !== "object") return;

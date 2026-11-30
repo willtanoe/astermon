@@ -1,10 +1,10 @@
-// A web page window's side of RAST's bridge (the page's side is
-// `src/apphost/web_bridge.js`, which RAST serves in the page): messages
-// between the RAST window and an app in its sandboxed frame that follows the
+// A web page window's side of Astermon's bridge (the page's side is
+// `src/apphost/web_bridge.js`, which Astermon serves in the page): messages
+// between the Astermon window and an app in its sandboxed frame that follows the
 // Craft web host contract. The app takes documents (`open`), hands over what
 // it saves (`save`, answered by `saved`), says when it has unsaved changes
 // (`dirty`), and answers requests through its page command API (`request`,
-// answered by `reply`). RAST's storage in the page (`web-storage.ts`) asks
+// answered by `reply`). Astermon's storage in the page (`web-storage.ts`) asks
 // the window to keep what the page stores (`storage`, answered by
 // `storage-reply` when it has an `id`).
 //
@@ -36,7 +36,7 @@ export interface WebBridgeHooks {
   save?(save: WebSave): void;
   dirty?(dirty: boolean): void;
   failed?(error: string): void;
-  /** A desktop notification raised by the web app (`<app>:notify` or `window.rastNotify`). */
+  /** A desktop notification raised by the web app (`<app>:notify` or `window.astermonNotify`). */
   notify?(notification: WebNotification): void;
   /** What the page stores (`web-storage.ts`): the answer to send back. */
   storage?(request: Record<string, unknown>): Promise<unknown>;
@@ -78,7 +78,7 @@ export class WebBridge {
 
   /** A message from the frame (the caller checked it came from the frame). */
   receive(data: unknown): void {
-    if (this.disposed || !isRecord(data) || data.rastWeb !== 1) return;
+    if (this.disposed || !isRecord(data) || data.astermonWeb !== 1) return;
     switch (data.kind) {
       case "hello":
         if (data.started === true && this.startedAt === null) this.startedAt = this.now();
@@ -215,7 +215,7 @@ export class WebBridge {
   private post(message: Record<string, unknown>, transfer: Transferable[] = []): void {
     if (this.disposed) return;
     // The frame's origin is opaque: it has no name to address it by.
-    this.target.postMessage({ rastWeb: 1, ...message }, "*", transfer);
+    this.target.postMessage({ astermonWeb: 1, ...message }, "*", transfer);
   }
 
   private wake(): void {

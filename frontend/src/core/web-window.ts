@@ -1,6 +1,6 @@
 // A web page window: the app's page in a sandboxed frame of its own origin,
-// which reaches nothing of RAST. An app that follows the Craft web host
-// contract works with the person's RAST files through the window (see
+// which reaches nothing of Astermon. An app that follows the Craft web host
+// contract works with the person's Astermon files through the window (see
 // `web-bridge.ts`): the window opens `{ path }` in it, stores what it saves
 // (Save writes the open file; Save As and exports ask for a folder), and
 // answers other apps' requests (AI Agent working in it) through its page
@@ -108,10 +108,10 @@ export function mountWebPage(ctx: AppContext, window: WebWindow, page: string): 
   );
 
   // The page starts with the account's localStorage of the app in the
-  // frame's name (without it, when RAST is slow to answer, the page keeps
+  // frame's name (without it, when Astermon is slow to answer, the page keeps
   // nothing, as before). The browser gives the page the name the frame has
   // when it joins the window, so the frame joins with its name and address.
-  const wait = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("RAST took too long")), STORAGE_WAIT_MS));
+  const wait = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Astermon took too long")), STORAGE_WAIT_MS));
   void Promise.race([storage.loadLocal(), wait])
     .then(
       (items) => {

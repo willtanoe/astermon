@@ -297,7 +297,7 @@ async function renderUsersView(tab: TabRenderContext): Promise<() => void> {
       "div",
       { class: "banner-body" },
       h("div", { class: "banner-title" }, "Only one administrator"),
-      h("div", { class: "banner-message" }, "RAST will not allow the last active administrator to be demoted or disabled."),
+      h("div", { class: "banner-message" }, "Astermon will not allow the last active administrator to be demoted or disabled."),
     ),
   );
 

@@ -46,12 +46,12 @@ export async function boot(root: HTMLElement): Promise<void> {
   try {
     bootstrap = await api.get<Bootstrap>("/api/bootstrap");
   } catch (error) {
-    renderFatal(deps, "Cannot reach the RAST server", apiErrorMessage(error));
+    renderFatal(deps, "Cannot reach the Astermon server", apiErrorMessage(error));
     return;
   }
 
   store.patch({
-    siteName: bootstrap.product || "RAST",
+    siteName: bootstrap.product || "Astermon",
     version: bootstrap.version,
     maxUploadBytes: bootstrap.maxUploadBytes,
     loginMessage: "",
@@ -147,7 +147,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     if (error instanceof ApiError && (error.isUnauthorized || error.isForbidden)) {
       showLogin();
     } else {
-      renderFatal(deps, "RAST is not ready", apiErrorMessage(error));
+      renderFatal(deps, "Astermon is not ready", apiErrorMessage(error));
     }
   }
 }
@@ -160,7 +160,7 @@ function renderFatal(deps: ShellDeps, title: string, detail: string): void {
   const card = h(
     "div",
     { class: "auth-card auth-card-fatal", role: "alert" },
-    h("div", { class: "auth-brand" }, mark, h("div", { class: "auth-brand-text" }, h("div", { class: "auth-brand-name" }, "RAST"), h("div", { class: "auth-brand-sub" }, "Resource Administration & Storage Toolkit"))),
+    h("div", { class: "auth-brand" }, mark, h("div", { class: "auth-brand-text" }, h("div", { class: "auth-brand-name" }, "Astermon"), h("div", { class: "auth-brand-sub" }, "Self-hosted server management, file storage, and web desktop"))),
     h("h1", { class: "auth-title" }, title),
     h("div", { class: "auth-subtitle" }, detail),
     h(
@@ -171,7 +171,7 @@ function renderFatal(deps: ShellDeps, title: string, detail: string): void {
     h(
       "div",
       { class: "auth-hint small muted" },
-      "If the problem persists, check the RAST service status on the server (systemctl status rast) and the server logs.",
+      "If the problem persists, check the Astermon service status on the server (systemctl status astermon) and the server logs.",
     ),
   );
   deps.root.appendChild(h("div", { class: "auth-layout auth-layout-fatal" }, card));

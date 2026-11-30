@@ -10,7 +10,7 @@ export function sortForTiles(packages: PackageView[]): PackageView[] {
   return [...packages].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
-/** RAST apps in a list view: Installed shows installed ones, Updates none. */
+/** Astermon apps in a list view: Installed shows installed ones, Updates none. */
 export function filterApps(apps: AppPackage[], view: PackageFilter, query: string): AppPackage[] {
   if (view === "updates") return [];
   const needle = query.trim().toLowerCase();
@@ -39,7 +39,7 @@ export function isAppPackage(p: Pick<PackageView, "packageType">): boolean {
 
 /**
  * Split visible packages into desktop app packages (Code Editor, Craft apps,
- * …) and runtimes/other packages. Packages already represented on a RAST app
+ * …) and runtimes/other packages. Packages already represented on a Astermon app
  * tile (such as AI Agent) are excluded from both.
  */
 export function splitPackages(
@@ -248,7 +248,7 @@ export function jobActionLabel(job: Pick<JobHistory, "action" | "version">): str
  * (queued, downloading, extracting, checking) stops cleanly.
  */
 export function jobCancellable(message: string): boolean {
-  return !/^(Moving into place|Recording installation|Making it the RAST default)/.test(message);
+  return !/^(Moving into place|Recording installation|Making it the Astermon default)/.test(message);
 }
 
 /** What `sudo`, services and scripts run for the package's main command. */
@@ -263,7 +263,7 @@ export function systemWideText(
     return { text: `run ${system}`, sub: "App Center versions are for login shells only (packages_system_wide = false)" };
   }
   if (links.linked.includes(command)) return { text: `run ${p.defaultVersion}`, sub: `Linked in ${links.directory}` };
-  if (!links.watcher) return { text: "Not linked yet", sub: "Run sudo rast packages path sync once" };
+  if (!links.watcher) return { text: "Not linked yet", sub: "Run sudo astermon packages path sync once" };
   return { text: "Linking…" };
 }
 
@@ -308,7 +308,7 @@ const PACKAGE_ICON_MAX_BASE64 = 96 * 1024;
  * Build a safe data: URI for a package icon.
  *
  * The backend validates icons before publishing them, but the browser must not
- * trust catalog/manifest data: only the two image types RAST supports are
+ * trust catalog/manifest data: only the two image types Astermon supports are
  * rendered, the payload must be plain base64, and it is bounded. SVGs are
  * served through an `<img>` element (script execution and external references
  * are blocked there), never injected as inline markup.

@@ -4,9 +4,9 @@
 //!
 //! ```text
 //! manifest.json      format version, schema version, scope, file checksums
-//! db/rast.db         consistent SQLite snapshot (VACUUM INTO, WAL safe)
-//! config/rast.toml   configuration (if present)
-//! config/rast.env    environment file (if present)
+//! db/astermon.db         consistent SQLite snapshot (VACUUM INTO, WAL safe)
+//! config/astermon.toml   configuration (if present)
+//! config/astermon.env    environment file (if present)
 //! config/secret.key  server master key (needed to decrypt app secrets)
 //! apps/apps.json     managed deployment metadata (compose + encrypted env)
 //! users/...          optional copy of user homes, shared folders and mail
@@ -128,7 +128,7 @@ pub async fn create(
     let now = db::now_ms();
     let stamp = format_stamp(now);
     let suffix = scopes.join("-");
-    let file_name = format!("rast-{stamp}-{suffix}.{BACKUP_EXTENSION}");
+    let file_name = format!("astermon-{stamp}-{suffix}.{BACKUP_EXTENSION}");
     let final_path = out_dir.join(&file_name);
 
     let mut guard = BackupLock::acquire(cfg)?;
@@ -176,7 +176,7 @@ async fn create_inner(
     emit(progress, 0, 100, "preparing".to_string());
 
     // ---- consistent database snapshot -------------------------------------
-    let db_snapshot = work_dir.join("rast.db");
+    let db_snapshot = work_dir.join("astermon.db");
     if scopes.iter().any(|s| s == "db") {
         let owned_pool;
         let pool_ref = match pool {
@@ -203,12 +203,12 @@ async fn create_inner(
     let mut config_files: Vec<(String, PathBuf)> = Vec::new();
     if scopes.iter().any(|s| s == "config") {
         let candidates = [
-            (cfg.loaded_from.clone(), "config/rast.toml"),
+            (cfg.loaded_from.clone(), "config/astermon.toml"),
             (
-                Some(PathBuf::from("/etc/rast/rast.toml")),
-                "config/rast.toml",
+                Some(PathBuf::from("/etc/astermon/astermon.toml")),
+                "config/astermon.toml",
             ),
-            (Some(PathBuf::from("/etc/rast/rast.env")), "config/rast.env"),
+            (Some(PathBuf::from("/etc/astermon/astermon.env")), "config/astermon.env"),
             (Some(cfg.secret_path()), "config/secret.key"),
         ];
         let mut seen = HashSet::new();
@@ -323,7 +323,7 @@ async fn create_inner(
         // Database
         if db_snapshot.exists() {
             let data = std::fs::read(&db_snapshot)?;
-            add_bytes(&mut builder, &mut entries, "db/rast.db", &data)?;
+            add_bytes(&mut builder, &mut entries, "db/astermon.db", &data)?;
         }
         emit(progress, 30, total_units, "database added".to_string());
 
@@ -455,7 +455,7 @@ pub async fn verify(path: &Path) -> AppResult<Value> {
             .map_err(|e| AppError::internal(format!("cannot read archive entry: {e}")))?;
         if entry_path == "manifest.json" {
             manifest = serde_json::from_slice(&data).ok();
-        } else if entry_path == "db/rast.db" {
+        } else if entry_path == "db/astermon.db" {
             db_bytes = Some(data.clone());
         }
         tracing::debug!(entry = %entry_path, size = data.len(), "backup entry");
@@ -546,13 +546,13 @@ pub async fn verify(path: &Path) -> AppResult<Value> {
 /// Restore the database from an archive. The caller must stop the service
 /// first; the previous database is preserved as a pre-restore copy.
 pub async fn restore_database(cfg: &Config, archive: &Path) -> AppResult<Value> {
-    // A running server holds `<data_dir>/rast.lock`; hold it ourselves for the
+    // A running server holds `<data_dir>/astermon.lock`; hold it ourselves for the
     // whole replacement so no server can start mid-restore either.
     let _instance = db::InstanceLock::try_acquire(cfg)
         .map_err(|e| AppError::internal(format!("cannot open the instance lock: {e}")))?
         .ok_or_else(|| {
             AppError::conflict(
-                "a RAST server is running on this data directory; stop it (sudo systemctl stop rast.service) before restoring the database",
+                "a Astermon server is running on this data directory; stop it (sudo systemctl stop astermon.service) before restoring the database",
             )
         })?;
     let tmp_dir = cfg
@@ -566,7 +566,7 @@ pub async fn restore_database(cfg: &Config, archive: &Path) -> AppResult<Value> 
     let reader = BufReader::with_capacity(256 * 1024, file);
     let mut tar = tar::Archive::new(GzDecoder::new(reader));
     let mut found = false;
-    let extracted = tmp_dir.join("rast.db");
+    let extracted = tmp_dir.join("astermon.db");
     for entry in tar
         .entries()
         .map_err(|e| AppError::internal(format!("cannot read archive: {e}")))?
@@ -576,7 +576,7 @@ pub async fn restore_database(cfg: &Config, archive: &Path) -> AppResult<Value> 
             .path()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default();
-        if path == "db/rast.db" {
+        if path == "db/astermon.db" {
             let mut out = File::create(&extracted)?;
             std::io::copy(&mut entry, &mut out)?;
             out.sync_all().ok();
@@ -586,7 +586,7 @@ pub async fn restore_database(cfg: &Config, archive: &Path) -> AppResult<Value> 
     }
     if !found {
         return Err(AppError::bad_request(
-            "archive does not contain db/rast.db (was it created with the db scope?)",
+            "archive does not contain db/astermon.db (was it created with the db scope?)",
         ));
     }
     let integrity = check_sqlite_integrity(&extracted).await?;
@@ -605,7 +605,7 @@ pub async fn restore_database(cfg: &Config, archive: &Path) -> AppResult<Value> 
     std::fs::create_dir_all(&pre_restore_dir)?;
     let live = cfg.db_path();
     if live.exists() {
-        std::fs::copy(&live, pre_restore_dir.join("rast.db"))?;
+        std::fs::copy(&live, pre_restore_dir.join("astermon.db"))?;
     }
     for suffix in ["-wal", "-shm"] {
         let sidecar = PathBuf::from(format!("{}{suffix}", live.display()));
@@ -618,7 +618,7 @@ pub async fn restore_database(cfg: &Config, archive: &Path) -> AppResult<Value> 
         }
     }
     // Atomic replacement: same directory, rename over the old file.
-    let staging = cfg.data_dir.join(format!(".rast.db.restore-{stamp}"));
+    let staging = cfg.data_dir.join(format!(".astermon.db.restore-{stamp}"));
     std::fs::copy(&extracted, &staging)?;
     std::fs::rename(&staging, &live)?;
     if let Ok(meta) = std::fs::metadata(&live) {
@@ -629,7 +629,7 @@ pub async fn restore_database(cfg: &Config, archive: &Path) -> AppResult<Value> 
         "database": live.display().to_string(),
         "preRestoreBackup": pre_restore_dir.display().to_string(),
         "integrity": integrity,
-        "message": "database restored; start rast.service and verify sign-in",
+        "message": "database restored; start astermon.service and verify sign-in",
     }))
 }
 
@@ -747,7 +747,7 @@ fn format_stamp(ts: i64) -> String {
 /// Temporary directory for verification work (uses the system temp dir so
 /// verification works for any caller, including the CLI and tests).
 fn tempfile_dir() -> AppResult<PathBuf> {
-    let dir = std::env::temp_dir().join(format!("rast-verify-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("astermon-verify-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
 }
@@ -838,7 +838,7 @@ mod tests {
             .unwrap();
         let user_home = cfg.home_for("alice");
         std::fs::create_dir_all(&user_home).unwrap();
-        std::fs::write(user_home.join("hello.txt"), b"hello rast").unwrap();
+        std::fs::write(user_home.join("hello.txt"), b"hello astermon").unwrap();
 
         let meta = create(
             &cfg,
@@ -874,7 +874,7 @@ mod tests {
         for entry in tar.entries().unwrap() {
             let mut entry = entry.unwrap();
             let path = entry.path().unwrap().to_string_lossy().to_string();
-            if path == "db/rast.db" {
+            if path == "db/astermon.db" {
                 let mut data = Vec::new();
                 entry.read_to_end(&mut data).unwrap();
                 restored_db = Some(data);
@@ -939,9 +939,9 @@ mod tests {
 
     #[tokio::test]
     async fn restore_refuses_while_a_server_holds_the_instance_lock() {
-        // Regression: the guard used `systemctl is-active rast.service`, which
+        // Regression: the guard used `systemctl is-active astermon.service`, which
         // missed servers started any other way and blocked unrelated data
-        // directories. A running server holds `<data_dir>/rast.lock`.
+        // directories. A running server holds `<data_dir>/astermon.lock`.
         let dir = tempfile::tempdir().unwrap();
         let cfg = test_cfg(dir.path());
         cfg.ensure_dirs().unwrap();

@@ -103,7 +103,7 @@ pub async fn install_component(
     Ok(Json(json!({ "jobId": job_id })))
 }
 
-/// RAST's own apps as App Center lists them: built-in ones are always
+/// Astermon's own apps as App Center lists them: built-in ones are always
 /// installed; removable ones can be uninstalled and installed again.
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -290,7 +290,7 @@ pub struct DefaultRequest {
     pub system: bool,
 }
 
-/// PUT /api/packages/{id}/default — select the RAST default version
+/// PUT /api/packages/{id}/default — select the Astermon default version
 /// (`{"version": "1.27.4"}`) or the system's runtime (`{"system": true}`).
 pub async fn set_default(
     State(state): State<AppState>,
@@ -365,7 +365,7 @@ pub struct ConsumerRequest {
     #[serde(default)]
     pub description: String,
     pub package_id: Option<String>,
-    /// `null` follows the RAST default; a version pins it.
+    /// `null` follows the Astermon default; a version pins it.
     pub version: Option<String>,
 }
 

@@ -1,10 +1,10 @@
-// RAST's storage for a web page window's page, inside its sandboxed frame
+// Astermon's storage for a web page window's page, inside its sandboxed frame
 // (served in the page by `/api/appweb`, before `web_bridge.js`). The page's
 // origin is opaque, so the browser keeps nothing for it: its localStorage
-// and indexedDB throw. RAST keeps both for each account instead
+// and indexedDB throw. Astermon keeps both for each account instead
 // (`/api/webstorage`), through the window that frames the page
 // (`frontend/src/core/web-storage.ts`):
-// - the window names the frame `rast-storage:{"v":1,"local":{…}}` with the
+// - the window names the frame `astermon-storage:{"v":1,"local":{…}}` with the
 //   account's localStorage of the app, so the page has it before its own
 //   modules run; every change goes to the window, and into the frame's
 //   name (the page reloaded in its frame keeps it);
@@ -19,7 +19,7 @@
 // stores.
 (() => {
   "use strict";
-  const PREFIX = "rast-storage:";
+  const PREFIX = "astermon-storage:";
   const parent = window.parent;
   if (parent === window || typeof window.name !== "string" || !window.name.startsWith(PREFIX)) return;
   let snapshot;
@@ -29,8 +29,8 @@
     return;
   }
   if (!snapshot || snapshot.v !== 1) return;
-  const rast = location.origin;
-  const post = (message) => parent.postMessage({ rastWeb: 1, ...message }, rast);
+  const astermon = location.origin;
+  const post = (message) => parent.postMessage({ astermonWeb: 1, ...message }, astermon);
   const define = (name, value) =>
     Object.defineProperty(window, name, { configurable: true, enumerable: true, writable: true, value });
   const fail = (name, message) => new DOMException(message, name);
@@ -83,7 +83,7 @@
   };
   addEventListener("pagehide", send);
 
-  class RastStorage {
+  class AstermonStorage {
     get length() {
       return items.size;
     }
@@ -133,8 +133,8 @@
       });
     }
   }
-  if (typeof Storage === "function") Object.setPrototypeOf(RastStorage.prototype, Storage.prototype);
-  const storage = new RastStorage();
+  if (typeof Storage === "function") Object.setPrototypeOf(AstermonStorage.prototype, Storage.prototype);
+  const storage = new AstermonStorage();
   const local = new Proxy(storage, {
     get(target, name) {
       if (typeof name === "symbol" || name in target) return Reflect.get(target, name, target);
@@ -179,16 +179,16 @@
       }
     });
   addEventListener("message", (event) => {
-    if (event.source !== parent || event.origin !== rast) return;
+    if (event.source !== parent || event.origin !== astermon) return;
     const message = event.data;
-    if (!message || message.rastWeb !== 1 || message.kind !== "storage-reply") return;
+    if (!message || message.astermonWeb !== 1 || message.kind !== "storage-reply") return;
     const pending = waiting.get(message.id);
     if (!pending) return;
     waiting.delete(message.id);
     if (message.ok) pending.resolve(message.result);
     else {
       const name = message.name === "QuotaExceededError" ? "QuotaExceededError" : "UnknownError";
-      pending.reject(fail(name, String(message.error || "RAST could not keep it")));
+      pending.reject(fail(name, String(message.error || "Astermon could not keep it")));
     }
   });
   const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -403,7 +403,7 @@
     return { version: data.version, stores };
   };
 
-  class RastIDBRequest extends EventTarget {
+  class AstermonIDBRequest extends EventTarget {
     constructor(source, transaction) {
       super();
       this.source = source;
@@ -433,11 +433,11 @@
       return !fire(this, "error").defaultPrevented;
     }
   }
-  handlers(RastIDBRequest.prototype, ["success", "error"]);
-  class RastIDBOpenDBRequest extends RastIDBRequest {}
-  handlers(RastIDBOpenDBRequest.prototype, ["blocked", "upgradeneeded"]);
+  handlers(AstermonIDBRequest.prototype, ["success", "error"]);
+  class AstermonIDBOpenDBRequest extends AstermonIDBRequest {}
+  handlers(AstermonIDBOpenDBRequest.prototype, ["blocked", "upgradeneeded"]);
 
-  class RastIDBTransaction extends EventTarget {
+  class AstermonIDBTransaction extends EventTarget {
     constructor(connection, names, mode, upgrade = false) {
       super();
       this.db = connection;
@@ -471,7 +471,7 @@
       if (!known) throw fail("NotFoundError", `No object store named '${name}' in this transaction.`);
       let store = this._stores.get(name);
       if (!store) {
-        store = new RastIDBObjectStore(this, name);
+        store = new AstermonIDBObjectStore(this, name);
         this._stores.set(name, store);
       }
       return store;
@@ -486,7 +486,7 @@
       if (this._state !== "active") throw fail("InvalidStateError", "The transaction has finished.");
     }
     /** A request: `work` runs when the transaction gets to it. */
-    _request(source, work, request = new RastIDBRequest(source, this)) {
+    _request(source, work, request = new AstermonIDBRequest(source, this)) {
       if (this._state !== "active") throw fail("TransactionInactiveError", "The transaction has finished.");
       this._pending.push({ request, work });
       return request;
@@ -548,9 +548,9 @@
       this._resolve();
     }
   }
-  handlers(RastIDBTransaction.prototype, ["abort", "complete", "error"]);
+  handlers(AstermonIDBTransaction.prototype, ["abort", "complete", "error"]);
 
-  class RastIDBObjectStore {
+  class AstermonIDBObjectStore {
     constructor(transaction, name) {
       this.transaction = transaction;
       this._name = name;
@@ -678,23 +678,23 @@
       });
     }
     createIndex() {
-      throw fail("NotSupportedError", "Indexes are not available in RAST's storage.");
+      throw fail("NotSupportedError", "Indexes are not available in Astermon's storage.");
     }
     index() {
-      throw fail("NotSupportedError", "Indexes are not available in RAST's storage.");
+      throw fail("NotSupportedError", "Indexes are not available in Astermon's storage.");
     }
     deleteIndex() {
-      throw fail("NotSupportedError", "Indexes are not available in RAST's storage.");
+      throw fail("NotSupportedError", "Indexes are not available in Astermon's storage.");
     }
     openCursor() {
-      throw fail("NotSupportedError", "Cursors are not available in RAST's storage.");
+      throw fail("NotSupportedError", "Cursors are not available in Astermon's storage.");
     }
     openKeyCursor() {
-      throw fail("NotSupportedError", "Cursors are not available in RAST's storage.");
+      throw fail("NotSupportedError", "Cursors are not available in Astermon's storage.");
     }
   }
 
-  class RastIDBDatabase extends EventTarget {
+  class AstermonIDBDatabase extends EventTarget {
     constructor(data) {
       super();
       this._data = data;
@@ -749,19 +749,19 @@
       for (const name of wanted) {
         if (!this._data.stores.has(name)) throw fail("NotFoundError", `No object store named '${name}'.`);
       }
-      return new RastIDBTransaction(this, wanted.sort(), mode);
+      return new AstermonIDBTransaction(this, wanted.sort(), mode);
     }
     close() {
       this._closed = true;
       this._data.connections.delete(this);
     }
   }
-  handlers(RastIDBDatabase.prototype, ["abort", "close", "error", "versionchange"]);
+  handlers(AstermonIDBDatabase.prototype, ["abort", "close", "error", "versionchange"]);
 
   /** Run `work` later, after the page's current task. */
   const later = (work) => setTimeout(work, 0);
 
-  class RastIDBFactory {
+  class AstermonIDBFactory {
     open(name, version) {
       name = String(name);
       if (version !== undefined) {
@@ -770,7 +770,7 @@
           throw new TypeError("The version must be a positive whole number.");
         }
       }
-      const request = new RastIDBOpenDBRequest(null, null);
+      const request = new AstermonIDBOpenDBRequest(null, null);
       later(async () => {
         let data;
         try {
@@ -790,13 +790,13 @@
         request._finish(false, fail("VersionError", `The database is at version ${data.version}, past ${wanted}.`));
         return;
       }
-      const connection = new RastIDBDatabase(data);
+      const connection = new AstermonIDBDatabase(data);
       if (wanted > data.version) {
         for (const other of data.connections) {
           if (other !== connection) fire(other, "versionchange", { oldVersion: data.version, newVersion: wanted });
         }
         const old = data.version;
-        const tx = new RastIDBTransaction(connection, [], "versionchange", true);
+        const tx = new AstermonIDBTransaction(connection, [], "versionchange", true);
         tx._undo.push(() => {
           data.version = old;
         });
@@ -823,7 +823,7 @@
     }
     deleteDatabase(name) {
       name = String(name);
-      const request = new RastIDBOpenDBRequest(null, null);
+      const request = new AstermonIDBOpenDBRequest(null, null);
       later(async () => {
         let data;
         try {
@@ -853,12 +853,12 @@
     }
   }
 
-  const factory = new RastIDBFactory();
+  const factory = new AstermonIDBFactory();
   Object.defineProperty(window, "indexedDB", { configurable: true, enumerable: true, get: () => factory });
-  define("IDBFactory", RastIDBFactory);
-  define("IDBDatabase", RastIDBDatabase);
-  define("IDBTransaction", RastIDBTransaction);
-  define("IDBObjectStore", RastIDBObjectStore);
-  define("IDBRequest", RastIDBRequest);
-  define("IDBOpenDBRequest", RastIDBOpenDBRequest);
+  define("IDBFactory", AstermonIDBFactory);
+  define("IDBDatabase", AstermonIDBDatabase);
+  define("IDBTransaction", AstermonIDBTransaction);
+  define("IDBObjectStore", AstermonIDBObjectStore);
+  define("IDBRequest", AstermonIDBRequest);
+  define("IDBOpenDBRequest", AstermonIDBOpenDBRequest);
 })();

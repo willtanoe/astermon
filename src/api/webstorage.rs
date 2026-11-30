@@ -1,8 +1,8 @@
 //! Web page apps' storage: what their pages keep in `localStorage` and
-//! IndexedDB, kept by RAST for each account.
+//! IndexedDB, kept by Astermon for each account.
 //!
 //! A web page window's page runs in an opaque origin (see
-//! `apphost::proxy::WEB_CSP`), where the browser keeps nothing. RAST's
+//! `apphost::proxy::WEB_CSP`), where the browser keeps nothing. Astermon's
 //! script in the page (`web_bridge.js`) gives it both stores and keeps them
 //! through the window (`frontend/src/core/web-storage.ts`), which reads and
 //! writes them here: an app's settings and what it keeps (WordCraft's added
@@ -25,7 +25,7 @@
 //!
 //! A bundle is a 4-byte big-endian length, that many bytes of JSON, then
 //! the records' values one after another (each `size` bytes, in the JSON's
-//! order). Keys and values are the window's encodings: RAST keeps them as
+//! order). Keys and values are the window's encodings: Astermon keeps them as
 //! they come. One app keeps at most 256 MiB for an account, 5 MiB of it in
 //! `localStorage` (as browsers allow); past that a write is refused (413).
 //!

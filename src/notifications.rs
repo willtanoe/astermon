@@ -1,4 +1,4 @@
-//! Persistent per-user notifications for all RAST activities and apps.
+//! Persistent per-user notifications for all Astermon activities and apps.
 //!
 //! Notifications are stored in SQLite (bounded to the latest 200 per account)
 //! and streamed in real time over the SSE event bus (`notification.created` and
@@ -162,7 +162,7 @@ pub async fn create(
     let app_name = {
         let name = clean_text(&input.app_name, MAX_APP_NAME_LEN);
         if name.is_empty() {
-            "RAST".to_string()
+            "Astermon".to_string()
         } else {
             name
         }
@@ -421,7 +421,7 @@ pub async fn notify_job_outcome(
             ("applications", "Docker", "Application task")
         }
         k if k.starts_with("studio") => ("studio", "Sandbox Studio", "Sandbox Studio"),
-        _ => ("system", "RAST", "Background task"),
+        _ => ("system", "Astermon", "Background task"),
     };
 
     let title = if success {

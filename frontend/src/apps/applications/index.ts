@@ -1,6 +1,6 @@
 // Docker (app id `applications`), laid out like Docker Desktop: every container
-// on the server grouped by Compose project (RAST apps first), images and
-// volumes, and a page per container with logs, configuration and usage. RAST
+// on the server grouped by Compose project (Astermon apps first), images and
+// volumes, and a page per container with logs, configuration and usage. Astermon
 // apps keep their deploy dialog, detail window (logs, history) and delete flow.
 // OWNER: teammate `frontend-apps`.
 
@@ -315,7 +315,7 @@ class ApplicationsApp {
       }),
     );
     this.lc.add(this.realtime.on("access.changed", () => this.accessCheck.run()));
-    // Containers changing outside RAST (crashes, other tools) arrive as
+    // Containers changing outside Astermon (crashes, other tools) arrive as
     // `docker.inventory` the moment Docker reports them. Usage numbers are
     // samples, so they refresh every 8 s while the window is in view; the list
     // itself is read again every 32 s as well (an older Docker helper).
@@ -811,7 +811,7 @@ class ApplicationsApp {
         banner(
           "info",
           "Docker integration is disabled",
-          "Application deployment is turned off. Enable it with RAST_DOCKER_ENABLED=true and restart the RAST service.",
+          "Application deployment is turned off. Enable it with ASTERMON_DOCKER_ENABLED=true and restart the Astermon service.",
           this.dockerPrerequisites(),
         ),
       );
@@ -822,7 +822,7 @@ class ApplicationsApp {
         banner(
           "warning",
           "Docker worker unavailable",
-          this.docker.reason || "The privileged rast-worker service is not responding, so container actions are disabled.",
+          this.docker.reason || "The privileged astermon-worker service is not responding, so container actions are disabled.",
           this.dockerPrerequisites(),
         ),
       );
@@ -835,10 +835,10 @@ class ApplicationsApp {
     const list = h(
       "ul",
       { class: "appmgmt-prereqs small muted" },
-      h("li", {}, "RAST_DOCKER_ENABLED=true in /etc/rast/rast.env"),
+      h("li", {}, "ASTERMON_DOCKER_ENABLED=true in /etc/astermon/astermon.env"),
       h("li", {}, "Docker Engine installed and running on the host"),
-      h("li", {}, "rast-worker.service started (systemctl status rast-worker)"),
-      h("li", {}, "Worker socket readable by the rast service user"),
+      h("li", {}, "astermon-worker.service started (systemctl status astermon-worker)"),
+      h("li", {}, "Worker socket readable by the astermon service user"),
     );
     return h("div", { class: "appmgmt-prereq-box" }, h("div", { class: "small" }, "Prerequisites"), list);
   }
@@ -1083,7 +1083,7 @@ class ApplicationsApp {
         "span",
         { class: "dk-name-text" },
         h("span", { class: "dk-name", title: group.name }, group.name),
-        h("span", { class: "dk-sub muted" }, app ? `RAST app · ${plural(group.containers.length, "container")}` : `Compose · ${plural(group.containers.length, "container")}`),
+        h("span", { class: "dk-sub muted" }, app ? `Astermon app · ${plural(group.containers.length, "container")}` : `Compose · ${plural(group.containers.length, "container")}`),
       ),
     );
     const busy = this.busy.has(group.key) || app?.status === "deploying";
@@ -1113,7 +1113,7 @@ class ApplicationsApp {
             : this.iconButton("play", `Start ${group.name}`, () => void this.groupAction(group, "start")),
           this.iconButton("restart", `Restart ${group.name}`, () => void this.groupAction(group, "restart"), { disabled: !anyRunning }),
           this.menuButton(group.name, () => [
-            { label: "Manage as RAST app…", icon: "download", onClick: () => void this.importContainers(ids, group.name) },
+            { label: "Manage as Astermon app…", icon: "download", onClick: () => void this.importContainers(ids, group.name) },
           ]),
         );
       }
@@ -1202,7 +1202,7 @@ class ApplicationsApp {
     } else {
       items.push(
         "separator",
-        { label: "Manage as RAST app…", icon: "download", onClick: () => void this.importContainers([container.id], container.name) },
+        { label: "Manage as Astermon app…", icon: "download", onClick: () => void this.importContainers([container.id], container.name) },
         { label: "Delete…", icon: "trash", danger: true, onClick: () => void this.deleteContainer(container) },
       );
     }
@@ -1225,7 +1225,7 @@ class ApplicationsApp {
     await Promise.all([this.loadContainers(), this.loadStats()]);
   }
 
-  /** Start/stop/restart every container of a Compose project RAST does not manage. */
+  /** Start/stop/restart every container of a Compose project Astermon does not manage. */
   private async groupAction(group: ContainerGroup, action: "start" | "stop" | "restart"): Promise<void> {
     if (!this.canChange() || this.busy.has(group.key)) return;
     const targets = group.containers.filter((c) => (action === "start" ? !isRunning(c) : isRunning(c)));
@@ -1422,7 +1422,7 @@ class ApplicationsApp {
     );
   }
 
-  /** Run an image as a new RAST app (Docker Desktop's Run). */
+  /** Run an image as a new Astermon app (Docker Desktop's Run). */
   private async runImage(
     reference: string,
     busyKey: string,
@@ -1617,7 +1617,7 @@ class ApplicationsApp {
         "span",
         { class: "dk-name-text" },
         h("span", { class: "dk-name mono", title: volume.name }, displayName),
-        h("span", { class: "dk-sub muted" }, volume.app ? `RAST app ${volume.app}` : volume.anonymous ? "Anonymous" : volume.project ? `Compose ${volume.project}` : volume.driver),
+        h("span", { class: "dk-sub muted" }, volume.app ? `Astermon app ${volume.app}` : volume.anonymous ? "Anonymous" : volume.project ? `Compose ${volume.project}` : volume.driver),
       ),
     );
     const status = h("span", { class: "dk-cell dk-cell-state", role: "cell" }, h("span", { class: `dk-pill${volume.inUse ? " is-ok" : ""}` }, volume.inUse ? "In use" : "Unused"));
@@ -2521,7 +2521,7 @@ class ApplicationsApp {
     const body = h(
       "div",
       { class: "col" },
-      h("p", {}, `Delete the managed application “${app.name}”? This removes its containers and RAST configuration.`),
+      h("p", {}, `Delete the managed application “${app.name}”? This removes its containers and Astermon configuration.`),
       h(
         "label",
         { class: "appmgmt-delete-option" },
@@ -2584,7 +2584,7 @@ class ApplicationsApp {
 
   // ----------------------------------------------------------------- import
 
-  /** Adopt containers as a managed RAST app. Resolves true once imported. */
+  /** Adopt containers as a managed Astermon app. Resolves true once imported. */
   private async importContainers(ids: string[], label: string): Promise<boolean> {
     if (this.denied || this.readOnly) {
       this.ctx.toast.warning(
@@ -2594,15 +2594,15 @@ class ApplicationsApp {
     }
     if (ids.length === 0) return false;
     const confirmed = await confirmDialog({
-      title: "Manage as RAST app",
-      message: `Turn “${label}” into a RAST app? RAST recreates ${ids.length === 1 ? "the container" : `its ${ids.length} containers`} from a Compose file it keeps, so you can redeploy and back it up. Volumes and data stay.`,
+      title: "Manage as Astermon app",
+      message: `Turn “${label}” into a Astermon app? Astermon recreates ${ids.length === 1 ? "the container" : `its ${ids.length} containers`} from a Compose file it keeps, so you can redeploy and back it up. Volumes and data stay.`,
       confirmLabel: "Manage as app",
       session: this.ctx.dialog("containers-import", { ids, label }),
     });
     if (!confirmed) return false;
     try {
       await this.ctx.api.post("/api/docker/import", { containerIds: ids });
-      this.ctx.toast.success(`${label} is now a RAST app`);
+      this.ctx.toast.success(`${label} is now a Astermon app`);
       await Promise.all([this.loadApps(), this.loadContainers()]);
       return true;
     } catch (error) {

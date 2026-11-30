@@ -240,7 +240,7 @@ pub async fn export_logs(
     );
     response.headers_mut().insert(
         header::CONTENT_DISPOSITION,
-        HeaderValue::from_static("attachment; filename=\"rast-activity-logs.csv\""),
+        HeaderValue::from_static("attachment; filename=\"astermon-activity-logs.csv\""),
     );
     response
         .headers_mut()

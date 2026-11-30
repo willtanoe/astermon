@@ -20,7 +20,7 @@ import type { WindowView } from "./window-view";
 
 export const SESSION_PATH = "/api/desktop/session";
 /** Header naming the page that saved, echoed in the realtime event. */
-export const ORIGIN_HEADER = "X-RAST-Desktop";
+export const ORIGIN_HEADER = "X-Astermon-Desktop";
 /** Sessions larger than this are not sent with `keepalive` (browsers refuse). */
 const KEEPALIVE_MAX_CHARS = 60_000;
 /** Windows saved and restored (the most recent ones when there are more). */

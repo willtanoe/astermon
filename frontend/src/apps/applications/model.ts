@@ -150,7 +150,7 @@ function byName(a: { name: string }, b: { name: string }): number {
 }
 
 /**
- * Containers grouped the way Docker Desktop shows them: RAST apps first, then
+ * Containers grouped the way Docker Desktop shows them: Astermon apps first, then
  * other Compose projects, then standalone containers. `containers` is null
  * when this account cannot list the engine (read-only access): app groups then
  * use the containers the app API reports.
@@ -183,7 +183,7 @@ export function groupContainers(containers: EngineContainer[] | null, apps: Grou
   // Containers of an app this list does not know yet (deployed elsewhere a
   // moment ago) still show, as a plain project.
   for (const [slug, members] of bySlug) {
-    const project = members[0]?.project || `rast-${slug}`;
+    const project = members[0]?.project || `astermon-${slug}`;
     projects.set(project, [...(projects.get(project) ?? []), ...members]);
   }
   const projectGroups: ContainerGroup[] = [...projects].map(([name, members]) => ({
@@ -206,7 +206,7 @@ function fromAppContainer(app: GroupApp, container: { name: string; state: strin
     ports: [],
     mounts: [],
     labels: {},
-    project: `rast-${app.slug}`,
+    project: `astermon-${app.slug}`,
     service: "",
     managed: true,
     slug: app.slug,
@@ -305,7 +305,7 @@ function isDirectHost(hostname: string): boolean {
 
 /**
  * Published ports as labels ("8080:80") with a browser link when the port is
- * reachable from where RAST is opened: only on a direct address (an IP,
+ * reachable from where Astermon is opened: only on a direct address (an IP,
  * localhost, a .local/.lan name). Through a tunnel domain the port is not
  * reachable, so no link is offered. Ports bound to 127.0.0.1 are only linked
  * from the server itself.

@@ -62,7 +62,7 @@ function prefixed(subject: string, prefix: "Re" | "Fwd"): string {
 function quoteHtml(message: MailMessage): string {
   const who = escapeHtml(personLabel(message.from));
   const when = escapeHtml(formatDateTime(message.date));
-  return `<br><br><div class="rast-quote">On ${when}, ${who} wrote:<blockquote style="margin:0 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex">${textToHtml(message.text)}</blockquote></div>`;
+  return `<br><br><div class="astermon-quote">On ${when}, ${who} wrote:<blockquote style="margin:0 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex">${textToHtml(message.text)}</blockquote></div>`;
 }
 
 /** A reply, a reply to everyone, or a forward of a message. */
@@ -299,7 +299,7 @@ export async function compose(host: ComposeHost, start: Partial<ComposeData> = {
 
   /** The text version: what was written, then the quoted message with "> ". */
   function plainText(): string {
-    const quote = editor.querySelector<HTMLElement>(".rast-quote");
+    const quote = editor.querySelector<HTMLElement>(".astermon-quote");
     if (!quote) return editor.innerText;
     const block = quote.querySelector("blockquote");
     const quoted = (block?.innerText ?? "").split("\n").map((line) => `> ${line}`).join("\n");

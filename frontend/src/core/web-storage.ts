@@ -1,5 +1,5 @@
 // A web page window's storage: the window's side of the localStorage and
-// IndexedDB that RAST's script gives a web page app's page (the page's side
+// IndexedDB that Astermon's script gives a web page app's page (the page's side
 // is `src/apphost/web_storage.js`). The page runs in an opaque origin, where
 // the browser keeps nothing; the window keeps both for the account on the
 // server (`/api/webstorage/{app}`), so an app's settings and what it keeps
@@ -17,7 +17,7 @@ import type { ApiClient } from "./api";
 
 /** The frame's name: the account's localStorage of the app. */
 export function frameName(items: Record<string, string>): string {
-  return `rast-storage:${JSON.stringify({ v: 1, local: items })}`;
+  return `astermon-storage:${JSON.stringify({ v: 1, local: items })}`;
 }
 
 /** How long the window waits after a change before saving (more may come). */
@@ -306,9 +306,9 @@ export function writeBundle(header: unknown, values: Uint8Array[]): Uint8Array {
 
 /** A bundle's JSON and the bytes after it. */
 export function readBundle(bytes: Uint8Array): { header: unknown; rest: Uint8Array } {
-  if (bytes.length < 4) throw new StorageError("RAST's answer is not readable.");
+  if (bytes.length < 4) throw new StorageError("Astermon's answer is not readable.");
   const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0);
-  if (4 + length > bytes.length) throw new StorageError("RAST's answer is not readable.");
+  if (4 + length > bytes.length) throw new StorageError("Astermon's answer is not readable.");
   const header: unknown = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length)));
   return { header, rest: bytes.subarray(4 + length) };
 }
@@ -334,7 +334,7 @@ export interface LoadedDatabase {
   records: LoadedRecord[];
 }
 
-/** What the storage needs of RAST's API client. */
+/** What the storage needs of Astermon's API client. */
 export type StorageApi = Pick<ApiClient, "get" | "post" | "del" | "getCsrfToken">;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -402,7 +402,7 @@ export class WebAppStorage {
       case "idb.delete":
         return this.remove(String(message.db));
       default:
-        throw new StorageError("RAST does not know that storage request.");
+        throw new StorageError("Astermon does not know that storage request.");
     }
   }
 
@@ -497,6 +497,6 @@ export class WebAppStorage {
 /** The server's refusal as the page should see it. */
 async function refusal(response: Response): Promise<StorageError> {
   const payload = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-  const message = payload?.error?.message ?? `RAST answered ${response.status}`;
+  const message = payload?.error?.message ?? `Astermon answered ${response.status}`;
   return new StorageError(message, response.status === 413 ? "QuotaExceededError" : "UnknownError");
 }

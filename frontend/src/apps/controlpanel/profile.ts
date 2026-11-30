@@ -26,7 +26,7 @@ export async function renderProfileTab(tab: TabRenderContext): Promise<() => voi
     "div",
     { class: "cp-intro" },
     h("h2", { class: "cp-intro-title" }, "Your profile"),
-    h("p", { class: "cp-intro-detail muted" }, "Update how you appear on RAST, change your password and review where you are signed in. Wallpaper and theme live in the Appearance section."),
+    h("p", { class: "cp-intro-detail muted" }, "Update how you appear on Astermon, change your password and review where you are signed in. Wallpaper and theme live in the Appearance section."),
   );
   host.appendChild(intro);
 

@@ -1,7 +1,7 @@
 //! Mail arriving from the Cloudflare Email Worker: `POST /api/mail/inbound`
 //! with the raw message as the body and four headers. The Worker signs
 //! `time \n from \n to \n` followed by the body with HMAC-SHA256 and the
-//! secret Control Panel → Mail made; RAST answers 404 for an address it
+//! secret Control Panel → Mail made; Astermon answers 404 for an address it
 //! does not have (the Worker refuses the message then).
 
 use hmac::{Hmac, Mac};
@@ -17,18 +17,18 @@ use crate::{
 
 use super::store::{self, Keep};
 
-pub const HEADER_FROM: &str = "x-rast-mail-from";
-pub const HEADER_TO: &str = "x-rast-mail-to";
-pub const HEADER_TIME: &str = "x-rast-mail-time";
-pub const HEADER_SIGNATURE: &str = "x-rast-mail-signature";
-/// How far the Worker's clock may be from RAST's.
+pub const HEADER_FROM: &str = "x-astermon-mail-from";
+pub const HEADER_TO: &str = "x-astermon-mail-to";
+pub const HEADER_TIME: &str = "x-astermon-mail-time";
+pub const HEADER_SIGNATURE: &str = "x-astermon-mail-signature";
+/// How far the Worker's clock may be from Astermon's.
 const SKEW_SECS: i64 = 15 * 60;
 
 /// The Worker Control Panel → Mail hands out (Cloudflare: Workers → Create
-/// → paste; Settings → Variables: `RAST_MAIL_URL`, secret
-/// `RAST_MAIL_SECRET`; Email Routing sends addresses to it).
-pub const WORKER: &str = r#"// RAST Mail: passes the mail Cloudflare Email Routing receives to RAST.
-// Variables: RAST_MAIL_URL (text) and RAST_MAIL_SECRET (secret).
+/// → paste; Settings → Variables: `ASTERMON_MAIL_URL`, secret
+/// `ASTERMON_MAIL_SECRET`; Email Routing sends addresses to it).
+pub const WORKER: &str = r#"// Astermon Mail: passes the mail Cloudflare Email Routing receives to Astermon.
+// Variables: ASTERMON_MAIL_URL (text) and ASTERMON_MAIL_SECRET (secret).
 export default {
   async email(message, env) {
     if (message.rawSize > 25 * 1024 * 1024) {
@@ -42,18 +42,18 @@ export default {
     signed.set(head);
     signed.set(body, head.length);
     const key = await crypto.subtle.importKey(
-      "raw", new TextEncoder().encode(env.RAST_MAIL_SECRET),
+      "raw", new TextEncoder().encode(env.ASTERMON_MAIL_SECRET),
       { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, signed));
     const signature = [...mac].map((b) => b.toString(16).padStart(2, "0")).join("");
-    const answer = await fetch(env.RAST_MAIL_URL, {
+    const answer = await fetch(env.ASTERMON_MAIL_URL, {
       method: "POST",
       headers: {
         "content-type": "message/rfc822",
-        "x-rast-mail-from": message.from,
-        "x-rast-mail-to": message.to,
-        "x-rast-mail-time": time,
-        "x-rast-mail-signature": signature,
+        "x-astermon-mail-from": message.from,
+        "x-astermon-mail-to": message.to,
+        "x-astermon-mail-time": time,
+        "x-astermon-mail-signature": signature,
       },
       body,
     });
@@ -62,7 +62,7 @@ export default {
     } else if (answer.status === 413) {
       message.setReject("Message too large");
     } else if (!answer.ok) {
-      throw new Error(`RAST answered ${answer.status}`);
+      throw new Error(`Astermon answered ${answer.status}`);
     }
   },
 };
@@ -276,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn the_worker_signs_what_rast_checks() {
+    fn the_worker_signs_what_astermon_checks() {
         assert!(WORKER.contains("`${time}\\n${message.from}\\n${message.to}\\n`"));
         for header in [HEADER_FROM, HEADER_TO, HEADER_TIME, HEADER_SIGNATURE] {
             assert!(WORKER.contains(&format!("\"{header}\"")), "{header}");

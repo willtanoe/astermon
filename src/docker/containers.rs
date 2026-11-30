@@ -886,11 +886,11 @@ mod tests {
     #[test]
     fn label_parsing() {
         let labels = parse_labels(
-            "com.docker.compose.project=rast-shop,com.docker.compose.service=web,maintainer=me",
+            "com.docker.compose.project=astermon-shop,com.docker.compose.service=web,maintainer=me",
         );
         assert_eq!(
             labels.get("com.docker.compose.project").map(String::as_str),
-            Some("rast-shop")
+            Some("astermon-shop")
         );
         assert_eq!(
             labels.get("com.docker.compose.service").map(String::as_str),
@@ -901,13 +901,13 @@ mod tests {
 
     #[test]
     fn ps_json_lines_are_normalized() {
-        let output = r#"{"Command":"\"/docker-entrypoint.sh\"","CreatedAt":"2026-11-10 12:00:00 +0000 UTC","ID":"0123456789ab","Image":"nginx:alpine","Labels":"com.docker.compose.project=rast-shop,com.docker.compose.service=web","Mounts":"","Names":"shop-web-1","Networks":"rast-shop_default","Ports":"0.0.0.0:8080->80/tcp","RunningFor":"2 hours ago","Size":"0B","State":"running","Status":"Up 2 hours"}"#;
+        let output = r#"{"Command":"\"/docker-entrypoint.sh\"","CreatedAt":"2026-11-10 12:00:00 +0000 UTC","ID":"0123456789ab","Image":"nginx:alpine","Labels":"com.docker.compose.project=astermon-shop,com.docker.compose.service=web","Mounts":"","Names":"shop-web-1","Networks":"astermon-shop_default","Ports":"0.0.0.0:8080->80/tcp","RunningFor":"2 hours ago","Size":"0B","State":"running","Status":"Up 2 hours"}"#;
         let containers = parse_ps_json(output).unwrap();
         assert_eq!(containers.len(), 1);
         let c = &containers[0];
         assert_eq!(c["name"], "shop-web-1");
         assert_eq!(c["state"], "running");
-        assert_eq!(c["project"], "rast-shop");
+        assert_eq!(c["project"], "astermon-shop");
         assert_eq!(c["service"], "web");
         assert_eq!(c["ports"][0]["hostPort"], 8080);
         assert!(parse_ps_json("not json\n").unwrap().is_empty());
@@ -1099,13 +1099,13 @@ mod tests {
     #[test]
     fn volumes_are_parsed_with_compose_project() {
         let anon = "a".repeat(64);
-        let first = r#"{"Driver":"local","Labels":"com.docker.compose.project=rast-shop,com.docker.compose.volume=data","Mountpoint":"/var/lib/docker/volumes/rast-shop_data/_data","Name":"rast-shop_data","Scope":"local"}"#;
+        let first = r#"{"Driver":"local","Labels":"com.docker.compose.project=astermon-shop,com.docker.compose.volume=data","Mountpoint":"/var/lib/docker/volumes/astermon-shop_data/_data","Name":"astermon-shop_data","Scope":"local"}"#;
         let output = format!(
             "{first}\n{{\"Driver\":\"local\",\"Labels\":\"\",\"Mountpoint\":\"\",\"Name\":\"{anon}\",\"Scope\":\"local\"}}\n"
         );
         let volumes = parse_volumes_json(&output);
         assert_eq!(volumes.len(), 2);
-        assert_eq!(volumes[0]["project"], "rast-shop");
+        assert_eq!(volumes[0]["project"], "astermon-shop");
         assert_eq!(volumes[0]["anonymous"], false);
         assert_eq!(volumes[1]["anonymous"], true);
     }

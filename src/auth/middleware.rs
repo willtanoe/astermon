@@ -85,7 +85,7 @@ pub async fn require_auth(
     // other API — enforced server-side, not only by the UI dialog.
     if row.must_change_password && !allowed_during_forced_password_change(req.uri().path()) {
         return Err(AppError::Forbidden(
-            "password change required before using RAST",
+            "password change required before using Astermon",
         ));
     }
 
@@ -161,8 +161,8 @@ pub fn origin_allowed(headers: &HeaderMap, cfg: &crate::config::Config) -> bool 
         if origin == "null" {
             return false;
         }
-        // RAST's own address on this server (an app's window on the server,
-        // host API 3) is RAST too.
+        // Astermon's own address on this server (an app's window on the server,
+        // host API 3) is Astermon too.
         let local = [
             crate::apphost::host_api::local_url(cfg.bind),
             format!("http://localhost:{}", cfg.bind.port()),
@@ -234,7 +234,7 @@ mod tests {
         let cfg = crate::config::Config::from_parts(
             None,
             crate::config::FileConfig {
-                public_url: Some("https://rast.example.com".into()),
+                public_url: Some("https://astermon.example.com".into()),
                 ..Default::default()
             },
             |_| None,
@@ -243,7 +243,7 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(
             header::ORIGIN,
-            HeaderValue::from_static("https://rast.example.com"),
+            HeaderValue::from_static("https://astermon.example.com"),
         );
         assert!(origin_allowed(&headers, &cfg));
         headers.insert(
@@ -251,7 +251,7 @@ mod tests {
             HeaderValue::from_static("https://evil.example.com"),
         );
         assert!(!origin_allowed(&headers, &cfg));
-        // RAST's own address on the server (an app's window there) is RAST.
+        // Astermon's own address on the server (an app's window there) is Astermon.
         let local = format!("http://127.0.0.1:{}", cfg.bind.port());
         headers.insert(header::ORIGIN, HeaderValue::from_str(&local).unwrap());
         assert!(origin_allowed(&headers, &cfg));

@@ -122,7 +122,7 @@ impl Secrets {
     /// Derive a 32-byte subkey for a purpose label.
     fn derive(&self, purpose: &str) -> [u8; 32] {
         let mut h = Sha256::new();
-        h.update(b"rast-subkey-v1");
+        h.update(b"astermon-subkey-v1");
         h.update(self.master);
         h.update(purpose.as_bytes());
         let out = h.finalize();

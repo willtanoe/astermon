@@ -80,7 +80,7 @@ pub struct PackageApp {
     pub name: String,
     pub description: String,
     /// It has no server program: its window does only what the person could
-    /// do with RAST's own API, so every account may open it unless a rule
+    /// do with Astermon's own API, so every account may open it unless a rule
     /// says otherwise. Apps with a server program need an administrator's
     /// grant.
     pub window_only: bool,
@@ -235,7 +235,7 @@ pub fn app_description(app_id: &str) -> String {
         "applications" => "Deploy and manage Docker containers and Compose apps.",
         "launcher" => "Every app you can open, in one folder.",
         "monitor" => "Live CPU, memory, disk and network metrics.",
-        "backup" => "Back up and restore RAST configuration and data on a schedule.",
+        "backup" => "Back up and restore Astermon configuration and data on a schedule.",
         "packages" => "Install and manage apps and verified runtimes.",
         "logs" => "Audit trail of sign-ins, file operations and administrative actions.",
         "controlpanel" => "Profile, users, shared folders, storage and system settings.",
@@ -243,7 +243,7 @@ pub fn app_description(app_id: &str) -> String {
             "Shells: root on this server for administrators, a private sandbox for others."
         }
         "studio" => {
-            "Run, preview and deploy web or desktop apps to /app/<name>, or package them as RAST apps."
+            "Run, preview and deploy web or desktop apps to /app/<name>, or package them as Astermon apps."
         }
         "mail" => "Email on the server's domain: your own address and the shared ones you hold.",
         "agent" => {

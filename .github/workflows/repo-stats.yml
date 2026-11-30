@@ -32,7 +32,7 @@ jobs:
       - name: Generate aggregate badges
         env:
           GH_RELEASE_TOKEN: ${{ github.token }}
-          GH_TRAFFIC_TOKEN: ${{ secrets.RAST_TRAFFIC_TOKEN }}
+          GH_TRAFFIC_TOKEN: ${{ secrets.ASTERMON_TRAFFIC_TOKEN }}
         run: |
           python3 scripts/repo-stats.py \
             --repo "$GITHUB_REPOSITORY" \

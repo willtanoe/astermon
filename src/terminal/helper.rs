@@ -3,8 +3,8 @@
 //!
 //! Each shell runs on its own pseudo terminal, owned by a task that keeps its
 //! recent output and forwards it to at most one viewer at a time. What a
-//! shell *is* comes from a [`Launcher`]: `rast terminal helper` (root, from
-//! `rast-terminal.service`) starts login shells of its own account
+//! shell *is* comes from a [`Launcher`]: `astermon terminal helper` (root, from
+//! `astermon-terminal.service`) starts login shells of its own account
 //! ([`HostLauncher`]); the Docker worker starts shells in per-account
 //! sandbox containers (`crate::worker::sandbox`).
 
@@ -102,7 +102,7 @@ impl ShellSpec {
         })
     }
 
-    fn command(&self, rast_user: &str) -> Command {
+    fn command(&self, astermon_user: &str) -> Command {
         let mut command = Command::new(&self.program);
         command
             .args(&self.args)
@@ -116,7 +116,7 @@ impl ShellSpec {
             .env("TERM", "xterm-256color")
             .env("COLORTERM", "truecolor")
             // Who opened it, for prompts and scripts (audit is the server's).
-            .env("RAST_USER", rast_user)
+            .env("ASTERMON_USER", astermon_user)
             .current_dir(if self.home.is_dir() {
                 self.home.as_path()
             } else {
@@ -1251,15 +1251,15 @@ pub async fn serve(
     tokio::time::sleep(Duration::from_millis(300)).await;
 }
 
-/// `rast terminal helper`: run the helper (as root, from rast-terminal.service).
+/// `astermon terminal helper`: run the helper (as root, from astermon-terminal.service).
 pub async fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let socket = socket_path();
-    let peer_name = std::env::var("RAST_TERMINAL_PEER_USER")
+    let peer_name = std::env::var("ASTERMON_TERMINAL_PEER_USER")
         .ok()
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| DEFAULT_PEER_USER.into());
     let peer = passwd_by_name(&peer_name)
-        .ok_or_else(|| format!("account {peer_name} (RAST_TERMINAL_PEER_USER) does not exist"))?;
+        .ok_or_else(|| format!("account {peer_name} (ASTERMON_TERMINAL_PEER_USER) does not exist"))?;
     let shell = ShellSpec::for_current_user()?;
     // SAFETY: geteuid never fails.
     let root = unsafe { libc::geteuid() } == 0;
@@ -1417,7 +1417,7 @@ mod tests {
 
     #[tokio::test]
     async fn commands_run_once_with_their_output_and_time_limit() {
-        let dir = std::env::temp_dir().join(format!("rast-term-run-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("astermon-term-run-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let socket = dir.join("h.sock");
         let _ = std::fs::remove_file(&socket);
@@ -1485,7 +1485,7 @@ mod tests {
 
     #[tokio::test]
     async fn runs_take_environment_variables_kept_out_of_their_text() {
-        let dir = std::env::temp_dir().join(format!("rast-term-env-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("astermon-term-env-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let socket = dir.join("h.sock");
         let _ = std::fs::remove_file(&socket);
@@ -1584,7 +1584,7 @@ mod tests {
 
     #[tokio::test]
     async fn kept_runs_end_and_answer_after_their_asker_went_away() {
-        let dir = std::env::temp_dir().join(format!("rast-term-kept-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("astermon-term-kept-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let socket = dir.join("h.sock");
         let _ = std::fs::remove_file(&socket);
@@ -1605,7 +1605,7 @@ mod tests {
         let client = TerminalClient::new(&socket);
         let marker = dir.join("ran");
         let command = format!("sleep 1; echo done; touch {}", marker.display());
-        // The one who asked goes away (RAST restarting) while it runs.
+        // The one who asked goes away (Astermon restarting) while it runs.
         let asking = {
             let client = client.clone();
             let command = command.clone();
@@ -1684,7 +1684,7 @@ mod tests {
 
     #[tokio::test]
     async fn shells_survive_their_viewer_and_belong_to_their_owner() {
-        let dir = std::env::temp_dir().join(format!("rast-term-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("astermon-term-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let socket = dir.join("h.sock");
         let _ = std::fs::remove_file(&socket);
@@ -1791,7 +1791,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_absent_helper_reads_as_off() {
-        let client = TerminalClient::new("/nonexistent/rast-terminal.sock");
+        let client = TerminalClient::new("/nonexistent/astermon-terminal.sock");
         assert!(matches!(client.status().await, Err(TerminalError::Off)));
     }
 }

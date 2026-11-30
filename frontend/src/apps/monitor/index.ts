@@ -450,7 +450,7 @@ class MonitorApp {
     for (const c of busy) lines.push(`Container ${c.name}: CPU ${formatPercent(c.cpuPercent, 1)}, memory ${formatBytes(c.memoryBytes)}`);
     for (const c of snap?.components ?? []) if (c.status !== "ok") lines.push(`Component ${c.name}: ${c.status}${c.detail ? ` (${c.detail})` : ""}`);
     const reading = lines.length ? `Resource Monitor shows now:\n${lines.map((l) => `- ${l}`).join("\n")}\n\n` : "";
-    return `About my RAST server's resources. ${reading}`;
+    return `About my Astermon server's resources. ${reading}`;
   }
 
   private togglePause(): void {

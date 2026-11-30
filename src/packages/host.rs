@@ -2,7 +2,7 @@
 //!
 //! The target is `<os>-<arch>` (`linux-x86_64`, `linux-aarch64`). For
 //! dynamically linked artifacts the relevant dependency is the C library: the
-//! glibc version is read from the running process (RAST itself is a glibc
+//! glibc version is read from the running process (Astermon itself is a glibc
 //! build), and musl hosts are detected so glibc artifacts are refused there.
 
 use serde::Serialize;
@@ -22,7 +22,7 @@ pub struct HostInfo {
     pub libc: String,
     pub glibc_version: Option<String>,
     pub kernel: Option<String>,
-    pub rast_version: String,
+    pub astermon_version: String,
 }
 
 impl HostInfo {
@@ -48,7 +48,7 @@ impl HostInfo {
             libc: libc.to_string(),
             glibc_version,
             kernel,
-            rast_version: crate::VERSION.to_string(),
+            astermon_version: crate::VERSION.to_string(),
         }
     }
 
@@ -87,11 +87,11 @@ fn musl_present() -> bool {
 
 /// Why a manifest (or one of its artifacts) cannot be installed on `host`.
 pub fn incompatibility(manifest: &Manifest, host: &HostInfo) -> Option<String> {
-    if !version::satisfies_minimum(&host.rast_version, manifest.min_rast_version.as_deref()) {
+    if !version::satisfies_minimum(&host.astermon_version, manifest.min_astermon_version.as_deref()) {
         return Some(format!(
-            "Requires RAST {} or newer; this server runs {}.",
-            manifest.min_rast_version.as_deref().unwrap_or("?"),
-            host.rast_version
+            "Requires Astermon {} or newer; this server runs {}.",
+            manifest.min_astermon_version.as_deref().unwrap_or("?"),
+            host.astermon_version
         ));
     }
     let Some(artifact) = manifest.artifact_for(&host.target) else {
@@ -138,7 +138,7 @@ mod tests {
             libc: if glibc.is_some() { "glibc" } else { "musl" }.into(),
             glibc_version: glibc.map(str::to_string),
             kernel: None,
-            rast_version: "0.5.0".into(),
+            astermon_version: "0.5.0".into(),
         }
     }
 
@@ -164,9 +164,9 @@ mod tests {
         let arm = incompatibility(&m, &host("linux-aarch64", Some("2.39"))).unwrap();
         assert!(arm.contains("linux-x86_64"), "{arm}");
 
-        v["minRastVersion"] = "9.0.0".into();
+        v["minAstermonVersion"] = "9.0.0".into();
         let future = parse(&serde_json::to_vec(&v).unwrap()).unwrap();
         let msg = incompatibility(&future, &host("linux-x86_64", Some("2.39"))).unwrap();
-        assert!(msg.contains("RAST 9.0.0"), "{msg}");
+        assert!(msg.contains("Astermon 9.0.0"), "{msg}");
     }
 }

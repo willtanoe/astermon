@@ -40,7 +40,7 @@ use crate::{
 };
 
 const INSPECTION_TTL_MS: i64 = 30 * 60 * 1000;
-/// How often RAST looks whether the published catalog changed.
+/// How often Astermon looks whether the published catalog changed.
 const CATALOG_WATCH: Duration = Duration::from_secs(3 * 60);
 /// "Installed by" of a version recorded again from its files on disk.
 const RECOVERED_BY: &str = "App Center (recovered)";
@@ -155,7 +155,7 @@ pub struct InstalledView {
     pub path: String,
     pub executables: Vec<ExecutablePath>,
     pub is_default: bool,
-    /// `ok` or `missing` (files removed outside RAST).
+    /// `ok` or `missing` (files removed outside Astermon).
     pub status: String,
     pub installed_at: i64,
     pub installed_by: String,
@@ -196,7 +196,7 @@ pub struct UpdateView {
     pub from: String,
     pub to: String,
     pub revision: u32,
-    /// The installed version this replaces is the RAST default.
+    /// The installed version this replaces is the Astermon default.
     pub replaces_default: bool,
     /// `from` is the system's own runtime (apt or manual install); the update
     /// is installed next to it.
@@ -580,7 +580,7 @@ impl PackageManager {
 
     /// Record again the versions App Center installed that its database no
     /// longer lists (a database restored from an older backup, a rollback of
-    /// RAST): their files, and the commands a terminal runs, are still there.
+    /// Astermon): their files, and the commands a terminal runs, are still there.
     /// A tree qualifies only when its install marker names exactly the
     /// archives the signed catalog lists for this server and its checks pass
     /// where it is; anything else is left alone. When the package has no
@@ -1470,7 +1470,7 @@ impl PackageManager {
                 kind: "github-release".into(),
                 label: "Third-party · approved GitHub source".into(),
                 detail: format!(
-                    "Installed from a release of {} approved by an administrator; artifacts are pinned to that release and their SHA-256. RAST does not vouch for the publisher.",
+                    "Installed from a release of {} approved by an administrator; artifacts are pinned to that release and their SHA-256. Astermon does not vouch for the publisher.",
                     row.and_then(|r| r.source_repo.clone()).unwrap_or_default()
                 ),
             }
@@ -1805,7 +1805,7 @@ impl PackageManager {
         }
         let catalog = self.current_catalog().ok_or_else(|| {
             AppError::unavailable(
-                "Load the official package catalog first (Check for updates): RAST uses it to make sure an imported package does not take an official package id or command name.",
+                "Load the official package catalog first (Check for updates): Astermon uses it to make sure an imported package does not take an official package id or command name.",
             )
         })?;
         if catalog.package(&manifest.id).is_some() {
@@ -1885,7 +1885,7 @@ impl PackageManager {
                     manifest.name,
                     manifest.version,
                     if became_default {
-                        " · RAST default"
+                        " · Astermon default"
                     } else {
                         ""
                     }
@@ -1957,7 +1957,7 @@ impl PackageManager {
         // Imported packages are third-party code: their checks must run
         // under Landlock (see `sandbox`).
         let untrusted = source != "official";
-        // An app runs a server with RAST's own rights and loads code into
+        // An app runs a server with Astermon's own rights and loads code into
         // every account's desktop: only the signed official catalog ships
         // them.
         if untrusted && manifest.package_type == "app" {
@@ -2026,7 +2026,7 @@ impl PackageManager {
         recorded?;
         let mut activation = None;
         if make_default {
-            ctx.progress(0, 0, "Making it the RAST default").await;
+            ctx.progress(0, 0, "Making it the Astermon default").await;
             activation = Some(self.activate_version(&manifest.id, &manifest.version).await.map_err(|e| {
                 AppError::bad_request(format!(
                     "{} {} was installed, but making it the default failed (the previous default is unchanged): {}",
@@ -2253,7 +2253,7 @@ impl PackageManager {
         if is_default {
             if versions.len() > 1 {
                 return refuse(format!(
-                    "{} {version} is the RAST default. Make another version the default{} first.",
+                    "{} {version} is the Astermon default. Make another version the default{} first.",
                     row.name,
                     if self.system_install(id).is_some_and(|s| s.on_path) {
                         " (or use the system version)"

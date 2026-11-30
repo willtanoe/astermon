@@ -70,7 +70,7 @@ function fakeApi() {
       sent.push({
         body: JSON.parse(JSON.stringify(body)) as SavedSession,
         keepalive: Boolean(options.keepalive),
-        origin: options.headers?.["X-RAST-Desktop"],
+        origin: options.headers?.["X-Astermon-Desktop"],
       });
       if (hold) await hold;
       if (fail) throw new Error("offline");

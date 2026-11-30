@@ -2687,7 +2687,7 @@ button.pkg-pill {
   object-fit: contain;
 }
 
-/* RAST's own apps keep their app icon on a plain tile. */
+/* Astermon's own apps keep their app icon on a plain tile. */
 .pkg-icon.is-app {
   background: var(--surface);
   border: 1px solid var(--border);

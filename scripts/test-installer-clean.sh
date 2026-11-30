@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Clean-environment installer test for RAST.
+# Clean-environment installer test for Astermon.
 #
 # Builds a local release-like artifact set (frontend + release binary + installer
 # assets), then runs `installer/install.sh` inside a throwaway systemd container
@@ -39,7 +39,7 @@ ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
 
 VERSION=""
 MODE="auto"
-IMAGE="rast-installer-test:systemd"
+IMAGE="astermon-installer-test:systemd"
 REBUILD_IMAGE=0
 SKIP_BUILD=0
 SKIP_FRONTEND=0
@@ -113,18 +113,18 @@ cleanup() {
                 tail -n 30 "$WORK/container.log" >>"$EVIDENCE" || true
             fi
             if [[ "$EFFECTIVE_MODE" == "systemd" ]]; then
-                "${DOCKER[@]}" exec "$CONTAINER" journalctl -u rast.service --no-pager -n 80 \
-                    >"$WORK/rast-journal.log" 2>&1 || true
-                if [[ -s "$WORK/rast-journal.log" ]]; then
-                    record "--- rast.service journal (tail) ---"
-                    tail -n 40 "$WORK/rast-journal.log" >>"$EVIDENCE" || true
+                "${DOCKER[@]}" exec "$CONTAINER" journalctl -u astermon.service --no-pager -n 80 \
+                    >"$WORK/astermon-journal.log" 2>&1 || true
+                if [[ -s "$WORK/astermon-journal.log" ]]; then
+                    record "--- astermon.service journal (tail) ---"
+                    tail -n 40 "$WORK/astermon-journal.log" >>"$EVIDENCE" || true
                 fi
             else
-                "${DOCKER[@]}" exec "$CONTAINER" sh -c 'cat /var/log/rast-fake.log 2>/dev/null; echo "--- fake-systemctl ---"; cat /var/log/fake-systemctl.log 2>/dev/null' \
-                    >"$WORK/rast-fallback.log" 2>&1 || true
-                if [[ -s "$WORK/rast-fallback.log" ]]; then
+                "${DOCKER[@]}" exec "$CONTAINER" sh -c 'cat /var/log/astermon-fake.log 2>/dev/null; echo "--- fake-systemctl ---"; cat /var/log/fake-systemctl.log 2>/dev/null' \
+                    >"$WORK/astermon-fallback.log" 2>&1 || true
+                if [[ -s "$WORK/astermon-fallback.log" ]]; then
                     record "--- fallback service/systemctl log (tail) ---"
-                    tail -n 40 "$WORK/rast-fallback.log" >>"$EVIDENCE" || true
+                    tail -n 40 "$WORK/astermon-fallback.log" >>"$EVIDENCE" || true
                 fi
             fi
         fi
@@ -285,7 +285,7 @@ build_image() {
         log "reusing Docker image $IMAGE"
         return 0
     fi
-    if [[ "$IMAGE" != "rast-installer-test:systemd" ]]; then
+    if [[ "$IMAGE" != "astermon-installer-test:systemd" ]]; then
         "${DOCKER[@]}" image inspect "$IMAGE" >/dev/null 2>&1 ||
             die "image $IMAGE is not present locally; pull/build it first or use the default test image"
         return 0
@@ -295,7 +295,7 @@ build_image() {
     mkdir -p "$dir"
     cat >"$dir/Dockerfile" <<'DOCKERFILE'
 # Throwaway systemd image used by scripts/test-installer-clean.sh.
-# Based on the official Ubuntu image; RAST itself is installed by the script.
+# Based on the official Ubuntu image; Astermon itself is installed by the script.
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive container=docker
 RUN apt-get update \
@@ -321,7 +321,7 @@ detect_version() {
 
 stage_artifacts() {
     local asset
-    asset="rast-linux-$(arch_asset)"
+    asset="astermon-linux-$(arch_asset)"
     RELEASES="$WORK/releases/v$VERSION"
     mkdir -p "$RELEASES"
     local binary="$1"
@@ -329,11 +329,11 @@ stage_artifacts() {
     chmod 0755 "$RELEASES/$asset"
     cp -- "$ROOT/installer/install.sh" "$RELEASES/install.sh"
     cp -- "$ROOT/installer/uninstall.sh" "$RELEASES/uninstall.sh"
-    cp -- "$ROOT/deploy/rast.toml.example" "$RELEASES/rast.toml.example"
+    cp -- "$ROOT/deploy/astermon.toml.example" "$RELEASES/astermon.toml.example"
     chmod 0755 "$RELEASES/install.sh" "$RELEASES/uninstall.sh"
     (
         cd "$RELEASES"
-        sha256sum "$asset" install.sh uninstall.sh rast.toml.example >SHA256SUMS
+        sha256sum "$asset" install.sh uninstall.sh astermon.toml.example >SHA256SUMS
     )
     log "staged release artifacts in $RELEASES"
 }
@@ -366,8 +366,8 @@ build_artifacts() {
         cd "$ROOT"
         cargo build --release --locked
     )
-    [[ -x "$ROOT/target/release/rast" ]] || die "target/release/rast was not produced"
-    stage_artifacts "$ROOT/target/release/rast"
+    [[ -x "$ROOT/target/release/astermon" ]] || die "target/release/astermon was not produced"
+    stage_artifacts "$ROOT/target/release/astermon"
 }
 
 stage_from_artifacts() {
@@ -376,7 +376,7 @@ stage_from_artifacts() {
     [[ -d "$src" ]] || die "artifacts directory not found: $src"
     src=$(cd -- "$src" && pwd)
     local asset
-    asset="rast-linux-$(arch_asset)"
+    asset="astermon-linux-$(arch_asset)"
     local required=("$asset" install.sh uninstall.sh SHA256SUMS)
     local f
     for f in "${required[@]}"; do
@@ -385,15 +385,15 @@ stage_from_artifacts() {
     RELEASES="$WORK/releases/v$VERSION"
     mkdir -p "$RELEASES"
     cp -a -- "$src/$asset" "$src/install.sh" "$src/uninstall.sh" "$RELEASES/"
-    if [[ -f "$src/rast.toml.example" ]]; then
-        cp -a -- "$src/rast.toml.example" "$RELEASES/"
+    if [[ -f "$src/astermon.toml.example" ]]; then
+        cp -a -- "$src/astermon.toml.example" "$RELEASES/"
     else
-        cp -a -- "$ROOT/deploy/rast.toml.example" "$RELEASES/"
+        cp -a -- "$ROOT/deploy/astermon.toml.example" "$RELEASES/"
     fi
     chmod 0755 "$RELEASES/install.sh" "$RELEASES/uninstall.sh" "$RELEASES/$asset"
     (
         cd "$RELEASES"
-        sha256sum "$asset" install.sh uninstall.sh rast.toml.example >SHA256SUMS
+        sha256sum "$asset" install.sh uninstall.sh astermon.toml.example >SHA256SUMS
     )
     log "staged release artifacts from $src into $RELEASES"
 }
@@ -462,10 +462,10 @@ start_stub_container() {
     "${DOCKER[@]}" exec "$CONTAINER" sh -c '
         set -e
         mkdir -p /run/systemd/system /var/log
-        cat > /usr/local/bin/rast-fake-systemctl <<"STUB"
+        cat > /usr/local/bin/astermon-fake-systemctl <<"STUB"
 #!/bin/sh
 # Minimal systemctl stand-in for the container fallback test. It records calls
-# and can start/stop the real RAST server so that the installer health check,
+# and can start/stop the real Astermon server so that the installer health check,
 # login API and reinstall/uninstall flows can still be exercised.
 log=/var/log/fake-systemctl.log
 echo "systemctl $*" >>"$log" 2>/dev/null || true
@@ -478,29 +478,29 @@ done
 verb=${1:-}
 case "$verb" in
     is-active)
-        if [ -f /run/fake-rast.pid ] && kill -0 "$(cat /run/fake-rast.pid)" 2>/dev/null; then
+        if [ -f /run/fake-astermon.pid ] && kill -0 "$(cat /run/fake-astermon.pid)" 2>/dev/null; then
             exit 0
         fi
         exit 3
         ;;
     is-enabled)
-        [ -f /etc/systemd/system/rast.service ] && exit 0
+        [ -f /etc/systemd/system/astermon.service ] && exit 0
         exit 1
         ;;
     start | restart)
-        if [ "$unit" = "rast.service" ]; then
-            pkill -u rast -x rast >/dev/null 2>&1 || true
-            rm -f /run/fake-rast.pid
+        if [ "$unit" = "astermon.service" ]; then
+            pkill -u astermon -x astermon >/dev/null 2>&1 || true
+            rm -f /run/fake-astermon.pid
             sleep 0.2
-            sudo -u rast /usr/local/bin/rast serve >/var/log/rast-fake.log 2>&1 &
-            echo $! >/run/fake-rast.pid
+            sudo -u astermon /usr/local/bin/astermon serve >/var/log/astermon-fake.log 2>&1 &
+            echo $! >/run/fake-astermon.pid
             sleep 1
         fi
         exit 0
         ;;
     stop | disable)
-        pkill -u rast -x rast >/dev/null 2>&1 || true
-        rm -f /run/fake-rast.pid
+        pkill -u astermon -x astermon >/dev/null 2>&1 || true
+        rm -f /run/fake-astermon.pid
         exit 0
         ;;
     *)
@@ -508,8 +508,8 @@ case "$verb" in
         ;;
 esac
 STUB
-        chmod 0755 /usr/local/bin/rast-fake-systemctl
-        mv /usr/local/bin/rast-fake-systemctl /usr/bin/systemctl
+        chmod 0755 /usr/local/bin/astermon-fake-systemctl
+        mv /usr/local/bin/astermon-fake-systemctl /usr/bin/systemctl
         # A no-op wrapper used by the uninstaller/service management paths.
         touch /var/log/fake-systemctl.log
     '
@@ -517,7 +517,7 @@ STUB
 }
 
 start_container() {
-    CONTAINER="rast-installer-clean-$$-$(date +%s)"
+    CONTAINER="astermon-installer-clean-$$-$(date +%s)"
     EFFECTIVE_MODE=$MODE
     if [[ "$MODE" == "systemd" ]]; then
         start_systemd_container || die "could not start a systemd-enabled container (see log above)"
@@ -534,7 +534,7 @@ start_container() {
     fi
     log "systemd-in-container unavailable; falling back to stubbed-systemctl verification"
     "${DOCKER[@]}" rm -f "$CONTAINER" >/dev/null 2>&1 || true
-    CONTAINER="rast-installer-clean-$$-$(date +%s)"
+    CONTAINER="astermon-installer-clean-$$-$(date +%s)"
     EFFECTIVE_MODE="stub"
     start_stub_container || die "could not start the fallback container"
 }
@@ -605,7 +605,7 @@ run_installer() {
             exec_cmd+=(-e "GH_TOKEN=${GH_TOKEN}")
         fi
     fi
-    exec_cmd+=("$CONTAINER" env RAST_RELEASE_BASE_URL=file:///releases RAST_VERSION="$VERSION" \
+    exec_cmd+=("$CONTAINER" env ASTERMON_RELEASE_BASE_URL=file:///releases ASTERMON_VERSION="$VERSION" \
         sh "$CONTAINER_RELEASES/install.sh" "${args[@]}")
     "${exec_cmd[@]}" >"$outfile" 2>&1
 }
@@ -616,53 +616,53 @@ run_installer() {
 common_checks() {
     record "--- static installation checks ---"
 
-    check_sh "system user rast exists" 'id -u rast >/dev/null 2>&1'
-    check_value "rast primary group is rast" "rast" "$(capture_sh 'id -gn rast')"
-    check_value "rast login shell is nologin" "/usr/sbin/nologin" "$(capture_sh 'getent passwd rast | cut -d: -f7')"
-    check_value "rast home directory is /nonexistent" "/nonexistent" "$(capture_sh 'getent passwd rast | cut -d: -f6')"
-    check_sh "group rast exists" 'getent group rast >/dev/null'
-    check_sh "worker account not created (no Docker present)" '! id rast-worker >/dev/null 2>&1'
+    check_sh "system user astermon exists" 'id -u astermon >/dev/null 2>&1'
+    check_value "astermon primary group is astermon" "astermon" "$(capture_sh 'id -gn astermon')"
+    check_value "astermon login shell is nologin" "/usr/sbin/nologin" "$(capture_sh 'getent passwd astermon | cut -d: -f7')"
+    check_value "astermon home directory is /nonexistent" "/nonexistent" "$(capture_sh 'getent passwd astermon | cut -d: -f6')"
+    check_sh "group astermon exists" 'getent group astermon >/dev/null'
+    check_sh "worker account not created (no Docker present)" '! id astermon-worker >/dev/null 2>&1'
 
-    check_value "binary mode/owner" "755 root:root" "$(capture_sh 'stat -c "%a %U:%G" /usr/local/bin/rast')"
+    check_value "binary mode/owner" "755 root:root" "$(capture_sh 'stat -c "%a %U:%G" /usr/local/bin/astermon')"
     local version_out
-    version_out=$(capture_sh '/usr/local/bin/rast version')
-    check_contains "installed version is $VERSION" "RAST $VERSION" "$version_out"
+    version_out=$(capture_sh '/usr/local/bin/astermon version')
+    check_contains "installed version is $VERSION" "Astermon $VERSION" "$version_out"
 
-    check_value "config mode/owner" "640 root:rast" "$(capture_sh 'stat -c "%a %U:%G" /etc/rast/rast.toml')"
-    check_contains "config bind address" 'bind = "127.0.0.1:8720"' "$(capture_sh 'cat /etc/rast/rast.toml')"
-    check_contains "config docker_enabled=false" "docker_enabled = false" "$(capture_sh 'cat /etc/rast/rast.toml')"
-    check_value "data dir mode/owner" "750 rast:rast" "$(capture_sh 'stat -c "%a %U:%G" /var/lib/rast')"
-    check_value "storage dir mode/owner" "755 rast:rast" "$(capture_sh 'stat -c "%a %U:%G" /srv/rast')"
-    check_value "storage homes mode/owner" "755 rast:rast" "$(capture_sh 'stat -c "%a %U:%G" /srv/rast/homes')"
-    check_value "storage shared mode/owner" "755 rast:rast" "$(capture_sh 'stat -c "%a %U:%G" /srv/rast/shared')"
-    check_value "trash dir mode/owner" "700 rast:rast" "$(capture_sh 'stat -c "%a %U:%G" /srv/rast/.trash')"
+    check_value "config mode/owner" "640 root:astermon" "$(capture_sh 'stat -c "%a %U:%G" /etc/astermon/astermon.toml')"
+    check_contains "config bind address" 'bind = "127.0.0.1:8720"' "$(capture_sh 'cat /etc/astermon/astermon.toml')"
+    check_contains "config docker_enabled=false" "docker_enabled = false" "$(capture_sh 'cat /etc/astermon/astermon.toml')"
+    check_value "data dir mode/owner" "750 astermon:astermon" "$(capture_sh 'stat -c "%a %U:%G" /var/lib/astermon')"
+    check_value "storage dir mode/owner" "755 astermon:astermon" "$(capture_sh 'stat -c "%a %U:%G" /srv/astermon')"
+    check_value "storage homes mode/owner" "755 astermon:astermon" "$(capture_sh 'stat -c "%a %U:%G" /srv/astermon/homes')"
+    check_value "storage shared mode/owner" "755 astermon:astermon" "$(capture_sh 'stat -c "%a %U:%G" /srv/astermon/shared')"
+    check_value "trash dir mode/owner" "700 astermon:astermon" "$(capture_sh 'stat -c "%a %U:%G" /srv/astermon/.trash')"
     if [[ "$EFFECTIVE_MODE" == "stub" ]]; then
         # Fallback mode starts the server outside systemd (no UMask=0027).
-        check_value "database owner" "rast:rast" "$(capture_sh 'stat -c "%U:%G" /var/lib/rast/rast.db')"
+        check_value "database owner" "astermon:astermon" "$(capture_sh 'stat -c "%U:%G" /var/lib/astermon/astermon.db')"
     else
-        check_value "database mode/owner" "640 rast:rast" "$(capture_sh 'stat -c "%a %U:%G" /var/lib/rast/rast.db')"
+        check_value "database mode/owner" "640 astermon:astermon" "$(capture_sh 'stat -c "%a %U:%G" /var/lib/astermon/astermon.db')"
     fi
-    check_value "secret.key mode" "600" "$(capture_sh 'stat -c "%a" /var/lib/rast/secret.key')"
+    check_value "secret.key mode" "600" "$(capture_sh 'stat -c "%a" /var/lib/astermon/secret.key')"
 
-    check_value "service unit mode/owner" "644 root:root" "$(capture_sh 'stat -c "%a %U:%G" /etc/systemd/system/rast.service')"
-    check_sh "worker unit not installed (no Docker present)" 'test ! -f /etc/systemd/system/rast-worker.service'
-    check_contains "unit starts rast serve" "ExecStart=/usr/local/bin/rast serve" "$(capture_sh 'cat /etc/systemd/system/rast.service')"
+    check_value "service unit mode/owner" "644 root:root" "$(capture_sh 'stat -c "%a %U:%G" /etc/systemd/system/astermon.service')"
+    check_sh "worker unit not installed (no Docker present)" 'test ! -f /etc/systemd/system/astermon-worker.service'
+    check_contains "unit starts astermon serve" "ExecStart=/usr/local/bin/astermon serve" "$(capture_sh 'cat /etc/systemd/system/astermon.service')"
 
     check_contains "healthz returns ok" "ok" "$(capture_sh 'curl -fsS --max-time 5 http://127.0.0.1:8720/healthz')"
-    check_contains "status --json reports version" "\"version\": \"$VERSION\"" "$(capture_sh 'sudo -u rast /usr/local/bin/rast status --json')"
+    check_contains "status --json reports version" "\"version\": \"$VERSION\"" "$(capture_sh 'sudo -u astermon /usr/local/bin/astermon status --json')"
 }
 
 systemd_checks() {
     record "--- systemd checks ---"
-    check_value "rast.service is enabled" "enabled" "$(capture_sh 'systemctl is-enabled rast.service')"
-    check_value "rast.service is active" "active" "$(capture_sh 'systemctl is-active rast.service')"
-    check_sh "enable symlink exists" 'test -L /etc/systemd/system/multi-user.target.wants/rast.service'
+    check_value "astermon.service is enabled" "enabled" "$(capture_sh 'systemctl is-enabled astermon.service')"
+    check_value "astermon.service is active" "active" "$(capture_sh 'systemctl is-active astermon.service')"
+    check_sh "enable symlink exists" 'test -L /etc/systemd/system/multi-user.target.wants/astermon.service'
     local main_pid
-    main_pid=$(capture_sh 'systemctl show -p MainPID --value rast.service')
+    main_pid=$(capture_sh 'systemctl show -p MainPID --value astermon.service')
     if [[ "${main_pid:-0}" =~ ^[0-9]+$ && "${main_pid:-0}" -gt 0 ]]; then
-        pass "rast.service has a main process (pid $main_pid)"
+        pass "astermon.service has a main process (pid $main_pid)"
     else
-        fail "rast.service has a main process" "MainPID='${main_pid:-empty}'"
+        fail "astermon.service has a main process" "MainPID='${main_pid:-empty}'"
     fi
 }
 
@@ -671,19 +671,19 @@ stub_checks() {
     local log_text
     log_text=$(capture_sh 'cat /var/log/fake-systemctl.log')
     check_contains "installer called systemctl daemon-reload" "daemon-reload" "$log_text"
-    check_contains "installer called systemctl enable rast.service" "enable rast.service" "$log_text"
-    check_contains "installer called systemctl start rast.service" "start rast.service" "$log_text"
-    check_sh "fallback RAST process is running as rast" 'pgrep -u rast -x rast >/dev/null'
+    check_contains "installer called systemctl enable astermon.service" "enable astermon.service" "$log_text"
+    check_contains "installer called systemctl start astermon.service" "start astermon.service" "$log_text"
+    check_sh "fallback Astermon process is running as astermon" 'pgrep -u astermon -x astermon >/dev/null'
 }
 
 login_checks() {
     record "--- account and HTTP login checks ---"
     local password="CleanTestPassw0rd123"
     check_sh "admin account created via CLI" \
-        "printf '%s\n' '$password' | sudo -u rast /usr/local/bin/rast user create-admin admin --password-stdin"
+        "printf '%s\n' '$password' | sudo -u astermon /usr/local/bin/astermon user create-admin admin --password-stdin"
 
     local login_code
-    login_code=$(capture_sh "curl -sS -o /tmp/login.json -w '%{http_code}' -c /tmp/rast-cookies \
+    login_code=$(capture_sh "curl -sS -o /tmp/login.json -w '%{http_code}' -c /tmp/astermon-cookies \
         -H 'Content-Type: application/json' \
         -d '{\"username\":\"admin\",\"password\":\"$password\"}' \
         http://127.0.0.1:8720/api/auth/login")
@@ -691,16 +691,16 @@ login_checks() {
     check_contains "login response contains csrfToken" '"csrfToken"' "$(capture_sh 'cat /tmp/login.json')"
     check_contains "login response contains admin user" '"username":"admin"' "$(capture_sh 'cat /tmp/login.json')"
     check_contains "GET /api/auth/me works with session cookie" '"username":"admin"' \
-        "$(capture_sh 'curl -fsS -b /tmp/rast-cookies http://127.0.0.1:8720/api/auth/me')"
+        "$(capture_sh 'curl -fsS -b /tmp/astermon-cookies http://127.0.0.1:8720/api/auth/me')"
     check_value "mutation without CSRF token is rejected" "403" \
-        "$(capture_sh "curl -sS -o /dev/null -w '%{http_code}' -b /tmp/rast-cookies -X POST http://127.0.0.1:8720/api/auth/logout")"
+        "$(capture_sh "curl -sS -o /dev/null -w '%{http_code}' -b /tmp/astermon-cookies -X POST http://127.0.0.1:8720/api/auth/logout")"
 
     local csrf
     csrf=$(capture_sh "sed -n 's/.*\"csrfToken\":\"\\([^\"]*\\)\".*/\\1/p' /tmp/login.json | head -n 1")
     if [[ -n "$csrf" ]]; then
         pass "CSRF token extracted from login response"
         check_sh "mutation with CSRF token succeeds" \
-            "curl -sS -o /dev/null -w '%{http_code}' -b /tmp/rast-cookies -H 'X-CSRF-Token: $csrf' -X POST http://127.0.0.1:8720/api/auth/logout | grep -Eq '^(200|204)$'"
+            "curl -sS -o /dev/null -w '%{http_code}' -b /tmp/astermon-cookies -H 'X-CSRF-Token: $csrf' -X POST http://127.0.0.1:8720/api/auth/logout | grep -Eq '^(200|204)$'"
     else
         fail "CSRF token extracted from login response"
     fi
@@ -709,9 +709,9 @@ login_checks() {
 idempotent_reinstall_checks() {
     record "--- idempotent reinstall checks ---"
     check_sh "write marker files" \
-        'echo keep > /var/lib/rast/installer-test-marker && chown rast:rast /var/lib/rast/installer-test-marker && echo keep > /etc/rast/installer-test-marker'
+        'echo keep > /var/lib/astermon/installer-test-marker && chown astermon:astermon /var/lib/astermon/installer-test-marker && echo keep > /etc/astermon/installer-test-marker'
     local config_sum_before
-    config_sum_before=$(capture_sh 'sha256sum /etc/rast/rast.toml | cut -d" " -f1')
+    config_sum_before=$(capture_sh 'sha256sum /etc/astermon/astermon.toml | cut -d" " -f1')
 
     local out="$WORK/reinstall.log"
     if run_installer "$out"; then
@@ -724,14 +724,14 @@ idempotent_reinstall_checks() {
         sed -e 's/^/      /' "$out" | tail -n 30 >>"$EVIDENCE" || true
     fi
 
-    check_sh "reinstall kept /var/lib/rast marker" 'test -f /var/lib/rast/installer-test-marker'
-    check_sh "reinstall kept /etc/rast marker" 'test -f /etc/rast/installer-test-marker'
+    check_sh "reinstall kept /var/lib/astermon marker" 'test -f /var/lib/astermon/installer-test-marker'
+    check_sh "reinstall kept /etc/astermon marker" 'test -f /etc/astermon/installer-test-marker'
     local config_sum_after
-    config_sum_after=$(capture_sh 'sha256sum /etc/rast/rast.toml | cut -d" " -f1')
-    check_value "reinstall did not rewrite rast.toml" "$config_sum_before" "$config_sum_after"
+    config_sum_after=$(capture_sh 'sha256sum /etc/astermon/astermon.toml | cut -d" " -f1')
+    check_value "reinstall did not rewrite astermon.toml" "$config_sum_before" "$config_sum_after"
     check_contains "healthz ok after reinstall" "ok" "$(capture_sh 'curl -fsS --max-time 5 http://127.0.0.1:8720/healthz')"
-    check_contains "version unchanged after reinstall" "RAST $VERSION" "$(capture_sh '/usr/local/bin/rast version')"
-    check_sh "database preserved after reinstall" 'test -s /var/lib/rast/rast.db'
+    check_contains "version unchanged after reinstall" "Astermon $VERSION" "$(capture_sh '/usr/local/bin/astermon version')"
+    check_sh "database preserved after reinstall" 'test -s /var/lib/astermon/astermon.db'
 }
 
 uninstall_checks() {
@@ -743,12 +743,12 @@ uninstall_checks() {
         fail "uninstaller exits 0" "see $out"
         sed -e 's/^/      /' "$out" | tail -n 30 >>"$EVIDENCE" || true
     fi
-    check_sh "binary removed" 'test ! -e /usr/local/bin/rast'
-    check_sh "rast.service unit removed" 'test ! -e /etc/systemd/system/rast.service'
-    check_sh "configuration kept" 'test -f /etc/rast/rast.toml'
-    check_sh "data directory kept" 'test -f /var/lib/rast/installer-test-marker'
-    check_sh "storage directory kept" 'test -d /srv/rast'
-    check_sh "service accounts kept by default" 'id rast >/dev/null 2>&1'
+    check_sh "binary removed" 'test ! -e /usr/local/bin/astermon'
+    check_sh "astermon.service unit removed" 'test ! -e /etc/systemd/system/astermon.service'
+    check_sh "configuration kept" 'test -f /etc/astermon/astermon.toml'
+    check_sh "data directory kept" 'test -f /var/lib/astermon/installer-test-marker'
+    check_sh "storage directory kept" 'test -d /srv/astermon'
+    check_sh "service accounts kept by default" 'id astermon >/dev/null 2>&1'
     check_sh "service is no longer running" '! curl -fsS --max-time 2 http://127.0.0.1:8720/healthz >/dev/null 2>&1'
 
     record "--- reinstall over preserved data ---"
@@ -762,11 +762,11 @@ uninstall_checks() {
     check_contains "healthz ok after reinstall over preserved data" "ok" \
         "$(capture_sh 'curl -fsS --max-time 5 http://127.0.0.1:8720/healthz')"
     check_contains "existing admin still works after reinstall" '"username":"admin"' \
-        "$(capture_sh "curl -sS -o /tmp/login2.json -w '%{http_code}' -c /tmp/rast-cookies2 \
+        "$(capture_sh "curl -sS -o /tmp/login2.json -w '%{http_code}' -c /tmp/astermon-cookies2 \
             -H 'Content-Type: application/json' \
             -d '{\"username\":\"admin\",\"password\":\"CleanTestPassw0rd123\"}' \
             http://127.0.0.1:8720/api/auth/login >/dev/null; cat /tmp/login2.json")"
-    check_sh "config marker survived reinstall" 'test -f /etc/rast/installer-test-marker'
+    check_sh "config marker survived reinstall" 'test -f /etc/astermon/installer-test-marker'
 
     record "--- purge checks ---"
     local purge_log="$WORK/purge.log"
@@ -776,29 +776,29 @@ uninstall_checks() {
         fail "uninstaller --purge exits 0" "see $purge_log"
         sed -e 's/^/      /' "$purge_log" | tail -n 30 >>"$EVIDENCE" || true
     fi
-    check_sh "/etc/rast removed by --purge" 'test ! -e /etc/rast'
-    check_sh "data directory removed by --purge" 'test ! -e /var/lib/rast'
-    check_sh "storage directory removed by --purge" 'test ! -e /srv/rast'
-    check_sh "binary removed by --purge" 'test ! -e /usr/local/bin/rast'
-    check_sh "service unit removed by --purge" 'test ! -e /etc/systemd/system/rast.service'
-    check_sh "no RAST process left running" '! pgrep -x rast >/dev/null 2>&1'
+    check_sh "/etc/astermon removed by --purge" 'test ! -e /etc/astermon'
+    check_sh "data directory removed by --purge" 'test ! -e /var/lib/astermon'
+    check_sh "storage directory removed by --purge" 'test ! -e /srv/astermon'
+    check_sh "binary removed by --purge" 'test ! -e /usr/local/bin/astermon'
+    check_sh "service unit removed by --purge" 'test ! -e /etc/systemd/system/astermon.service'
+    check_sh "no Astermon process left running" '! pgrep -x astermon >/dev/null 2>&1'
 }
 
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 if [[ -z "$EVIDENCE" ]]; then
-    EVIDENCE=$(mktemp "${TMPDIR:-/tmp}/rast-installer-clean-evidence.XXXXXX.log")
+    EVIDENCE=$(mktemp "${TMPDIR:-/tmp}/astermon-installer-clean-evidence.XXXXXX.log")
 fi
 : >"$EVIDENCE"
 
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/rast-installer-clean.XXXXXX")
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/astermon-installer-clean.XXXXXX")
 
 detect_docker
 detect_version
 CONTAINER_RELEASES="/releases/v$VERSION"
 
-record "RAST clean-environment installer test"
+record "Astermon clean-environment installer test"
 record "date:        $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 record "host:        $(uname -srm)"
 record "version:     $VERSION"

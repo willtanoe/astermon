@@ -5,7 +5,7 @@
 //! per-account app rule) gets shells in **their own container** instead,
 //! started by the Docker worker (`crate::worker::sandbox`):
 //!
-//! * the account's home folder is the only RAST storage inside it, at
+//! * the account's home folder is the only Astermon storage inside it, at
 //!   `/home/<name>`; App Center's runtimes are there read-only;
 //! * the root filesystem is read-only, `/tmp` is a small memory-backed
 //!   folder, and the shell runs as the account that owns the home folders
@@ -41,15 +41,15 @@ use crate::{
 /// The sandbox image recipe.
 pub const DOCKERFILE: &str = include_str!("Dockerfile");
 /// Image repository; the tag is a hash of [`DOCKERFILE`].
-pub const IMAGE_REPO: &str = "rast-shell";
-/// Containers are named `rast-shell-<account id>`.
-pub const CONTAINER_PREFIX: &str = "rast-shell-";
+pub const IMAGE_REPO: &str = "astermon-shell";
+/// Containers are named `astermon-shell-<account id>`.
+pub const CONTAINER_PREFIX: &str = "astermon-shell-";
 /// Label on every sandbox container (`1`).
-pub const LABEL: &str = "rast.shell";
+pub const LABEL: &str = "astermon.shell";
 /// Label with the owning account id.
-pub const LABEL_USER: &str = "rast.shell.user";
+pub const LABEL_USER: &str = "astermon.shell.user";
 /// Label with a hash of how the container was made (recreated on change).
-pub const LABEL_SPEC: &str = "rast.shell.spec";
+pub const LABEL_SPEC: &str = "astermon.shell.spec";
 /// The app id that grants sandboxes to non-administrators.
 pub const APP_ID: &str = "terminal";
 
@@ -73,7 +73,7 @@ pub const OPEN_TIMEOUT: Duration = Duration::from_secs(90);
 /// How long building the image may take (slow downloads included).
 pub const BUILD_TIMEOUT: Duration = Duration::from_secs(45 * 60);
 
-/// `rast-shell:<first 12 hex digits of the Dockerfile's SHA-256>`.
+/// `astermon-shell:<first 12 hex digits of the Dockerfile's SHA-256>`.
 pub fn image_ref() -> String {
     let digest = Sha256::digest(DOCKERFILE.as_bytes());
     format!("{IMAGE_REPO}:{}", &hex::encode(digest)[..12])
@@ -259,16 +259,16 @@ mod tests {
     #[test]
     fn the_image_is_named_after_its_recipe() {
         let image = image_ref();
-        assert!(image.starts_with("rast-shell:"));
-        assert_eq!(image.len(), "rast-shell:".len() + 12);
+        assert!(image.starts_with("astermon-shell:"));
+        assert_eq!(image.len(), "astermon-shell:".len() + 12);
         assert!(DOCKERFILE.contains("FROM ubuntu:24.04"));
     }
 
     #[test]
     fn the_socket_sits_next_to_the_workers() {
         assert_eq!(
-            socket_path(Path::new("/run/rast/worker.sock")),
-            Path::new("/run/rast/shells.sock")
+            socket_path(Path::new("/run/astermon/worker.sock")),
+            Path::new("/run/astermon/shells.sock")
         );
     }
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Verify a staged RAST release directory produced by scripts/build-release.sh
+# Verify a staged Astermon release directory produced by scripts/build-release.sh
 # or downloaded from a GitHub Release.
 #
 # Checks:
 #   * every expected asset exists (both architectures, SHA256SUMS, install.sh,
-#     uninstall.sh; rast.toml.example is optional),
+#     uninstall.sh; astermon.toml.example is optional),
 #   * SHA256SUMS covers every asset and every checksum matches,
 #   * installers are syntactically valid POSIX sh and ShellCheck-clean when
 #     the ShellCheck tool is available,
@@ -26,7 +26,7 @@ DIR="$ROOT/dist"
 EXPECTED_VERSION=""
 RUN_CHECK=1
 VERIFY_ATTESTATIONS=0
-REPO_SLUG="Enricko/rast"
+REPO_SLUG="willtanoe/astermon"
 FAILURES=0
 
 usage() {
@@ -92,13 +92,13 @@ if [[ -z "$EXPECTED_VERSION" ]]; then
     EXPECTED_VERSION=$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)"/\1/p' "$ROOT/Cargo.toml" | head -n 1)
 fi
 
-echo "verify-release: checking $DIR (expected RAST version: $EXPECTED_VERSION)"
+echo "verify-release: checking $DIR (expected Astermon version: $EXPECTED_VERSION)"
 
 # ---------------------------------------------------------------------------
 # Expected assets
 # ---------------------------------------------------------------------------
-REQUIRED=(rast-linux-x86_64 rast-linux-aarch64 SHA256SUMS install.sh uninstall.sh)
-OPTIONAL=(rast.toml.example)
+REQUIRED=(astermon-linux-x86_64 astermon-linux-aarch64 SHA256SUMS install.sh uninstall.sh)
+OPTIONAL=(astermon.toml.example)
 for asset in "${REQUIRED[@]}"; do
     if [[ -f "$DIR/$asset" ]]; then
         ok "asset present: $asset"
@@ -121,7 +121,7 @@ if [[ -f "$DIR/SHA256SUMS" ]]; then
     else
         fail "SHA256SUMS does not match the staged files"
     fi
-    for asset in rast-linux-x86_64 rast-linux-aarch64; do
+    for asset in astermon-linux-x86_64 astermon-linux-aarch64; do
         if ! grep -Eq "[[:space:]]\*?${asset//./\\.}$" "$DIR/SHA256SUMS"; then
             fail "SHA256SUMS has no entry for $asset"
         fi
@@ -161,7 +161,7 @@ for script in install.sh uninstall.sh; do
         fi
     fi
 done
-if [[ -f "$DIR/install.sh" ]] && ! grep -q '^RAST_DEFAULT_VERSION="v' "$DIR/install.sh"; then
+if [[ -f "$DIR/install.sh" ]] && ! grep -q '^ASTERMON_DEFAULT_VERSION="v' "$DIR/install.sh"; then
     echo "verify-release: WARNING: install.sh is not pinned to a release tag; GitHub release assets should be pinned by the release workflow" >&2
 fi
 
@@ -175,7 +175,7 @@ if [[ "$VERIFY_ATTESTATIONS" -eq 1 ]]; then
     elif ! "$GH_BIN" attestation verify --help >/dev/null 2>&1; then
         fail "--attestations requires 'gh attestation verify' (GitHub CLI 2.49+); upgrade gh"
     else
-        for subject in rast-linux-x86_64 rast-linux-aarch64 SHA256SUMS; do
+        for subject in astermon-linux-x86_64 astermon-linux-aarch64 SHA256SUMS; do
             if [[ ! -f "$DIR/$subject" ]]; then
                 fail "attestation subject missing: $subject"
                 continue
@@ -193,12 +193,12 @@ fi
 # Binary smoke test (host architecture only)
 # ---------------------------------------------------------------------------
 case "$(uname -s)-$(uname -m)" in
-    Linux-x86_64) HOST_ASSET=rast-linux-x86_64 ;;
-    Linux-aarch64) HOST_ASSET=rast-linux-aarch64 ;;
+    Linux-x86_64) HOST_ASSET=astermon-linux-x86_64 ;;
+    Linux-aarch64) HOST_ASSET=astermon-linux-aarch64 ;;
     *) HOST_ASSET="" ;;
 esac
 if [[ "$RUN_CHECK" -eq 1 && -n "$HOST_ASSET" && -f "$DIR/$HOST_ASSET" ]]; then
-    tmp_bin=$(mktemp "${TMPDIR:-/tmp}/rast-verify.XXXXXX")
+    tmp_bin=$(mktemp "${TMPDIR:-/tmp}/astermon-verify.XXXXXX")
     cp -- "$DIR/$HOST_ASSET" "$tmp_bin"
     chmod 0755 "$tmp_bin"
     if reported=$("$tmp_bin" version 2>/dev/null | head -n 1 | awk '{print $2}') && [[ -n "$reported" ]]; then

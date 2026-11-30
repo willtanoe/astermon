@@ -1,5 +1,5 @@
 // "Run" an image (Docker Desktop's Run dialog): a name, the ports to publish,
-// volumes and environment, turned into a managed RAST app so it can be
+// volumes and environment, turned into a managed Astermon app so it can be
 // stopped, redeployed and backed up like every other app.
 
 import type { AppContext } from "../../core/app";
@@ -167,7 +167,7 @@ function showDialog(deps: RunDialogDeps, details: ImageDetails): void {
     h("label", { class: "field" }, h("span", { class: "field-label" }, "Name"), nameInput),
     portsBlock,
     more,
-    h("p", { class: "small muted dk-run-note" }, "It runs as a RAST app: start, stop, redeploy and back it up like your other apps."),
+    h("p", { class: "small muted dk-run-note" }, "It runs as a Astermon app: start, stop, redeploy and back it up like your other apps."),
     progress.el,
     status,
     validation,

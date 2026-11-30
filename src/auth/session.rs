@@ -9,8 +9,8 @@ use sqlx::{Row, SqlitePool};
 
 use crate::{db, error::AppResult};
 
-pub const SESSION_COOKIE: &str = "rast_session";
-pub const SESSION_ID_COOKIE: &str = "rast_session_id";
+pub const SESSION_COOKIE: &str = "astermon_session";
+pub const SESSION_ID_COOKIE: &str = "astermon_session_id";
 pub const TOKEN_BYTES: usize = 32;
 /// Sessions are extended on activity but never beyond this absolute lifetime.
 pub const ABSOLUTE_MAX_AGE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
@@ -19,7 +19,7 @@ pub const TOUCH_INTERVAL_MS: i64 = 60_000;
 /// The user agent of a session an app's server opened for an account's
 /// window of an app on the server (host API 3, AI Agent): the account's
 /// Sessions list shows it by this name, and its page shows that one window.
-pub const WINDOW_SESSION_AGENT: &str = "RAST app window on the server";
+pub const WINDOW_SESSION_AGENT: &str = "Astermon app window on the server";
 /// How long such a session lasts at most.
 pub const WINDOW_SESSION_HOURS: i64 = 12;
 

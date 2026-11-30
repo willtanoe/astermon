@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Build a complete, release-ready RAST artifact set into dist/.
+# Build a complete, release-ready Astermon artifact set into dist/.
 #
 # Steps:
 #   1. Build the web frontend with Node.js + npm (embedded by rust-embed).
 #   2. Build the release binary with cargo.
 #   3. Check that the binary reports the version in Cargo.toml.
-#   4. Stage release assets under dist/: rast-linux-<arch>, SHA256SUMS,
-#      install.sh (pinned to this release), uninstall.sh, rast.toml.example.
+#   4. Stage release assets under dist/: astermon-linux-<arch>, SHA256SUMS,
+#      install.sh (pinned to this release), uninstall.sh, astermon.toml.example.
 #
 # The artifact names and the layout of SHA256SUMS are exactly what
 # installer/install.sh expects on GitHub Releases.
@@ -103,7 +103,7 @@ case "$(uname -m)" in
         ;;
 esac
 
-echo "build-release: RAST $VERSION for linux/$ARCH"
+echo "build-release: Astermon $VERSION for linux/$ARCH"
 
 # ---------------------------------------------------------------------------
 # 1. Frontend
@@ -153,7 +153,7 @@ echo "build-release: building cargo release binary"
 # shellcheck disable=SC2086 # CARGO_LOCKED is empty or "--locked"
 cargo build --release $CARGO_LOCKED
 
-BIN="target/release/rast"
+BIN="target/release/astermon"
 [[ -x "$BIN" ]] || {
     echo "build-release: $BIN not found after the build" >&2
     exit 1
@@ -173,22 +173,22 @@ echo "build-release: version self-check passed ($reported)"
 # 4. Stage release assets
 # ---------------------------------------------------------------------------
 mkdir -p "$OUT_DIR"
-STAGE=$(mktemp -d "${TMPDIR:-/tmp}/rast-stage.XXXXXX")
+STAGE=$(mktemp -d "${TMPDIR:-/tmp}/astermon-stage.XXXXXX")
 cleanup() { rm -rf -- "$STAGE"; }
 trap cleanup EXIT
 
-ASSET="rast-linux-$ARCH"
+ASSET="astermon-linux-$ARCH"
 cp -- "$BIN" "$STAGE/$ASSET"
 chmod 0755 "$STAGE/$ASSET"
 
 # Pin the installer's default version so that the install.sh attached to a
 # release always installs that release (and not whatever is newest by then).
-sed "s|^RAST_DEFAULT_VERSION=.*|RAST_DEFAULT_VERSION=\"v$VERSION\"|" \
+sed "s|^ASTERMON_DEFAULT_VERSION=.*|ASTERMON_DEFAULT_VERSION=\"v$VERSION\"|" \
     installer/install.sh >"$STAGE/install.sh"
 chmod 0755 "$STAGE/install.sh"
 cp -- installer/uninstall.sh "$STAGE/uninstall.sh"
 chmod 0755 "$STAGE/uninstall.sh"
-cp -- deploy/rast.toml.example "$STAGE/rast.toml.example"
+cp -- deploy/astermon.toml.example "$STAGE/astermon.toml.example"
 
 # Sanity-check the pinned installer and POSIX syntax before shipping it.
 if ! sh -n "$STAGE/install.sh" || ! sh -n "$STAGE/uninstall.sh"; then
@@ -198,7 +198,7 @@ fi
 
 (
     cd "$STAGE"
-    sha256sum rast-linux-* install.sh uninstall.sh rast.toml.example >SHA256SUMS
+    sha256sum astermon-linux-* install.sh uninstall.sh astermon.toml.example >SHA256SUMS
 )
 
 cp -f -- "$STAGE"/* "$OUT_DIR"/
@@ -207,7 +207,7 @@ echo "build-release: release assets written to $OUT_DIR"
 (
     cd "$OUT_DIR"
     sha256sum --check SHA256SUMS
-    ls -l rast-linux-* install.sh uninstall.sh SHA256SUMS rast.toml.example
+    ls -l astermon-linux-* install.sh uninstall.sh SHA256SUMS astermon.toml.example
 )
 echo
 echo "build-release: done. Verify with scripts/verify-release.sh --dir $OUT_DIR"

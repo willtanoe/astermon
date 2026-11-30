@@ -64,7 +64,7 @@ command -v python3 >/dev/null 2>&1 || {
     exit 1
 }
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/rast-licenses.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/astermon-licenses.XXXXXX")
 cleanup() { rm -rf -- "$work"; }
 trap cleanup EXIT
 
@@ -97,7 +97,7 @@ def crate_url(pkg):
 rows = []
 for pkg in metadata["packages"]:
     if pkg.get("source") is None:
-        # Workspace package (RAST itself, first-party, MIT).
+        # Workspace package (Astermon itself, first-party, MIT).
         continue
     license_id = (pkg.get("license") or "").strip()
     if not license_id:
@@ -114,8 +114,8 @@ lines = []
 lines.append("# Third-party licenses")
 lines.append("")
 lines.append(
-    "RAST itself is MIT licensed (see [LICENSE](../LICENSE)). This file lists the "
-    "third-party Rust crates compiled into the `rast` binary."
+    "Astermon itself is MIT licensed (see [LICENSE](../LICENSE)). This file lists the "
+    "third-party Rust crates compiled into the `astermon` binary."
 )
 lines.append("")
 lines.append(

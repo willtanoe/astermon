@@ -553,7 +553,7 @@ async fn html(
         HeaderValue::from_static("nosniff"),
     );
     headers.insert(
-        "x-rast-remote-images",
+        "x-astermon-remote-images",
         HeaderValue::from_static(if remote { "1" } else { "0" }),
     );
     Ok(response)
@@ -940,14 +940,14 @@ async fn admin_sending_test(
                 .map_err(|_| AppError::internal("the sending address is not valid"))?,
         )
         .to(to.clone())
-        .subject("RAST Mail works")
+        .subject("Astermon Mail works")
         .message_id(Some(format!(
             "<{}@{}>",
             uuid::Uuid::new_v4().simple(),
             domain
         )))
         .date_now()
-        .body("This message came from RAST Mail: sending is set up.\n".to_string())
+        .body("This message came from Astermon Mail: sending is set up.\n".to_string())
         .map_err(|e| AppError::bad_request(e.to_string()))?;
     let raw = dkim::sign(&state, &domain, message.formatted()).await;
     let recipient = to.email.to_string();
@@ -1036,7 +1036,7 @@ async fn admin_dns(State(state): State<AppState>, _admin: AdminUser) -> AppResul
     Ok(Json(dns::records(&state).await?))
 }
 
-/// PUT /api/mail/admin/server — RAST's own mail server (name, port 25).
+/// PUT /api/mail/admin/server — Astermon's own mail server (name, port 25).
 async fn admin_server(
     State(state): State<AppState>,
     admin: AdminUser,
@@ -1064,8 +1064,8 @@ async fn admin_server(
     Ok(Json(admin_json(&state).await?))
 }
 
-/// POST /api/mail/admin/server/port — let RAST listen on ports below 1024
-/// (through the root terminal helper); RAST restarts.
+/// POST /api/mail/admin/server/port — let Astermon listen on ports below 1024
+/// (through the root terminal helper); Astermon restarts.
 async fn admin_port(
     State(state): State<AppState>,
     admin: AdminUser,

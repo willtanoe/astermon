@@ -34,7 +34,7 @@ export function openGithubImport(ctx: AppContext, callbacks: ImportCallbacks): v
     h(
       "p",
       { class: "small muted" },
-      "Paste a repository or release link. RAST resolves it to one release, reads its rast-package.json and checks every artifact against the release assets before anything is downloaded.",
+      "Paste a repository or release link. Astermon resolves it to one release, reads its astermon-package.json and checks every artifact against the release assets before anything is downloaded.",
     ),
     h("div", { class: "pkg-import-row" }, input, inspectBtn),
     error,
@@ -135,8 +135,8 @@ export function openGithubImport(ctx: AppContext, callbacks: ImportCallbacks): v
           h("dd", {}, h("code", { title: p.manifestSha256 }, `sha256 ${shortSha(p.manifestSha256)}`)),
           artifact ? h("dt", {}, "Artifact") : null,
           artifact ? h("dd", {}, `${formatBytes(artifact.size)} · `, h("code", { title: artifact.sha256 }, `sha256 ${shortSha(artifact.sha256)}`)) : null,
-          m.minRastVersion ? h("dt", {}, "Requires") : null,
-          m.minRastVersion ? h("dd", {}, `RAST ${m.minRastVersion} or newer`) : null,
+          m.minAstermonVersion ? h("dt", {}, "Requires") : null,
+          m.minAstermonVersion ? h("dd", {}, `Astermon ${m.minAstermonVersion} or newer`) : null,
         ),
         h("div", { class: "pkg-checks" }, h("div", { class: "pkg-section-title" }, "Verification"), ...p.checks.map(checkRow)),
       ),
@@ -148,7 +148,7 @@ export function openGithubImport(ctx: AppContext, callbacks: ImportCallbacks): v
       banner(
         "warning",
         "Third-party package",
-        `RAST verifies that the files match this release, but it does not review what ${m.publisher.name} publishes. Installing runs the package's own programs on this server: its version checks run during the install (sandboxed, without network or access to RAST's data), and whatever uses the runtime runs them afterwards. Install only from publishers you trust.`,
+        `Astermon verifies that the files match this release, but it does not review what ${m.publisher.name} publishes. Installing runs the package's own programs on this server: its version checks run during the install (sandboxed, without network or access to Astermon's data), and whatever uses the runtime runs them afterwards. Install only from publishers you trust.`,
       ),
     );
     const options = h("div", { class: "col pkg-import-options" });
@@ -169,7 +169,7 @@ export function openGithubImport(ctx: AppContext, callbacks: ImportCallbacks): v
         h("label", { class: "checkbox" }, approve, h("span", {}, `Trust ${p.repo} as a package source for publisher “${m.publisher.id}”`)),
       );
     }
-    options.appendChild(h("label", { class: "checkbox" }, makeDefault, h("span", {}, "Make it the RAST default for this package")));
+    options.appendChild(h("label", { class: "checkbox" }, makeDefault, h("span", {}, "Make it the Astermon default for this package")));
     options.appendChild(h("div", { class: "pkg-import-actions" }, installBtn));
     preview.appendChild(options);
   };

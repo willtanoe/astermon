@@ -246,7 +246,7 @@ export async function renderStorageTab(tab: TabRenderContext): Promise<() => voi
 
   const intro = pageIntro(
     "Capacity & allocations",
-    "Where RAST keeps data, how much space is available and how quotas are distributed across accounts.",
+    "Where Astermon keeps data, how much space is available and how quotas are distributed across accounts.",
   );
   host.appendChild(intro);
 
@@ -260,7 +260,7 @@ export async function renderStorageTab(tab: TabRenderContext): Promise<() => voi
   if (capacityChildren.length === 0) {
     capacityChildren.push(h("div", { class: "muted small" }, "Capacity information is unavailable."));
   }
-  grid.appendChild(card({ title: "Capacity", subtitle: "Filesystem utilisation for RAST directories", children: capacityChildren }));
+  grid.appendChild(card({ title: "Capacity", subtitle: "Filesystem utilisation for Astermon directories", children: capacityChildren }));
 
   // Locations ------------------------------------------------------------
   const locationRows: Array<Node> = [];
@@ -297,7 +297,7 @@ export async function renderStorageTab(tab: TabRenderContext): Promise<() => voi
     grid.appendChild(
       card({
         title: "Managed content",
-        subtitle: "What RAST currently stores",
+        subtitle: "What Astermon currently stores",
         children: [
           h(
             "div",
@@ -345,7 +345,7 @@ export async function renderStorageTab(tab: TabRenderContext): Promise<() => voi
         h(
           "p",
           { class: "muted small" },
-          "Each account has a storage quota (0 means unlimited). RAST blocks writes that would exceed a user's quota and exposes usage here for administrators.",
+          "Each account has a storage quota (0 means unlimited). Astermon blocks writes that would exceed a user's quota and exposes usage here for administrators.",
         ),
         h(
           "button",

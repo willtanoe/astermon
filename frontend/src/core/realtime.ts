@@ -9,9 +9,9 @@
 // (e.g. two File Station windows on one directory) share one fetch and one
 // invalidation.
 
-import type { ConnectionState, EventStream, RastEvent } from "./sse";
+import type { ConnectionState, EventStream, AstermonEvent } from "./sse";
 
-export type EventHandler<T = unknown> = (data: T, event: RastEvent<T>) => void;
+export type EventHandler<T = unknown> = (data: T, event: AstermonEvent<T>) => void;
 
 interface CacheEntry<T = unknown> {
   value?: T;
@@ -182,7 +182,7 @@ export class RealtimeStore {
       const unsubscribe = this.events.on(kind, (event) => {
         for (const listener of set ?? []) {
           try {
-            listener(event.data as T, event as RastEvent<T>);
+            listener(event.data as T, event as AstermonEvent<T>);
           } catch (error) {
             console.error(`realtime listener for ${kind} failed`, error);
           }

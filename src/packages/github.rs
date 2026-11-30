@@ -1,5 +1,5 @@
 //! "Install from GitHub": resolve a repository or release link to one
-//! published release that carries a `rast-package.json` asset, then validate
+//! published release that carries a `astermon-package.json` asset, then validate
 //! the manifest against the release itself.
 //!
 //! Rules for third-party packages:
@@ -305,7 +305,7 @@ pub fn inspect(r: &GithubRef, token: Option<&str>) -> Result<Inspected, String> 
         .cloned()
         .ok_or_else(|| {
             format!(
-                "Release {} of {} has no {MANIFEST_FILE} asset, so it is not a RAST package release.",
+                "Release {} of {} has no {MANIFEST_FILE} asset, so it is not a Astermon package release.",
                 release.tag,
                 r.full_name()
             )
@@ -339,7 +339,7 @@ pub fn latest_manifest(
     let r = parse_link(repo)?;
     match inspect(&r, token) {
         Ok(found) => Ok(Some((found.release, found.manifest))),
-        Err(e) if e.contains("no published release") || e.contains("not a RAST package") => {
+        Err(e) if e.contains("no published release") || e.contains("not a Astermon package") => {
             Ok(None)
         }
         Err(e) => Err(e),
@@ -412,7 +412,7 @@ mod tests {
             size: 10,
             digest: Some(format!("sha256:{}", "b".repeat(64))),
             download_url:
-                "https://github.com/example/lua/releases/download/v5.4.8-1/rast-package.json".into(),
+                "https://github.com/example/lua/releases/download/v5.4.8-1/astermon-package.json".into(),
         };
         let checks = cross_check(
             &release(vec![good.clone()]),

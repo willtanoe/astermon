@@ -1,15 +1,15 @@
 //! Configuration loading.
 //!
 //! Precedence (lowest to highest): built-in defaults -> TOML config file ->
-//! `RAST_*` environment variables -> explicit CLI flags (applied by the caller).
+//! `ASTERMON_*` environment variables -> explicit CLI flags (applied by the caller).
 //!
-//! Example `/etc/rast/rast.toml`:
+//! Example `/etc/astermon/astermon.toml`:
 //!
 //! ```toml
 //! bind = "127.0.0.1:8720"
-//! public_url = "https://rast.example.com"
-//! data_dir = "/var/lib/rast"
-//! storage_dir = "/srv/rast"
+//! public_url = "https://astermon.example.com"
+//! data_dir = "/var/lib/astermon"
+//! storage_dir = "/srv/astermon"
 //! trusted_proxies = ["127.0.0.1/32", "::1/128"]
 //! session_ttl_hours = 168
 //! monitor_interval_secs = 5
@@ -24,11 +24,11 @@ use std::{
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 
-pub const DEFAULT_CONFIG_PATH: &str = "/etc/rast/rast.toml";
-pub const DEFAULT_DATA_DIR: &str = "/var/lib/rast";
-pub const DEFAULT_STORAGE_DIR: &str = "/srv/rast";
+pub const DEFAULT_CONFIG_PATH: &str = "/etc/astermon/astermon.toml";
+pub const DEFAULT_DATA_DIR: &str = "/var/lib/astermon";
+pub const DEFAULT_STORAGE_DIR: &str = "/srv/astermon";
 pub const DEFAULT_BIND: &str = "127.0.0.1:8720";
-pub const DEFAULT_WORKER_SOCKET: &str = "/run/rast/worker.sock";
+pub const DEFAULT_WORKER_SOCKET: &str = "/run/astermon/worker.sock";
 pub const DEFAULT_SESSION_TTL_HOURS: i64 = 168;
 pub const DEFAULT_MONITOR_INTERVAL_SECS: u64 = 5;
 pub const DEFAULT_MAX_UPLOAD_BYTES: u64 = 10 * 1024 * 1024 * 1024;
@@ -73,9 +73,9 @@ pub struct FileConfig {
     pub secure_cookies: Option<bool>,
     pub job_concurrency: Option<usize>,
     /// Require an operator-provided setup token to create the first admin via
-    /// the web UI (`rast setup-token` prints one). CLI creation always works.
+    /// the web UI (`astermon setup-token` prints one). CLI creation always works.
     pub setup_token_required: Option<bool>,
-    /// Keep this false unless RAST is behind a reverse proxy you control.
+    /// Keep this false unless Astermon is behind a reverse proxy you control.
     pub trust_forwarded_headers: Option<bool>,
     /// App Center catalog (signed). `https://…` or a local `file:///…` mirror.
     pub packages_catalog_url: Option<String>,
@@ -87,7 +87,7 @@ pub struct FileConfig {
     /// Optional GitHub token for "Install from GitHub" API lookups.
     pub packages_github_token: Option<String>,
     /// Put the App Center defaults on every login shell's PATH
-    /// (`/etc/profile.d/rast-packages.sh`, written by `rast packages path sync`).
+    /// (`/etc/profile.d/astermon-packages.sh`, written by `astermon packages path sync`).
     pub packages_shell_path: Option<bool>,
     /// Also link the defaults into /usr/local/bin so sudo, services and
     /// scripts run them (needs `packages_shell_path`; root-run link step).
@@ -150,7 +150,7 @@ impl Config {
         if let Some(p) = explicit {
             return Some(p.to_path_buf());
         }
-        if let Some(p) = non_empty_env("RAST_CONFIG") {
+        if let Some(p) = non_empty_env("ASTERMON_CONFIG") {
             return Some(PathBuf::from(p));
         }
         let default = PathBuf::from(DEFAULT_CONFIG_PATH);
@@ -185,12 +185,12 @@ impl Config {
             Ok(raw)
         };
 
-        let bind_raw = get_parsed(file.bind, "RAST_BIND", "socket address")?
+        let bind_raw = get_parsed(file.bind, "ASTERMON_BIND", "socket address")?
             .unwrap_or_else(|| DEFAULT_BIND.to_string());
         let bind = SocketAddr::from_str(&bind_raw)
             .map_err(|e| ConfigError::Invalid(format!("invalid bind address {bind_raw:?}: {e}")))?;
 
-        let public_url = get_str(file.public_url, "RAST_PUBLIC_URL")
+        let public_url = get_str(file.public_url, "ASTERMON_PUBLIC_URL")
             .map(|u| u.trim_end_matches('/').to_string());
         if let Some(url) = &public_url {
             if !(url.starts_with("https://") || url.starts_with("http://")) {
@@ -202,20 +202,20 @@ impl Config {
 
         let data_dir = get_str(
             file.data_dir.map(|p| p.display().to_string()),
-            "RAST_DATA_DIR",
+            "ASTERMON_DATA_DIR",
         )
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_DIR));
         let storage_dir = get_str(
             file.storage_dir.map(|p| p.display().to_string()),
-            "RAST_STORAGE_DIR",
+            "ASTERMON_STORAGE_DIR",
         )
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_STORAGE_DIR));
 
         let trusted_raw = get_str(
             file.trusted_proxies.map(|v| v.join(",")),
-            "RAST_TRUSTED_PROXIES",
+            "ASTERMON_TRUSTED_PROXIES",
         );
         let mut trusted_proxies = Vec::new();
         if let Some(raw) = trusted_raw {
@@ -228,7 +228,7 @@ impl Config {
         }
 
         let session_ttl_hours =
-            parse_env_num(&env, "RAST_SESSION_TTL_HOURS", file.session_ttl_hours)?
+            parse_env_num(&env, "ASTERMON_SESSION_TTL_HOURS", file.session_ttl_hours)?
                 .unwrap_or(DEFAULT_SESSION_TTL_HOURS);
         if !(1..=24 * 365).contains(&session_ttl_hours) {
             return Err(ConfigError::Invalid(
@@ -238,7 +238,7 @@ impl Config {
 
         let monitor_interval_secs = parse_env_num(
             &env,
-            "RAST_MONITOR_INTERVAL_SECS",
+            "ASTERMON_MONITOR_INTERVAL_SECS",
             file.monitor_interval_secs,
         )?
         .unwrap_or(DEFAULT_MONITOR_INTERVAL_SECS);
@@ -248,7 +248,7 @@ impl Config {
             ));
         }
 
-        let max_upload_bytes = parse_env_num(&env, "RAST_MAX_UPLOAD_BYTES", file.max_upload_bytes)?
+        let max_upload_bytes = parse_env_num(&env, "ASTERMON_MAX_UPLOAD_BYTES", file.max_upload_bytes)?
             .unwrap_or(DEFAULT_MAX_UPLOAD_BYTES);
         if !(1024 * 1024..=1024u64.pow(4)).contains(&max_upload_bytes) {
             return Err(ConfigError::Invalid(
@@ -256,10 +256,10 @@ impl Config {
             ));
         }
 
-        let log_level = get_str(file.log_level, "RAST_LOG_LEVEL").unwrap_or_else(|| "info".into());
+        let log_level = get_str(file.log_level, "ASTERMON_LOG_LEVEL").unwrap_or_else(|| "info".into());
 
         let db_max_connections =
-            parse_env_num(&env, "RAST_DB_MAX_CONNECTIONS", file.db_max_connections)?
+            parse_env_num(&env, "ASTERMON_DB_MAX_CONNECTIONS", file.db_max_connections)?
                 .unwrap_or(DEFAULT_DB_MAX_CONNECTIONS);
         if !(1..=64).contains(&db_max_connections) {
             return Err(ConfigError::Invalid(
@@ -269,26 +269,26 @@ impl Config {
 
         let worker_socket = get_str(
             file.worker_socket.map(|p| p.display().to_string()),
-            "RAST_WORKER_SOCKET",
+            "ASTERMON_WORKER_SOCKET",
         )
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_WORKER_SOCKET));
 
         let docker_enabled =
-            parse_env_bool(&env, "RAST_DOCKER_ENABLED", file.docker_enabled)?.unwrap_or(false);
+            parse_env_bool(&env, "ASTERMON_DOCKER_ENABLED", file.docker_enabled)?.unwrap_or(false);
 
         let default_quota_bytes =
-            parse_env_num(&env, "RAST_DEFAULT_QUOTA_BYTES", file.default_quota_bytes)?
+            parse_env_num(&env, "ASTERMON_DEFAULT_QUOTA_BYTES", file.default_quota_bytes)?
                 .unwrap_or(DEFAULT_QUOTA_BYTES);
 
-        let secure_cookies = parse_env_bool(&env, "RAST_SECURE_COOKIES", file.secure_cookies)?
+        let secure_cookies = parse_env_bool(&env, "ASTERMON_SECURE_COOKIES", file.secure_cookies)?
             .unwrap_or_else(|| {
                 public_url
                     .as_deref()
                     .is_some_and(|u| u.starts_with("https://"))
             });
 
-        let job_concurrency = parse_env_num(&env, "RAST_JOB_CONCURRENCY", file.job_concurrency)?
+        let job_concurrency = parse_env_num(&env, "ASTERMON_JOB_CONCURRENCY", file.job_concurrency)?
             .unwrap_or(DEFAULT_JOB_CONCURRENCY);
         if !(1..=8).contains(&job_concurrency) {
             return Err(ConfigError::Invalid(
@@ -300,17 +300,17 @@ impl Config {
         // token unless an operator explicitly opts out. This prevents the first
         // visitor of a public deployment from taking over the installation.
         let setup_token_required =
-            parse_env_bool(&env, "RAST_SETUP_TOKEN_REQUIRED", file.setup_token_required)?
+            parse_env_bool(&env, "ASTERMON_SETUP_TOKEN_REQUIRED", file.setup_token_required)?
                 .unwrap_or(true);
 
         let trust_forwarded_headers = parse_env_bool(
             &env,
-            "RAST_TRUST_FORWARDED_HEADERS",
+            "ASTERMON_TRUST_FORWARDED_HEADERS",
             file.trust_forwarded_headers,
         )?
         .unwrap_or(!trusted_proxies.is_empty());
 
-        let packages_catalog_url = get_str(file.packages_catalog_url, "RAST_PACKAGES_CATALOG_URL")
+        let packages_catalog_url = get_str(file.packages_catalog_url, "ASTERMON_PACKAGES_CATALOG_URL")
             .unwrap_or_else(|| crate::packages::catalog::OFFICIAL_CATALOG_URL.to_string());
         if !(packages_catalog_url.starts_with("https://")
             || packages_catalog_url.starts_with("file:///"))
@@ -321,7 +321,7 @@ impl Config {
         }
         let packages_catalog_keys: Vec<String> = get_str(
             file.packages_catalog_keys.map(|v| v.join(",")),
-            "RAST_PACKAGES_CATALOG_KEYS",
+            "ASTERMON_PACKAGES_CATALOG_KEYS",
         )
         .map(|raw| {
             raw.split(',')
@@ -336,7 +336,7 @@ impl Config {
         }
         let packages_check_interval_minutes = parse_env_num(
             &env,
-            "RAST_PACKAGES_CHECK_INTERVAL_MINUTES",
+            "ASTERMON_PACKAGES_CHECK_INTERVAL_MINUTES",
             file.packages_check_interval_minutes,
         )?
         .unwrap_or(360);
@@ -346,12 +346,12 @@ impl Config {
             ));
         }
         let packages_github_token =
-            get_str(file.packages_github_token, "RAST_PACKAGES_GITHUB_TOKEN");
+            get_str(file.packages_github_token, "ASTERMON_PACKAGES_GITHUB_TOKEN");
         let packages_shell_path =
-            parse_env_bool(&env, "RAST_PACKAGES_SHELL_PATH", file.packages_shell_path)?
+            parse_env_bool(&env, "ASTERMON_PACKAGES_SHELL_PATH", file.packages_shell_path)?
                 .unwrap_or(true);
         let packages_system_wide =
-            parse_env_bool(&env, "RAST_PACKAGES_SYSTEM_WIDE", file.packages_system_wide)?
+            parse_env_bool(&env, "ASTERMON_PACKAGES_SYSTEM_WIDE", file.packages_system_wide)?
                 .unwrap_or(false);
 
         if data_dir.as_os_str().is_empty() || storage_dir.as_os_str().is_empty() {
@@ -389,7 +389,7 @@ impl Config {
     }
 
     pub fn db_path(&self) -> PathBuf {
-        self.data_dir.join("rast.db")
+        self.data_dir.join("astermon.db")
     }
     pub fn backup_dir(&self) -> PathBuf {
         self.data_dir.join("backups")
@@ -434,7 +434,7 @@ impl Config {
         // per-user homes (0700) inherit sane defaults. With the Package
         // Center shell PATH, others keep the traverse bit (no listing, no
         // reading): resetting it would hide every installed runtime from
-        // other users until the next `rast packages path sync`.
+        // other users until the next `astermon packages path sync`.
         let traverse = if self.packages_shell_path { 0o001 } else { 0 };
         let _ = std::fs::set_permissions(
             &self.data_dir,
@@ -499,7 +499,7 @@ fn parse_env_bool(
     Ok(file_value)
 }
 
-/// Basic sanity checks used by `rast doctor`.
+/// Basic sanity checks used by `astermon doctor`.
 pub fn warnings(cfg: &Config) -> Vec<String> {
     let mut out = Vec::new();
     if cfg.public_url.is_none() {
@@ -591,7 +591,7 @@ pub fn to_toml_example(cfg: &Config) -> String {
     };
     let body = toml::to_string_pretty(&ex).unwrap_or_default();
     format!(
-        "# RAST configuration — see https://github.com/Enricko/rast/blob/main/docs/CONFIGURATION.md\n{body}"
+        "# Astermon configuration — see https://github.com/willtanoe/astermon/blob/main/docs/CONFIGURATION.md\n{body}"
     )
 }
 
@@ -623,7 +623,7 @@ mod tests {
         )
         .unwrap();
         let env = |k: &str| match k {
-            "RAST_BIND" => Some("0.0.0.0:8721".into()),
+            "ASTERMON_BIND" => Some("0.0.0.0:8721".into()),
             _ => None,
         };
         let cfg = Config::from_parts(None, file, env).unwrap();
@@ -678,7 +678,7 @@ mod tests {
         let cfg = Config::from_parts(None, FileConfig::default(), no_env).unwrap();
         assert!(cfg.setup_token_required);
         let env = |k: &str| match k {
-            "RAST_SETUP_TOKEN_REQUIRED" => Some("false".into()),
+            "ASTERMON_SETUP_TOKEN_REQUIRED" => Some("false".into()),
             _ => None,
         };
         let cfg = Config::from_parts(None, FileConfig::default(), env).unwrap();
@@ -688,18 +688,18 @@ mod tests {
     #[test]
     fn secure_cookies_auto_for_https() {
         let env = |k: &str| match k {
-            "RAST_PUBLIC_URL" => Some("https://rast.example.com".into()),
+            "ASTERMON_PUBLIC_URL" => Some("https://astermon.example.com".into()),
             _ => None,
         };
         let cfg = Config::from_parts(None, FileConfig::default(), env).unwrap();
         assert!(cfg.secure_cookies);
-        assert_eq!(cfg.public_url.as_deref(), Some("https://rast.example.com"));
+        assert_eq!(cfg.public_url.as_deref(), Some("https://astermon.example.com"));
     }
 
     #[test]
     fn rejects_bad_cidr() {
         let env = |k: &str| match k {
-            "RAST_TRUSTED_PROXIES" => Some("not-a-cidr".into()),
+            "ASTERMON_TRUSTED_PROXIES" => Some("not-a-cidr".into()),
             _ => None,
         };
         assert!(Config::from_parts(None, FileConfig::default(), env).is_err());
@@ -708,7 +708,7 @@ mod tests {
     #[test]
     fn rejects_out_of_range_interval() {
         let env = |k: &str| match k {
-            "RAST_MONITOR_INTERVAL_SECS" => Some("0".into()),
+            "ASTERMON_MONITOR_INTERVAL_SECS" => Some("0".into()),
             _ => None,
         };
         assert!(Config::from_parts(None, FileConfig::default(), env).is_err());

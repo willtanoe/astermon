@@ -1,6 +1,6 @@
 # Realtime synchronization contract (internal)
 
-RAST keeps every open window up to date with one authenticated SSE connection
+Astermon keeps every open window up to date with one authenticated SSE connection
 per browser tab. This document is the contract between the Rust backend, the
 shared frontend realtime layer and the individual applications.
 
@@ -74,7 +74,7 @@ is not held open by connected browsers; clients reconnect and resynchronise.
 | `app.changed` | Admin | `{appId, status, containers}` |
 | `app.logs` | Admin | `{appId, lines:[{ts,stream,message}]}` (bounded stream) |
 | `docker.changed` | Admin | `{available, version, reason}` |
-| `docker.inventory` | Admin | `{kind: "containers"\|"images"\|"volumes", source?: "docker"}` after a container, image or volume change made in RAST, and (`source: "docker"`) the moment Docker reports one made outside it: the worker's `events` stream passes on `docker events` as type + action only (`src/worker/events.rs`, `src/docker/watch.rs`; changes within 400 ms are announced once). Applications reloads its lists and an open container page |
+| `docker.inventory` | Admin | `{kind: "containers"\|"images"\|"volumes", source?: "docker"}` after a container, image or volume change made in Astermon, and (`source: "docker"`) the moment Docker reports one made outside it: the worker's `events` stream passes on `docker events` as type + action only (`src/worker/events.rs`, `src/docker/watch.rs`; changes within 400 ms are announced once). Applications reloads its lists and an open container page |
 | `studio.changed` | UserAndAdmin(owner), app `studio` | `{projectId, reason:"created"\|"updated"\|"deleted"\|"started"\|"stopped"\|"exited"\|"undeployed"\|"packaged"}` (Sandbox Studio reloads its projects; `started` reloads the preview in other windows) |
 | `studio.logs` | UserAndAdmin(owner), app `studio` | `{projectId, reason:"output"}` at most every 300 ms while a running project prints (Studio reads `GET …/logs` for the selected project) |
 | `terminal.changed` | User(owner), app `terminal` | `{reason:"opened"\|"closed"\|"exited"}` (Terminal lists the account's shells again: shells opened elsewhere show as tabs, shells closed elsewhere end) |

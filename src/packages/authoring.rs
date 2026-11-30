@@ -1,15 +1,15 @@
-//! Package-authoring commands used by the `rast-package-template` and
-//! `rast-packages` repositories.
+//! Package-authoring commands used by the `astermon-package-template` and
+//! `astermon-packages` repositories.
 //!
 //! These replace the Python helpers (`scripts/package.py`, the local copy of
-//! `rastpkg.py`) with the exact same validation code RAST itself runs, so a
+//! `rastpkg.py`) with the exact same validation code Astermon itself runs, so a
 //! template release cannot drift from what the Package Center accepts.
 //!
-//! * `manifest` — write `rast-package.json` for a release tag from built
+//! * `manifest` — write `astermon-package.json` for a release tag from built
 //!   archives in `dist/`.
 //! * `validate` — parse and validate a manifest (optionally against local
 //!   archives).
-//! * `smoke` — extract an archive the way RAST does and run the manifest's
+//! * `smoke` — extract an archive the way Astermon does and run the manifest's
 //!   runtime checks.
 //! * `check-release` — cross-check a published GitHub release exactly like
 //!   Package Center → Install from GitHub.
@@ -448,7 +448,7 @@ impl Drop for TempDir {
 fn tempdir() -> Result<TempDir, String> {
     let base = std::env::temp_dir();
     let name = format!(
-        "rast-package-smoke-{}-{}",
+        "astermon-package-smoke-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -504,13 +504,13 @@ mod tests {
     fn sample_manifest() -> Value {
         serde_json::json!({
             "schemaVersion": 1,
-            "kind": "rast-package",
+            "kind": "astermon-package",
             "id": "demo",
             "type": "runtime",
             "name": "Demo {version}",
             "description": "Demo runtime",
             "publisher": {"id": "demo-publisher", "name": "Demo", "url": "https://example.com"},
-            "minRastVersion": "0.11.0",
+            "minAstermonVersion": "0.11.0",
             "runtime": {
                 "executables": [{"name": "demo", "path": "bin/demo"}],
                 "checks": [{"executable": "demo", "args": ["--version"], "expect": "{version}"}]
@@ -555,7 +555,7 @@ mod tests {
             manifest.artifacts[0].url,
             "https://github.com/owner/repo/releases/download/v5.4.9-1/demo-5.4.9-linux-x86_64.tar.gz"
         );
-        // The rendered manifest must survive RAST's own parser.
+        // The rendered manifest must survive Astermon's own parser.
         let bytes = serde_json::to_vec(&manifest).unwrap();
         manifest::parse(&bytes).unwrap();
     }
@@ -607,7 +607,7 @@ mod tests {
             None,
         )
         .unwrap();
-        let manifest_path = dir.path().join("rast-package.json");
+        let manifest_path = dir.path().join("astermon-package.json");
         fs::write(
             &manifest_path,
             serde_json::to_vec_pretty(&manifest).unwrap(),

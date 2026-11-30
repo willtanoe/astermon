@@ -289,7 +289,7 @@ export function resolveTheme(theme: ThemeSetting): ResolvedTheme {
   }
 }
 
-const CACHE_PREFIX = "rast.appearance.v1.";
+const CACHE_PREFIX = "astermon.appearance.v1.";
 
 function cacheKey(userId: number): string {
   return `${CACHE_PREFIX}${userId}`;
@@ -323,7 +323,7 @@ export interface SplashWallpaper {
   position: string;
 }
 
-const SPLASH_KEY = "rast.splash.v1";
+const SPLASH_KEY = "astermon.splash.v1";
 
 export function splashWallpaper(appearance: Appearance): SplashWallpaper {
   const wallpaper = appearance.wallpaper;

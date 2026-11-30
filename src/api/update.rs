@@ -35,7 +35,7 @@ async fn check_update(State(state): State<AppState>, _admin: AdminUser) -> Json<
 }
 
 /// POST /api/system/update/install — install the latest release through the
-/// root terminal helper; RAST restarts on the way.
+/// root terminal helper; Astermon restarts on the way.
 async fn install_update(
     State(state): State<AppState>,
     admin: AdminUser,
@@ -47,7 +47,7 @@ async fn install_update(
 }
 
 /// POST /api/system/update/helper-restart — restart the root terminal
-/// helper on the installed RAST (its open root shells close).
+/// helper on the installed Astermon (its open root shells close).
 async fn restart_helper(
     State(state): State<AppState>,
     admin: AdminUser,

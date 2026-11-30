@@ -1,4 +1,4 @@
-//! The RAST package manifest (`rast-package.json`, schema version 1).
+//! The Astermon package manifest (`astermon-package.json`, schema version 1).
 //!
 //! One manifest describes one package version: identity, publisher, upstream
 //! version and package revision, the host targets it supports, the artifact
@@ -12,17 +12,17 @@
 //! extract the archive (with path/link validation), check that every declared
 //! executable exists inside the package directory, and run the declared
 //! version checks. The checks do execute the package's own executables — for
-//! an imported package that is third-party code — as the RAST service
+//! an imported package that is third-party code — as the Astermon service
 //! account, confined by [`super::sandbox`] (own process group, no sockets,
 //! Landlock-limited file access). Future package types (apps, services) add
-//! their own typed sections and operations; `type` values this RAST does not
+//! their own typed sections and operations; `type` values this Astermon does not
 //! support are rejected with a clear message.
 //!
 //! An `app` package (official catalog only) is a desktop app: a window
-//! module the desktop loads, and optionally a server program RAST runs and
+//! module the desktop loads, and optionally a server program Astermon runs and
 //! forwards the app's API path to (see [`AppSpec`] and `crate::apps`).
 //!
-//! The JSON Schema for authors lives in `docs/rast-package.schema.json`.
+//! The JSON Schema for authors lives in `docs/astermon-package.schema.json`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -33,8 +33,8 @@ use serde::{Deserialize, Serialize};
 use super::version::{self, Version};
 
 pub const SCHEMA_VERSION: u32 = 1;
-pub const MANIFEST_KIND: &str = "rast-package";
-pub const MANIFEST_FILE: &str = "rast-package.json";
+pub const MANIFEST_KIND: &str = "astermon-package";
+pub const MANIFEST_FILE: &str = "astermon-package.json";
 pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 /// Media types a package icon may use: an SVG document or a PNG image.
 pub const ICON_MEDIA_TYPES: &[&str] = &["image/svg+xml", "image/png"];
@@ -55,17 +55,17 @@ pub const ARCHIVE_FORMATS: &[&str] = &["tar.gz", "tar.xz", "zip", "phar"];
 pub const EXTRACTABLE_FORMATS: &[&str] = &["tar.gz", "tar.xz", "zip"];
 /// Most archives one host target may need (Rust ships five components).
 pub const MAX_ARCHIVES_PER_TARGET: usize = 8;
-/// Host targets RAST knows about (`<os>-<arch>`).
+/// Host targets Astermon knows about (`<os>-<arch>`).
 pub const KNOWN_TARGETS: &[&str] = &["linux-x86_64", "linux-aarch64"];
-/// Package types this RAST can install.
+/// Package types this Astermon can install.
 pub const SUPPORTED_TYPES: &[&str] = &["runtime", "app"];
 /// Package types reserved for future releases (rejected with a specific note).
 pub const PLANNED_TYPES: &[&str] = &["service"];
-/// The host interface versions this RAST offers app packages: the server
+/// The host interface versions this Astermon offers app packages: the server
 /// API ([`AppServer`]) and the window SDK ([`AppWindow::sdk`]).
 pub const HOST_API_VERSIONS: &[u32] = &[1];
 pub const WINDOW_SDK_VERSIONS: &[u32] = &[1];
-/// First path segments under `/api/` that belong to RAST itself; an app's
+/// First path segments under `/api/` that belong to Astermon itself; an app's
 /// `apiPrefix` must be another one.
 pub const HOST_API_SEGMENTS: &[&str] = &[
     "auth",
@@ -172,7 +172,7 @@ pub struct RuntimeSpec {
 }
 
 /// A per-user mirror of an installed prefix, kept in the user's
-/// `~/.cache/rast-sdk/<id>-<version>`: every folder is a real (writable)
+/// `~/.cache/astermon-sdk/<id>-<version>`: every folder is a real (writable)
 /// folder, every file a link to the shared read-only file, except small
 /// files (under 1 MiB)
 ///
@@ -198,7 +198,7 @@ pub struct Mirror {
 }
 
 /// Where the installer writes the launchers of a [`Mirror`] package.
-pub const MIRROR_DIR: &str = ".rast-mirror";
+pub const MIRROR_DIR: &str = ".astermon-mirror";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -381,7 +381,7 @@ pub struct AppWindow {
     /// The window's ES module (relative path), whose default export mounts
     /// the app: `export default { mount(ctx, sdk) }`. Or a web page
     /// (`.html`): a self-contained web app the desktop shows in a sandboxed
-    /// frame of its own origin, which reaches nothing of RAST (no session,
+    /// frame of its own origin, which reaches nothing of Astermon (no session,
     /// no API, no storage); the page's folder is served next to it.
     pub entry: String,
     /// Style sheets the window needs (relative paths).
@@ -422,7 +422,7 @@ pub struct WindowSize {
     pub h: u32,
 }
 
-/// The program RAST runs for an app (as its own service account's child,
+/// The program Astermon runs for an app (as its own service account's child,
 /// restarted when it stops) and forwards `apiPrefix` to.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -461,7 +461,7 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub min_rast_version: Option<String>,
+    pub min_astermon_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_date: Option<String>,
     /// `type: "runtime"`: what the runtime provides (absent for apps).
@@ -545,7 +545,7 @@ fn check_envelope(value: &serde_json::Value) -> Result<(), String> {
         Some(v) if v == SCHEMA_VERSION as u64 => {}
         Some(v) => {
             return Err(format!(
-            "manifest schema version {v} is not supported by this RAST (supports {SCHEMA_VERSION})"
+            "manifest schema version {v} is not supported by this Astermon (supports {SCHEMA_VERSION})"
         ))
         }
         None => return Err("schemaVersion is required".into()),
@@ -553,13 +553,13 @@ fn check_envelope(value: &serde_json::Value) -> Result<(), String> {
     if let Some(kind) = obj.get("type").and_then(|v| v.as_str()) {
         if PLANNED_TYPES.contains(&kind) {
             return Err(format!(
-                "package type {kind:?} is not supported yet; this RAST installs: {}",
+                "package type {kind:?} is not supported yet; this Astermon installs: {}",
                 SUPPORTED_TYPES.join(", ")
             ));
         }
         if !SUPPORTED_TYPES.contains(&kind) {
             return Err(format!(
-                "unknown package type {kind:?}; this RAST installs: {}",
+                "unknown package type {kind:?}; this Astermon installs: {}",
                 SUPPORTED_TYPES.join(", ")
             ));
         }
@@ -887,9 +887,9 @@ pub fn validate(m: &Manifest) -> Result<(), String> {
             return Err(format!("channel {channel:?} is not valid"));
         }
     }
-    if let Some(min) = &m.min_rast_version {
+    if let Some(min) = &m.min_astermon_version {
         if Version::parse(min).is_none() {
-            return Err(format!("minRastVersion {min:?} is not a version"));
+            return Err(format!("minAstermonVersion {min:?} is not a version"));
         }
     }
     if let Some(date) = &m.release_date {
@@ -944,7 +944,7 @@ fn validate_app(app: &AppSpec) -> Result<(), String> {
     if window.is_web() {
         file("app.window.entry", &window.entry, ".html")?;
         // It may name files it opens: one that follows the Craft web host
-        // contract takes them from RAST (RAST 0.9.20 and later).
+        // contract takes them from Astermon (Astermon 0.9.20 and later).
         if !window.styles.is_empty() {
             return Err(
                 "a web page window (app.window.entry ending in .html) takes no styles".into(),
@@ -961,7 +961,7 @@ fn validate_app(app: &AppSpec) -> Result<(), String> {
     }
     if !WINDOW_SDK_VERSIONS.contains(&window.sdk) {
         return Err(format!(
-            "app.window.sdk {} is not offered by this RAST (offers {:?})",
+            "app.window.sdk {} is not offered by this Astermon (offers {:?})",
             window.sdk, WINDOW_SDK_VERSIONS
         ));
     }
@@ -995,7 +995,7 @@ fn validate_app(app: &AppSpec) -> Result<(), String> {
         }
         if !HOST_API_VERSIONS.contains(&server.host_api) {
             return Err(format!(
-                "app.server.hostApi {} is not offered by this RAST (offers {:?})",
+                "app.server.hostApi {} is not offered by this Astermon (offers {:?})",
                 server.host_api, HOST_API_VERSIONS
             ));
         }
@@ -1008,7 +1008,7 @@ fn validate_app(app: &AppSpec) -> Result<(), String> {
         }
         if HOST_API_SEGMENTS.contains(&segment) {
             return Err(format!(
-                "app.server.apiPrefix {:?} belongs to RAST",
+                "app.server.apiPrefix {:?} belongs to Astermon",
                 server.api_prefix
             ));
         }
@@ -1316,7 +1316,7 @@ pub(crate) mod tests {
     pub fn sample() -> serde_json::Value {
         serde_json::json!({
             "schemaVersion": 1,
-            "kind": "rast-package",
+            "kind": "astermon-package",
             "id": "lua",
             "type": "runtime",
             "name": "Lua",
@@ -1326,7 +1326,7 @@ pub(crate) mod tests {
             "publisher": {"id": "example", "name": "Example Publisher", "url": "https://github.com/example"},
             "version": "5.4.8",
             "revision": 1,
-            "minRastVersion": "0.5.0",
+            "minAstermonVersion": "0.5.0",
             "runtime": {
                 "executables": [{"name": "lua", "path": "bin/lua"}, {"name": "luac", "path": "bin/luac"}],
                 "checks": [{"executable": "lua", "args": ["-v"], "expect": "Lua 5.4.8"}]
@@ -1439,7 +1439,7 @@ pub(crate) mod tests {
             serde_json::json!({
                 "id": "agent",
                 "window": {"entry": "ui/app.js", "styles": ["ui/app.css"], "sdk": 1, "singleton": true, "defaultSize": {"w": 1080, "h": 720}},
-                "server": {"executable": "bin/rast-ai-agent", "hostApi": 1, "apiPrefix": "/api/ai", "eventPrefix": "ai."}
+                "server": {"executable": "bin/astermon-ai-agent", "hostApi": 1, "apiPrefix": "/api/ai", "eventPrefix": "ai."}
             }),
         );
         v
@@ -1472,7 +1472,7 @@ pub(crate) mod tests {
             web["app"]["window"] = window;
             assert!(parse_value(&web).is_err(), "{what}");
         }
-        // It may name the files it opens (taken from RAST by the bridge).
+        // It may name the files it opens (taken from Astermon by the bridge).
         web["app"]["window"] =
             serde_json::json!({"entry": "web/index.html", "sdk": 1, "opens": [".docx", "pdf"]});
         assert_eq!(
@@ -1503,7 +1503,7 @@ pub(crate) mod tests {
                 Box::new(|v| v["type"] = "runtime".into()),
             ),
             (
-                "RAST's own API",
+                "Astermon's own API",
                 Box::new(|v| v["app"]["server"]["apiPrefix"] = "/api/files".into()),
             ),
             (
@@ -1794,7 +1794,7 @@ pub(crate) mod tests {
             serde_json::json!({"copy": ["bin", "bin/cache"], "copyTree": [".git"]});
         let m = parse_value(&v).unwrap();
         let exe = m.executable("lua").unwrap();
-        assert_eq!(m.launch_path(exe), ".rast-mirror/lua");
+        assert_eq!(m.launch_path(exe), ".astermon-mirror/lua");
         assert_eq!(parse_value(&sample()).unwrap().launch_path(exe), "bin/lua");
         // The paths end up in a shell script: no shell syntax, nothing absolute.
         for bad in [
@@ -1803,7 +1803,7 @@ pub(crate) mod tests {
             "$HOME",
             "/etc",
             "../x",
-            ".rast-mirror",
+            ".astermon-mirror",
         ] {
             let mut v = sample();
             v["runtime"]["mirror"] = serde_json::json!({"copy": [bad]});

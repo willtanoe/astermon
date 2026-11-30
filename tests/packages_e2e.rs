@@ -23,7 +23,7 @@ use ring::{
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-use rast::{
+use astermon::{
     api,
     auth::Role,
     config::{Config, FileConfig},
@@ -59,7 +59,7 @@ impl Signer {
 /// Fictional password of the throwaway accounts these tests create.
 const TEST_PASSWORD: &str = "Secret-pass-123";
 
-fn version(v: &str, min_rast: Option<&str>) -> Value {
+fn version(v: &str, min_astermon: Option<&str>) -> Value {
     let artifact = |target: &str| {
         json!({
             "target": target,
@@ -73,7 +73,7 @@ fn version(v: &str, min_rast: Option<&str>) -> Value {
     };
     let mut m = json!({
         "schemaVersion": 1,
-        "kind": "rast-package",
+        "kind": "astermon-package",
         "id": "lua",
         "type": "runtime",
         "name": "Lua",
@@ -87,8 +87,8 @@ fn version(v: &str, min_rast: Option<&str>) -> Value {
         },
         "artifacts": [artifact("linux-x86_64"), artifact("linux-aarch64")]
     });
-    if let Some(min) = min_rast {
-        m["minRastVersion"] = min.into();
+    if let Some(min) = min_astermon {
+        m["minAstermonVersion"] = min.into();
     }
     m
 }
@@ -100,7 +100,7 @@ fn catalog(sequence: u64) -> Vec<u8> {
 fn catalog_expiring(sequence: u64, expires_at: &str) -> Vec<u8> {
     serde_json::to_vec(&json!({
         "schemaVersion": 1,
-        "kind": "rast-catalog",
+        "kind": "astermon-catalog",
         "name": "E2E catalog",
         "publisher": {"id": "example", "name": "Example Publisher"},
         "sequence": sequence,
@@ -137,7 +137,7 @@ impl Server {
             FileConfig {
                 data_dir: Some(dir.path().join("data")),
                 storage_dir: Some(dir.path().join("storage")),
-                public_url: Some("https://rast.test".into()),
+                public_url: Some("https://astermon.test".into()),
                 secure_cookies: Some(false),
                 setup_token_required: Some(true),
                 packages_catalog_url: Some(format!("file://{}", catalog_path.display())),
@@ -537,7 +537,7 @@ async fn imported_packages_are_rechecked_when_installed() {
             .to_string()
     };
 
-    // Without a verified catalog RAST cannot rule out an official id.
+    // Without a verified catalog Astermon cannot rule out an official id.
     let (status, body) = install(preview.clone()).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert!(message(&body).contains("catalog first"), "{body}");
@@ -794,7 +794,7 @@ async fn a_system_runtime_is_listed_updated_alongside_and_restored() {
         displaced: false,
         detected_at: 0,
     };
-    let profile = server.dir.path().join("profile.d/rast-packages.sh");
+    let profile = server.dir.path().join("profile.d/astermon-packages.sh");
     std::fs::create_dir_all(profile.parent().unwrap()).unwrap();
     let packages = &server.state.packages;
     packages.set_system_for_tests(
@@ -1292,7 +1292,7 @@ fn unrecorded_tree(server: &Server, v: &str, prints: &str, sha256: &str) -> Path
     std::fs::create_dir_all(root.join("bin")).unwrap();
     write_script(&root.join("bin/lua"), prints);
     std::fs::write(
-        root.join(".rast-install.json"),
+        root.join(".astermon-install.json"),
         serde_json::to_vec(&json!({
             "id": "lua",
             "version": v,

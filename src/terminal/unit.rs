@@ -1,5 +1,5 @@
-//! `rast terminal enable | disable | status`: the server owner turns the
-//! Terminal app on (or off) by installing `rast-terminal.service`, the root
+//! `astermon terminal enable | disable | status`: the server owner turns the
+//! Terminal app on (or off) by installing `astermon-terminal.service`, the root
 //! helper that starts administrators' shells. Needs root, on purpose: the web
 //! interface can never give itself a root shell.
 
@@ -13,24 +13,24 @@ use std::{
 use super::{helper::passwd_by_uid, socket_path, TerminalClient, TerminalError, DEFAULT_PEER_USER};
 use crate::config::Config;
 
-pub const UNIT: &str = "rast-terminal.service";
+pub const UNIT: &str = "astermon-terminal.service";
 pub const UNIT_DIR: &str = "/etc/systemd/system";
-const MARKER: &str = "# Managed by RAST";
+const MARKER: &str = "# Managed by Astermon";
 
-/// The unit file text. `peer_user` is the account `rast.service` runs as.
+/// The unit file text. `peer_user` is the account `astermon.service` runs as.
 pub fn unit_text(binary: &Path, peer_user: &str) -> String {
     format!(
-        "{MARKER} (`sudo rast terminal enable`); `sudo rast terminal disable` removes it.\n\
+        "{MARKER} (`sudo astermon terminal enable`); `sudo astermon terminal disable` removes it.\n\
          [Unit]\n\
-         Description=RAST terminal helper (administrator shells)\n\
-         Documentation=https://github.com/Enricko/rast/blob/main/docs/TERMINAL.md\n\
+         Description=Astermon terminal helper (administrator shells)\n\
+         Documentation=https://github.com/willtanoe/astermon/blob/main/docs/TERMINAL.md\n\
          After=local-fs.target\n\
          \n\
          [Service]\n\
          Type=simple\n\
          ExecStart={binary} terminal helper\n\
-         Environment=RAST_TERMINAL_PEER_USER={peer_user}\n\
-         RuntimeDirectory=rast-terminal\n\
+         Environment=ASTERMON_TERMINAL_PEER_USER={peer_user}\n\
+         RuntimeDirectory=astermon-terminal\n\
          RuntimeDirectoryMode=0750\n\
          Restart=on-failure\n\
          RestartSec=2\n\
@@ -45,7 +45,7 @@ pub fn unit_text(binary: &Path, peer_user: &str) -> String {
     )
 }
 
-/// The account that owns the data directory (`rast.service`'s account).
+/// The account that owns the data directory (`astermon.service`'s account).
 fn service_account(cfg: &Config) -> String {
     std::fs::metadata(&cfg.data_dir)
         .ok()
@@ -84,7 +84,7 @@ fn require_root(action: &str) -> Result<(), String> {
     // SAFETY: geteuid has no preconditions.
     if unsafe { libc::geteuid() } != 0 {
         return Err(format!(
-            "{action} needs root: run `sudo rast terminal {action}`"
+            "{action} needs root: run `sudo astermon terminal {action}`"
         ));
     }
     Ok(())
@@ -98,7 +98,7 @@ pub async fn enable(cfg: &Config) -> Result<Vec<String>, String> {
     let existing = std::fs::read_to_string(&path).ok();
     if existing.as_deref().is_some_and(|t| !t.starts_with(MARKER)) {
         return Err(format!(
-            "{} exists and was not written by RAST; move it away first",
+            "{} exists and was not written by Astermon; move it away first",
             path.display()
         ));
     }
@@ -136,7 +136,7 @@ pub fn disable() -> Result<Vec<String>, String> {
     };
     if !text.starts_with(MARKER) {
         return Err(format!(
-            "{} was not written by RAST; leaving it alone",
+            "{} was not written by Astermon; leaving it alone",
             path.display()
         ));
     }
@@ -146,7 +146,7 @@ pub fn disable() -> Result<Vec<String>, String> {
     Ok(vec![format!("stopped and removed {}", path.display())])
 }
 
-/// One line for `rast terminal status` and `rast doctor`; `Ok` when on.
+/// One line for `astermon terminal status` and `astermon doctor`; `Ok` when on.
 pub async fn describe() -> Result<String, String> {
     match TerminalClient::default().status().await {
         Ok(status) => Ok(format!(
@@ -155,7 +155,7 @@ pub async fn describe() -> Result<String, String> {
             status["sessions"],
             status["max"]
         )),
-        Err(TerminalError::Off) => Err("off (turn on with `sudo rast terminal enable`)".into()),
+        Err(TerminalError::Off) => Err("off (turn on with `sudo astermon terminal enable`)".into()),
         Err(error) => Err(format!("not answering: {error}")),
     }
 }
@@ -166,11 +166,11 @@ mod tests {
 
     #[test]
     fn the_unit_runs_the_helper_for_the_service_account() {
-        let text = unit_text(Path::new("/usr/local/bin/rast"), "rast");
+        let text = unit_text(Path::new("/usr/local/bin/astermon"), "astermon");
         assert!(text.starts_with(MARKER));
-        assert!(text.contains("ExecStart=/usr/local/bin/rast terminal helper\n"));
-        assert!(text.contains("Environment=RAST_TERMINAL_PEER_USER=rast\n"));
-        assert!(text.contains("RuntimeDirectory=rast-terminal\n"));
+        assert!(text.contains("ExecStart=/usr/local/bin/astermon terminal helper\n"));
+        assert!(text.contains("Environment=ASTERMON_TERMINAL_PEER_USER=astermon\n"));
+        assert!(text.contains("RuntimeDirectory=astermon-terminal\n"));
         assert!(!text.contains("User="), "the helper runs as root");
     }
 }

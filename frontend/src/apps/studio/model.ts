@@ -57,5 +57,5 @@ export const STUDIO_COMMANDS = [
   { id: "project.logs", label: "Read recent stdout/stderr logs for a project", params: { idOrSlug: "string?" } },
   { id: "project.deploy", label: "Deploy project to /app/<slug>", params: { idOrSlug: "string?", slug: "string?", visibility: "public|auth|private?" } },
   { id: "project.undeploy", label: "Unpublish project from /app/<slug>", params: { idOrSlug: "string?" } },
-  { id: "project.package", label: "Package & install project as a Custom RAST App", params: { idOrSlug: "string?", version: "string?" } },
+  { id: "project.package", label: "Package & install project as a Custom Astermon App", params: { idOrSlug: "string?", version: "string?" } },
 ];

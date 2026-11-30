@@ -12,7 +12,7 @@ element, never injected as inline markup.
   Deno, .NET, Clang/LLVM, Flutter, Composer, Zig, Kotlin, CMake, Gradle,
   Maven) show their brand icon.
 * App-type packages installed from GitHub show the icon embedded in their
-  `rast-package.json`.
+  `astermon-package.json`.
 * Packages without an icon keep the existing monogram fallback, so older
   catalogs and third-party packages continue to look right.
 * The icon's optional `attribution` is used as the hover title.
@@ -27,7 +27,7 @@ identify the corresponding runtime; the catalog README notes this as well.
 
 ## Manifest format
 
-`icon` is optional on every package manifest (`rast-package.json`):
+`icon` is optional on every package manifest (`astermon-package.json`):
 
 ```json
 {
@@ -47,24 +47,24 @@ Rules (enforced on import, install, catalog publication and catalog checks):
 * PNG files must start with the PNG signature.
 * SVG must be valid UTF-8 and must not contain scripts or active content
   (`<script`, `<foreignObject`, `on…=` handlers, `javascript:`, external
-  `href`/`xlink:href` URLs). RAST renders SVGs through `<img>`, which also
+  `href`/`xlink:href` URLs). Astermon renders SVGs through `<img>`, which also
   blocks scripts and external references.
 * `attribution`, when present, is at most 300 characters.
 
 ## Authoring: embed an icon
 
-From the package repository (after generating `rast-package.json`):
+From the package repository (after generating `astermon-package.json`):
 
 ```sh
-rast package embed-icon icon.svg --manifest rast-package.json
-rast package validate rast-package.json --dist dist
+astermon package embed-icon icon.svg --manifest astermon-package.json
+astermon package validate astermon-package.json --dist dist
 ```
 
 `embed-icon` accepts `.svg` or `.png`, applies the validation above, base64
 encodes the file into the manifest and rewrites it as pretty JSON. The file
 must be 64 KiB or smaller; a simple flat logo is usually a few KB.
 
-For the official catalog the icons live in the `rast-packages` repository
+For the official catalog the icons live in the `astermon-packages` repository
 (`icons/*.svg`) and are referenced from `catalog.config.json` per package:
 
 ```json

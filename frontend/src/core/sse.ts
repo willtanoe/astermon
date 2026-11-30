@@ -13,7 +13,7 @@
 //   * online/offline + visibility/wake handling,
 //   * lifecycle: idle disconnect when nothing listens, resume on demand.
 
-export interface RastEvent<T = unknown> {
+export interface AstermonEvent<T = unknown> {
   kind: string;
   ts: number;
   seq: number;
@@ -22,7 +22,7 @@ export interface RastEvent<T = unknown> {
 
 export type ConnectionState = "connected" | "connecting" | "reconnecting" | "offline";
 
-type Listener = (event: RastEvent) => void;
+type Listener = (event: AstermonEvent) => void;
 type StatusListener = (state: ConnectionState) => void;
 type LifecycleListener = (reason: string) => void;
 
@@ -123,7 +123,7 @@ export class EventStream {
   }
 
   /** Subscribe to monitor samples; convenience wrapper. */
-  onMonitor(listener: (event: RastEvent) => void): () => void {
+  onMonitor(listener: (event: AstermonEvent) => void): () => void {
     return this.on("monitor", listener);
   }
 
@@ -289,8 +289,8 @@ export class EventStream {
       if (kind === "resync") {
         this.emitResync("server");
       }
-      const rastEvent: RastEvent = { kind, ts: Date.now(), seq, data };
-      this.emit(rastEvent);
+      const astermonEvent: AstermonEvent = { kind, ts: Date.now(), seq, data };
+      this.emit(astermonEvent);
     };
 
     const attached = new Set<string>();
@@ -330,7 +330,7 @@ export class EventStream {
     }, delay);
   }
 
-  private emit(event: RastEvent): void {
+  private emit(event: AstermonEvent): void {
     const sets = [this.listeners.get(event.kind), this.listeners.get("*")];
     for (const set of sets) {
       if (!set) continue;

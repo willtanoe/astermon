@@ -1,36 +1,36 @@
-// RAST's side of a web page window, inside the page's sandboxed frame
+// Astermon's side of a web page window, inside the page's sandboxed frame
 // (served in the page by `/api/appweb`). It runs before the page's own
-// modules and joins the RAST window to an app that follows ArtCraft's Craft
+// modules and joins the Astermon window to an app that follows ArtCraft's Craft
 // web host contract (craft-web-host, craft-web-api):
 // - the app runs in same-document host mode (`data-host="page"` on its
-//   canvas): it takes documents from RAST and hands it what it saves, in
+//   canvas): it takes documents from Astermon and hands it what it saves, in
 //   place of the browser's file dialogs and downloads;
-// - its page command API (`window.<app>.request`) answers RAST's requests,
-//   so other apps (AI Agent) can work in it (RAST opens the page with
+// - its page command API (`window.<app>.request`) answers Astermon's requests,
+//   so other apps (AI Agent) can work in it (Astermon opens the page with
 //   `?control`, which turns it on in the apps that wait for it).
 // Any web page app may follow the contract: its element with an id and
-// `data-rast-app` (the app's name, or the id) stands for the canvas, and
+// `data-astermon-app` (the app's name, or the id) stands for the canvas, and
 // its `ready` event says it started (a Craft app's is Trunk's start event).
-// Messages go only to and from the RAST page that frames this one.
+// Messages go only to and from the Astermon page that frames this one.
 (() => {
   "use strict";
   const parent = window.parent;
-  const canvas = document.querySelector("canvas[id]") || document.querySelector("[data-rast-app][id]");
+  const canvas = document.querySelector("canvas[id]") || document.querySelector("[data-astermon-app][id]");
   if (!canvas || parent === window) return;
   // The contract names events and the API after the app: `wordcraft_canvas`
   // and `pdfcraft` are WordCraft's and PdfCraft's canvases.
-  const app = (canvas.getAttribute("data-rast-app") || canvas.id).replace(/_canvas$/, "");
-  // The frame's own origin is opaque; its address is RAST's.
-  const rast = location.origin;
+  const app = (canvas.getAttribute("data-astermon-app") || canvas.id).replace(/_canvas$/, "");
+  // The frame's own origin is opaque; its address is Astermon's.
+  const astermon = location.origin;
   const parentMode = new URLSearchParams(location.search).has("host");
   if (!parentMode && !canvas.hasAttribute("data-host")) canvas.setAttribute("data-host", "page");
 
   const post = (message) => {
     try {
-      parent.postMessage({ rastWeb: 1, ...message }, rast);
+      parent.postMessage({ astermonWeb: 1, ...message }, astermon);
     } catch {
       // Something the browser cannot copy: send it as JSON.
-      parent.postMessage({ rastWeb: 1, ...JSON.parse(JSON.stringify(message)) }, rast);
+      parent.postMessage({ astermonWeb: 1, ...JSON.parse(JSON.stringify(message)) }, astermon);
     }
   };
 
@@ -59,8 +59,8 @@
   };
 
   // Convenience helper for any web page app (including apps without custom
-  // canvas events) to post a RAST desktop notification.
-  window.rastNotify = (detail) => {
+  // canvas events) to post a Astermon desktop notification.
+  window.astermonNotify = (detail) => {
     const payload =
       typeof detail === "string"
         ? { title: detail }
@@ -96,9 +96,9 @@
   }
 
   addEventListener("message", (event) => {
-    if (event.source !== parent || event.origin !== rast) return;
+    if (event.source !== parent || event.origin !== astermon) return;
     const message = event.data;
-    if (!message || message.rastWeb !== 1) return;
+    if (!message || message.astermonWeb !== 1) return;
     if (message.kind === "open") {
       canvas.dispatchEvent(new CustomEvent(`${app}:open`, { detail: { name: String(message.name), bytes: message.bytes } }));
     } else if (message.kind === "saved") {

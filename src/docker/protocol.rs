@@ -1,5 +1,5 @@
 //! Wire protocol between the unprivileged web server and the privileged
-//! Docker worker (`rast worker`).
+//! Docker worker (`astermon worker`).
 //!
 //! The protocol is JSON-lines over a Unix socket: one request object per line,
 //! one response object per line. Every request carries an opaque `id` that the
@@ -610,9 +610,9 @@ fn validated_since(since: Option<i64>) -> Result<Option<i64>, String> {
     Ok(since)
 }
 
-/// Docker Compose project name for a managed app: always `rast-<slug>`.
+/// Docker Compose project name for a managed app: always `astermon-<slug>`.
 pub fn project_name(slug: &str) -> String {
-    format!("rast-{slug}")
+    format!("astermon-{slug}")
 }
 
 /// Application slugs are generated server-side and must stay in a tight
@@ -726,7 +726,7 @@ mod tests {
     use super::*;
 
     fn apps_dir() -> PathBuf {
-        PathBuf::from("/var/lib/rast/apps")
+        PathBuf::from("/var/lib/astermon/apps")
     }
 
     #[test]
@@ -773,13 +773,13 @@ mod tests {
                 tail,
                 ..
             } => {
-                assert_eq!(app_dir, PathBuf::from("/var/lib/rast/apps/shop"));
+                assert_eq!(app_dir, PathBuf::from("/var/lib/astermon/apps/shop"));
                 assert_eq!(
                     compose_path,
-                    PathBuf::from("/var/lib/rast/apps/shop/compose.yaml")
+                    PathBuf::from("/var/lib/astermon/apps/shop/compose.yaml")
                 );
-                assert_eq!(env_path, PathBuf::from("/var/lib/rast/apps/shop/.env"));
-                assert_eq!(project, "rast-shop");
+                assert_eq!(env_path, PathBuf::from("/var/lib/astermon/apps/shop/.env"));
+                assert_eq!(project, "astermon-shop");
                 assert!(tail.is_none());
             }
             other => panic!("unexpected action: {other:?}"),
@@ -966,7 +966,7 @@ mod tests {
 
     #[test]
     fn volume_names_are_strict() {
-        for ok in ["data", "rast-shop_data", "a.b-c_d", "0abc"] {
+        for ok in ["data", "astermon-shop_data", "a.b-c_d", "0abc"] {
             assert!(validate_volume_name(ok).is_ok(), "{ok}");
         }
         for bad in [
@@ -1108,12 +1108,12 @@ mod tests {
                 reference: "nginx:alpine".into()
             }
         );
-        let req = WorkerRequest::new(WorkerOp::VolumeRemove).volume("rast-shop_data");
+        let req = WorkerRequest::new(WorkerOp::VolumeRemove).volume("astermon-shop_data");
         assert_eq!(
             validate_request(&req, &apps_dir()).unwrap(),
             ValidatedAction::Volume {
                 op: WorkerOp::VolumeRemove,
-                name: "rast-shop_data".into()
+                name: "astermon-shop_data".into()
             }
         );
         for bad in [

@@ -718,7 +718,7 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
   /**
    * An app's window on the server (`options.solo`): the app's window alone,
    * maximized; the account's saved windows are neither opened nor saved.
-   * The app's server reaches it through `window.__rastWindow`.
+   * The app's server reaches it through `window.__astermonWindow`.
    */
   function startSolo(appId: string): void {
     const find = (): WindowInfo | undefined => wm.list().find((win) => win.appId === appId);
@@ -729,7 +729,7 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
       if (win && !win.maximized) wm.toggleMaximize(win.id);
       return Boolean(win);
     };
-    (window as unknown as { __rastWindow?: unknown }).__rastWindow = {
+    (window as unknown as { __astermonWindow?: unknown }).__astermonWindow = {
       appId,
       open: (params?: unknown) => show(params),
       request: (method: string, params?: unknown) => requestApp(appId, method, params),
@@ -844,7 +844,7 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
     // confirmed on, and closes it (as cancelled) everywhere else.
     const ok = await confirmDialog({
       title: "Sign out",
-      message: "Sign out of RAST? Your windows, and what you typed in them, come back the next time you sign in.",
+      message: "Sign out of Astermon? Your windows, and what you typed in them, come back the next time you sign in.",
       confirmLabel: "Sign out",
       danger: true,
       session: desktopDialogs.session("sign-out"),
@@ -882,7 +882,7 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
       { label: "Open Activity Logs", icon: "logs", onClick: () => openApp("logs") },
       "separator",
       { label: "Keyboard shortcuts", icon: "grid", shortcut: "?", onClick: () => showShortcuts() },
-      { label: "About RAST", icon: "info", onClick: () => showAbout() },
+      { label: "About Astermon", icon: "info", onClick: () => showAbout() },
       "separator",
       { label: "Sign out", icon: "logout", danger: true, onClick: () => void requestSignOut() },
     ];
@@ -1567,7 +1567,7 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
         ...fullscreenMenuItem(),
         "separator",
         { label: "Keyboard shortcuts", icon: "grid", onClick: () => showShortcuts() },
-        { label: "About RAST", icon: "info", onClick: () => showAbout() },
+        { label: "About Astermon", icon: "info", onClick: () => showAbout() },
       ],
       { ariaLabel: "Taskbar menu" },
     );
@@ -1711,7 +1711,7 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
   updateTray();
 
   // Tiny debug handle used by integration checks and troubleshooting.
-  (window as unknown as { rast?: unknown }).rast = { store, wm, api: deps.api, openApp, toast };
+  (window as unknown as { astermon?: unknown }).astermon = { store, wm, api: deps.api, openApp, toast };
 
   function snapshot(): SessionSnapshot {
     // Signing in again after the session was lost: the windows come back,

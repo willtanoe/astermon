@@ -97,7 +97,7 @@ const SCOPES: Array<{ id: string; label: string; description: string }> = [
   {
     id: "config",
     label: "Configuration",
-    description: "RAST configuration files, environment file and TLS material references.",
+    description: "Astermon configuration files, environment file and TLS material references.",
   },
   {
     id: "users",
@@ -1047,7 +1047,7 @@ class BackupCenterApp {
       h(
         "div",
         { class: "backup-retention-note small muted" },
-        "Scheduled backups run server-side. This page shows the next scheduled run after saving; RAST never triggers an online restore from the browser.",
+        "Scheduled backups run server-side. This page shows the next scheduled run after saving; Astermon never triggers an online restore from the browser.",
       ),
       conflict,
       validation,
@@ -1117,7 +1117,7 @@ class BackupCenterApp {
       h(
         "ul",
         { class: "backup-help-list" },
-        h("li", {}, "After each scheduled run, RAST counts the scheduled archives for the schedule."),
+        h("li", {}, "After each scheduled run, Astermon counts the scheduled archives for the schedule."),
         h("li", {}, "Archives beyond the retention count are deleted oldest-first."),
         h("li", {}, "Manual backups created with “Create backup” are never pruned automatically."),
         h("li", {}, "The download, verify and restore-guide actions are always read-only and never modify the server."),
@@ -1142,7 +1142,7 @@ class BackupCenterApp {
       banner(
         "warning",
         "Restore is an offline operation",
-        "RAST does not perform an online restore from the web UI. Stop the service first, run the CLI restore command as the rast user, then start the service again. Keep the current data directory backed up before restoring.",
+        "Astermon does not perform an online restore from the web UI. Stop the service first, run the CLI restore command as the astermon user, then start the service again. Keep the current data directory backed up before restoring.",
       ),
       stepsHost,
     );
@@ -1175,7 +1175,7 @@ class BackupCenterApp {
           h(
             "div",
             { class: "small muted backup-restore-fallback" },
-            "Always follow the command names for your installation. The archive must be readable by the rast service user.",
+            "Always follow the command names for your installation. The archive must be readable by the astermon service user.",
           ),
         );
       } else {
@@ -1274,15 +1274,15 @@ function fallbackSteps(backup: Backup): HTMLElement {
       "li",
       {},
       h("div", { class: "backup-restore-step-title" }, "Download the archive"),
-      h("div", { class: "small muted" }, `Save “${fileName}” to the server (for example /var/lib/rast/backups/).`),
+      h("div", { class: "small muted" }, `Save “${fileName}” to the server (for example /var/lib/astermon/backups/).`),
     ),
   );
   list.appendChild(
     h(
       "li",
       {},
-      h("div", { class: "backup-restore-step-title" }, "Stop the RAST service"),
-      h("pre", { class: "code backup-command" }, "sudo systemctl stop rast"),
+      h("div", { class: "backup-restore-step-title" }, "Stop the Astermon service"),
+      h("pre", { class: "code backup-command" }, "sudo systemctl stop astermon"),
     ),
   );
   list.appendChild(
@@ -1293,9 +1293,9 @@ function fallbackSteps(backup: Backup): HTMLElement {
       h(
         "pre",
         { class: "code backup-command" },
-        `sudo -u rast rast restore --from /var/lib/rast/backups/${fileName}`,
+        `sudo -u astermon astermon restore --from /var/lib/astermon/backups/${fileName}`,
       ),
-      h("div", { class: "small muted" }, "The service must be stopped. RAST never runs this command from the web UI."),
+      h("div", { class: "small muted" }, "The service must be stopped. Astermon never runs this command from the web UI."),
     ),
   );
   list.appendChild(
@@ -1303,7 +1303,7 @@ function fallbackSteps(backup: Backup): HTMLElement {
       "li",
       {},
       h("div", { class: "backup-restore-step-title" }, "Start the service and verify"),
-      h("pre", { class: "code backup-command" }, "sudo systemctl start rast"),
+      h("pre", { class: "code backup-command" }, "sudo systemctl start astermon"),
       h("div", { class: "small muted" }, `Archive created ${formatDate(backup.createdAt)} · size ${formatBytes(backup.sizeBytes)}.`),
     ),
   );
@@ -1316,7 +1316,7 @@ export const backupApp: AppDefinition = {
   id: "backup",
   name: "Backup Center",
   icon: "backup",
-  description: "Back up and restore RAST configuration and data",
+  description: "Back up and restore Astermon configuration and data",
   adminOnly: true,
   singleton: true,
   defaultSize: { w: 1020, h: 680 },

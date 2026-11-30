@@ -89,27 +89,27 @@ jobs:
             echo "## Installation"
             echo
             echo '```bash'
-            echo "curl -fsSL https://github.com/Enricko/rast/releases/download/${tag}/install.sh | sudo sh"
+            echo "curl -fsSL https://github.com/willtanoe/astermon/releases/download/${tag}/install.sh | sudo sh"
             echo '```'
             echo
             echo "Pin this exact release:"
             echo
             echo '```bash'
-            echo "curl -fsSL https://github.com/Enricko/rast/releases/download/${tag}/install.sh | sudo sh -s -- --version ${version}"
+            echo "curl -fsSL https://github.com/willtanoe/astermon/releases/download/${tag}/install.sh | sudo sh -s -- --version ${version}"
             echo '```'
             echo
-            echo "Upgrading an existing installation preserves \`/etc/rast\`, \`/var/lib/rast\` and \`/srv/rast\`."
+            echo "Upgrading an existing installation preserves \`/etc/astermon\`, \`/var/lib/astermon\` and \`/srv/astermon\`."
             echo
             echo "## Release assets"
             echo
             echo "| Asset | Description |"
             echo "| --- | --- |"
-            echo "| \`rast-linux-x86_64\` | Static frontend embedded; x86_64 Linux (glibc >= 2.35) |"
-            echo "| \`rast-linux-aarch64\` | Static frontend embedded; aarch64 Linux (glibc >= 2.39) |"
+            echo "| \`astermon-linux-x86_64\` | Static frontend embedded; x86_64 Linux (glibc >= 2.35) |"
+            echo "| \`astermon-linux-aarch64\` | Static frontend embedded; aarch64 Linux (glibc >= 2.39) |"
             echo "| \`SHA256SUMS\` | SHA-256 checksums for every asset |"
             echo "| \`install.sh\` | Installer (POSIX sh, pinned to this release) |"
             echo "| \`uninstall.sh\` | Uninstaller |"
-            echo "| \`rast.toml.example\` | Fully commented configuration reference |"
+            echo "| \`astermon.toml.example\` | Fully commented configuration reference |"
             echo
             echo "## Verification"
             echo
@@ -132,9 +132,9 @@ jobs:
             echo "(Sigstore keyless build provenance). Verify them after downloading:"
             echo
             echo '```bash'
-            echo "gh attestation verify rast-linux-x86_64 --repo Enricko/rast"
-            echo "gh attestation verify rast-linux-aarch64 --repo Enricko/rast"
-            echo "gh attestation verify SHA256SUMS --repo Enricko/rast"
+            echo "gh attestation verify astermon-linux-x86_64 --repo willtanoe/astermon"
+            echo "gh attestation verify astermon-linux-aarch64 --repo willtanoe/astermon"
+            echo "gh attestation verify SHA256SUMS --repo willtanoe/astermon"
             echo '```'
             echo
             echo "Provenance proves the files were built by this repository's release"
@@ -228,18 +228,18 @@ jobs:
 
       - name: Build release binary
         # AI Agent is an App Center package built in Enricko/rast-packages.
-        run: cargo build --release --locked --bin rast
+        run: cargo build --release --locked --bin astermon
 
       - name: Verify binary version
         run: |
           set -euo pipefail
-          reported=$(./target/release/rast version | head -n 1 | awk '{print $2}')
+          reported=$(./target/release/astermon version | head -n 1 | awk '{print $2}')
           if [[ "$reported" != "${{ needs.prepare.outputs.version }}" ]]; then
             echo "Binary reports '$reported', expected '${{ needs.prepare.outputs.version }}'" >&2
             exit 1
           fi
           test -f frontend/dist/index.html
-          echo "Verified rast $reported with embedded frontend assets"
+          echo "Verified astermon $reported with embedded frontend assets"
 
       - name: Runtime smoke test (native ${{ matrix.arch }})
         # Both architectures are exercised on their native runners, not just
@@ -254,13 +254,13 @@ jobs:
             rm -rf "$work"
           }
           trap cleanup EXIT
-          cat > "$work/rast.toml" <<EOF
+          cat > "$work/astermon.toml" <<EOF
           bind = "127.0.0.1:18720"
           data_dir = "$work/data"
           storage_dir = "$work/storage"
           log_level = "warn"
           EOF
-          RAST_CONFIG="$work/rast.toml" ./target/release/rast serve >"$work/serve.log" 2>&1 &
+          ASTERMON_CONFIG="$work/astermon.toml" ./target/release/astermon serve >"$work/serve.log" 2>&1 &
           pid=$!
           healthy=no
           for _ in $(seq 1 80); do
@@ -277,7 +277,7 @@ jobs:
           fi
           test "$(curl -fsS --max-time 5 http://127.0.0.1:18720/healthz)" = ok
           printf '%s\n' 'Runtime-Smoke-Passw0rd-1!' | \
-            RAST_CONFIG="$work/rast.toml" ./target/release/rast user create-admin smoke --password-stdin
+            ASTERMON_CONFIG="$work/astermon.toml" ./target/release/astermon user create-admin smoke --password-stdin
           login_code=$(curl -sS -o /dev/null -w '%{http_code}' \
             -H 'Content-Type: application/json' \
             -d '{"username":"smoke","password":"Runtime-Smoke-Passw0rd-1!"}' \
@@ -288,8 +288,8 @@ jobs:
       - name: Stage release asset
         run: |
           set -euo pipefail
-          asset="rast-linux-${{ matrix.arch }}"
-          cp target/release/rast "$asset"
+          asset="astermon-linux-${{ matrix.arch }}"
+          cp target/release/astermon "$asset"
           chmod 0755 "$asset"
           sha256sum "$asset" > "$asset.sha256"
           cat "$asset.sha256"
@@ -297,15 +297,15 @@ jobs:
       - name: Attest build provenance (native ${{ matrix.arch }})
         uses: actions/attest-build-provenance@v2
         with:
-          subject-path: rast-linux-${{ matrix.arch }}
+          subject-path: astermon-linux-${{ matrix.arch }}
 
       - name: Upload release asset
         uses: actions/upload-artifact@v4
         with:
-          name: rast-linux-${{ matrix.arch }}
+          name: astermon-linux-${{ matrix.arch }}
           path: |
-            rast-linux-${{ matrix.arch }}
-            rast-linux-${{ matrix.arch }}.sha256
+            astermon-linux-${{ matrix.arch }}
+            astermon-linux-${{ matrix.arch }}.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -327,7 +327,7 @@ jobs:
       - name: Download binaries
         uses: actions/download-artifact@v4
         with:
-          pattern: rast-linux-*
+          pattern: astermon-linux-*
           path: dist
           merge-multiple: true
 
@@ -350,18 +350,18 @@ jobs:
 
           # Pin install.sh to this release so a release asset never installs
           # some other (newer) release by accident.
-          sed "s|^RAST_DEFAULT_VERSION=.*|RAST_DEFAULT_VERSION=\"${tag}\"|" \
+          sed "s|^ASTERMON_DEFAULT_VERSION=.*|ASTERMON_DEFAULT_VERSION=\"${tag}\"|" \
             installer/install.sh > dist/install.sh
           cp installer/uninstall.sh dist/uninstall.sh
-          cp deploy/rast.toml.example dist/rast.toml.example
+          cp deploy/astermon.toml.example dist/astermon.toml.example
           chmod 0755 dist/install.sh dist/uninstall.sh
 
-          (cd dist && sha256sum rast-linux-x86_64 rast-linux-aarch64 \
-            install.sh uninstall.sh rast.toml.example > SHA256SUMS)
+          (cd dist && sha256sum astermon-linux-x86_64 astermon-linux-aarch64 \
+            install.sh uninstall.sh astermon.toml.example > SHA256SUMS)
 
           test -x dist/install.sh
           test -f dist/install.sh
-          grep -q "^RAST_DEFAULT_VERSION=\"${tag}\"" dist/install.sh
+          grep -q "^ASTERMON_DEFAULT_VERSION=\"${tag}\"" dist/install.sh
 
       - name: Attest SHA256SUMS
         uses: actions/attest-build-provenance@v2
@@ -395,7 +395,7 @@ jobs:
             verifier="${gh_dir}/bin/gh"
           fi
           "$verifier" --version
-          for file in dist/rast-linux-x86_64 dist/rast-linux-aarch64 dist/SHA256SUMS; do
+          for file in dist/astermon-linux-x86_64 dist/astermon-linux-aarch64 dist/SHA256SUMS; do
             echo "verifying build provenance: $file"
             verified=no
             for attempt in 1 2 3 4 5; do
@@ -417,7 +417,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
-          name: RAST ${{ needs.prepare.outputs.version }}
+          name: Astermon ${{ needs.prepare.outputs.version }}
           body_path: release-notes.md
           target_commitish: ${{ github.sha }}
           draft: ${{ inputs.draft || false }}
@@ -425,12 +425,12 @@ jobs:
           fail_on_unmatched_files: true
           generate_release_notes: false
           files: |
-            dist/rast-linux-x86_64
-            dist/rast-linux-aarch64
+            dist/astermon-linux-x86_64
+            dist/astermon-linux-aarch64
             dist/SHA256SUMS
             dist/install.sh
             dist/uninstall.sh
-            dist/rast.toml.example
+            dist/astermon.toml.example
 
       - name: Verify published release assets
         env:
@@ -440,7 +440,7 @@ jobs:
           tag="${{ needs.prepare.outputs.tag }}"
           gh release view "$tag" --json assets --jq '.assets[].name' | sort > published-assets.txt
           cat published-assets.txt
-          for asset in rast-linux-x86_64 rast-linux-aarch64 SHA256SUMS install.sh uninstall.sh rast.toml.example; do
+          for asset in astermon-linux-x86_64 astermon-linux-aarch64 SHA256SUMS install.sh uninstall.sh astermon.toml.example; do
             grep -qx "$asset" published-assets.txt || {
               echo "Release $tag is missing asset: $asset" >&2
               exit 1

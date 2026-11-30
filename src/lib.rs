@@ -1,4 +1,4 @@
-//! RAST — Resource Administration & Storage Toolkit.
+//! Astermon — Self-hosted server management, file storage, and web desktop.
 //!
 //! A self-hosted server administration toolkit with a desktop-like web UI:
 //! file station, application deployment, resource monitoring, control panel,
@@ -36,8 +36,8 @@ pub mod users;
 pub mod worker;
 
 /// Product name.
-pub const NAME: &str = "RAST";
+pub const NAME: &str = "Astermon";
 /// Semantic version of this build (from Cargo.toml).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Product description used in UI/metadata.
-pub const DESCRIPTION: &str = "Resource Administration & Storage Toolkit";
+pub const DESCRIPTION: &str = "Self-hosted server management, file storage, and web desktop";

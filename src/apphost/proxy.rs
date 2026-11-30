@@ -2,11 +2,11 @@
 //! `app.sock`), its window files, and the list of app windows the desktop
 //! adds to its own apps.
 //!
-//! A forwarded request has already passed RAST's sign-in, CSRF and app
+//! A forwarded request has already passed Astermon's sign-in, CSRF and app
 //! access checks (the protected router's layers). It reaches the app without
-//! cookies or `Authorization`, with `X-Rast-*` headers RAST sets itself:
-//! `X-Rast-Token` (the app's secret), `X-Rast-User` (JSON: `id`, `username`,
-//! `displayName`, `role`, `admin`) and `X-Rast-Client-Ip`.
+//! cookies or `Authorization`, with `X-Astermon-*` headers Astermon sets itself:
+//! `X-Astermon-Token` (the app's secret), `X-Astermon-User` (JSON: `id`, `username`,
+//! `displayName`, `role`, `admin`) and `X-Astermon-Client-Ip`.
 
 use std::{path::Component, time::Duration};
 
@@ -42,7 +42,7 @@ const HOP_BY_HOP: &[&str] = &[
     "host",
 ];
 
-/// Any `/api/<segment>/…` RAST itself does not answer: an app's API, or 404.
+/// Any `/api/<segment>/…` Astermon itself does not answer: an app's API, or 404.
 pub async fn forward(
     State(state): State<AppState>,
     user: AuthUser,
@@ -56,7 +56,7 @@ pub async fn forward(
     to_app(&state, &app, &user, ip, request).await
 }
 
-/// Routes mounted beside RAST's own (AI Agent's `/api/ai` in its tests, see
+/// Routes mounted beside Astermon's own (AI Agent's `/api/ai` in its tests, see
 /// [`crate::api::router_with`]) hand their requests to the app package
 /// that serves the same paths while it runs; otherwise they answer them.
 pub async fn hand_to_app(
@@ -84,7 +84,7 @@ async fn to_app(
     ip: std::net::IpAddr,
     request: Request,
 ) -> Response {
-    // The same rules as for its window (RAST's access layer has already
+    // The same rules as for its window (Astermon's access layer has already
     // applied read-only grants to the apps it knows by path).
     match may_open(state, user, app).await {
         Ok(true) => {}
@@ -135,7 +135,7 @@ async fn send(app: &App, user: &AuthUser, ip: &str, request: Request) -> AppResu
     let mut builder = hyper::Request::builder()
         .method(parts.method)
         .uri(target)
-        .header(header::HOST, "rast-app");
+        .header(header::HOST, "astermon-app");
     let headers = builder.headers_mut().expect("fresh request");
     copy_headers(&parts.headers, headers, true);
     let identity = json!({
@@ -145,9 +145,9 @@ async fn send(app: &App, user: &AuthUser, ip: &str, request: Request) -> AppResu
         "role": user.role.as_str(),
         "admin": user.is_admin(),
     });
-    insert(headers, "x-rast-token", &app.token);
-    insert(headers, "x-rast-user", &identity.to_string());
-    insert(headers, "x-rast-client-ip", ip);
+    insert(headers, "x-astermon-token", &app.token);
+    insert(headers, "x-astermon-user", &identity.to_string());
+    insert(headers, "x-astermon-client-ip", ip);
     let outgoing = builder
         .body(body)
         .map_err(|e| AppError::internal(format!("cannot forward the request: {e}")))?;
@@ -169,7 +169,7 @@ fn insert(headers: &mut HeaderMap, name: &'static str, value: &str) {
 }
 
 /// Copy end-to-end headers. Towards the app: no cookies, no credentials and
-/// no `X-Rast-*` a browser made up. Towards the browser: no cookies either.
+/// no `X-Astermon-*` a browser made up. Towards the browser: no cookies either.
 fn copy_headers(from: &HeaderMap, to: &mut HeaderMap, towards_app: bool) {
     for (name, value) in from {
         let lower = name.as_str();
@@ -177,7 +177,7 @@ fn copy_headers(from: &HeaderMap, to: &mut HeaderMap, towards_app: bool) {
             continue;
         }
         if towards_app
-            && (lower == "cookie" || lower == "authorization" || lower.starts_with("x-rast-"))
+            && (lower == "cookie" || lower == "authorization" || lower.starts_with("x-astermon-"))
         {
             continue;
         }
@@ -191,7 +191,7 @@ fn copy_headers(from: &HeaderMap, to: &mut HeaderMap, towards_app: bool) {
 /// What a web page window's files may do: run their own scripts and
 /// WebAssembly in an opaque origin (`sandbox` without `allow-same-origin`,
 /// also when opened in a tab of their own), so they reach neither the
-/// session nor RAST's API, and keep no storage; they may reach the web
+/// session nor Astermon's API, and keep no storage; they may reach the web
 /// (as the same app would on the person's own computer).
 const WEB_CSP: &str = "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock; \
 default-src 'self'; \
@@ -200,18 +200,18 @@ style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 's
 media-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' data: blob: https:; \
 frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 
-/// RAST's script in a web page window's page (see `web_bridge.js`): it joins
+/// Astermon's script in a web page window's page (see `web_bridge.js`): it joins
 /// the window to an app that follows the Craft web host contract, so the app
-/// opens and saves the person's RAST files and answers other apps' requests.
+/// opens and saves the person's Astermon files and answers other apps' requests.
 const WEB_BRIDGE: &str = include_str!("web_bridge.js");
-/// RAST's storage in a web page window's page (see `web_storage.js`): the
+/// Astermon's storage in a web page window's page (see `web_storage.js`): the
 /// page's localStorage and IndexedDB, which the window keeps for the
 /// account (`/api/webstorage`). It goes before the bridge.
 const WEB_STORAGE: &str = include_str!("web_storage.js");
-/// Largest page RAST adds its script to (a larger one is served as it is).
+/// Largest page Astermon adds its script to (a larger one is served as it is).
 const MAX_BRIDGED_PAGE: u64 = 2 * 1024 * 1024;
 
-/// The page with RAST's scripts in it, just before `</body>`: the page's
+/// The page with Astermon's scripts in it, just before `</body>`: the page's
 /// canvas is there by then, and its module scripts run only after the whole
 /// document is read, so the page has its storage and the bridge's listeners
 /// are in place before the app starts.
@@ -255,7 +255,7 @@ pub(crate) fn web_page(state: &AppState, app: &App) -> Option<String> {
 /// contract's opt-in for the page command API (craft-web-api), which puts
 /// `window.<app>` on the page in the apps that wait for it (PdfCraft,
 /// FigCraft; the others put it there always), so other apps (AI Agent) can
-/// work in them through RAST's bridge. A page that knows no such flag
+/// work in them through Astermon's bridge. A page that knows no such flag
 /// ignores it.
 fn web_page_path(key: &str, entry: &str) -> String {
     let page = std::path::Path::new(entry)
@@ -265,7 +265,7 @@ fn web_page_path(key: &str, entry: &str) -> String {
     format!("/api/appweb/{key}/{page}?control")
 }
 
-/// The media type RAST serves an app's file as.
+/// The media type Astermon serves an app's file as.
 fn media_type(file: &std::path::Path) -> &'static str {
     let ext = file
         .extension()
@@ -386,7 +386,7 @@ pub async fn web_files(
     if !meta.is_file() {
         return Err(not_found());
     }
-    // The window's own page carries RAST's script, which changes with RAST
+    // The window's own page carries Astermon's script, which changes with Astermon
     // (not with the app): asked for again each time.
     let page = std::path::Path::new(&app.spec.window.entry)
         .file_name()
@@ -447,7 +447,7 @@ pub(crate) async fn may_open(state: &AppState, user: &AuthUser, app: &App) -> Ap
         return Ok(false);
     }
     if !access::is_app_id(&app.app_id) {
-        // An app RAST has no access rules for: administrators only.
+        // An app Astermon has no access rules for: administrators only.
         return Ok(user.is_admin());
     }
     if !access::app_installed(&state.db, &app.app_id).await {

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   RAST semantic design tokens (loaded after the legacy theme layer).
+   Astermon semantic design tokens (loaded after the legacy theme layer).
    Every control, chart, menu, overlay and application surface reads these
    variables; the ten accent presets only swap --accent/--accent-fg and the
    derived tokens are computed with color-mix so no component needs a per-preset

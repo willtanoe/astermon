@@ -12,7 +12,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-use rast::{
+use astermon::{
     api,
     auth::Role,
     config::{Config, FileConfig},
@@ -35,7 +35,7 @@ impl TestServer {
             FileConfig {
                 data_dir: Some(dir.path().join("data")),
                 storage_dir: Some(dir.path().join("storage")),
-                public_url: Some("https://rast.test".into()),
+                public_url: Some("https://astermon.test".into()),
                 secure_cookies: Some(false),
                 setup_token_required: Some(true),
                 trusted_proxies: Some(vec!["127.0.0.1/32".into()]),
@@ -209,7 +209,7 @@ async fn public_endpoints_work_without_auth() {
         .request("GET", "/api/bootstrap", None, HeaderMap::new())
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["product"], "RAST");
+    assert_eq!(body["product"], "Astermon");
     assert_eq!(body["setupRequired"], true);
     assert_eq!(body["registrationEnabled"], false);
 
@@ -598,7 +598,7 @@ async fn system_info_and_components_report_real_data() {
         .request("GET", "/api/system/info", None, admin.headers())
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["product"], "RAST");
+    assert_eq!(body["product"], "Astermon");
     assert_eq!(body["counts"]["admins"], 1);
     assert!(body["host"]["hostname"]
         .as_str()
@@ -721,8 +721,8 @@ async fn setup_is_disabled_after_first_admin() {
 async fn terminal_is_for_administrators_and_off_until_enabled() {
     // No helper at this address: the Terminal reads as off.
     std::env::set_var(
-        "RAST_TERMINAL_SOCKET",
-        "/nonexistent/rast-terminal-test.sock",
+        "ASTERMON_TERMINAL_SOCKET",
+        "/nonexistent/astermon-terminal-test.sock",
     );
     let server = TestServer::start().await;
     server
@@ -753,7 +753,7 @@ async fn terminal_is_for_administrators_and_off_until_enabled() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["available"], false);
     assert_eq!(body["reason"], "off");
-    assert_eq!(body["enableCommand"], "sudo rast terminal enable");
+    assert_eq!(body["enableCommand"], "sudo astermon terminal enable");
     // (Cross-site WebSockets: `api::terminal::same_origin`, unit tested.)
 
     // An administrator grants Terminal to alice: she gets a sandbox, which
@@ -1131,7 +1131,7 @@ async fn domain_mutations_publish_scoped_realtime_events() {
         .expect("no appearance.changed event");
     assert_eq!(
         appearance.scope,
-        rast::events::EventScope::User(alice.user_id),
+        astermon::events::EventScope::User(alice.user_id),
         "appearance event must be user-scoped"
     );
     assert_eq!(appearance.data["appearance"]["accent"], "teal");
@@ -1141,7 +1141,7 @@ async fn domain_mutations_publish_scoped_realtime_events() {
         .expect("no audit event for alice's appearance change");
     assert_eq!(
         alice_audit.scope,
-        rast::events::EventScope::UserAndAdmin(alice.user_id),
+        astermon::events::EventScope::UserAndAdmin(alice.user_id),
         "audit events must be visible to the actor and admins only"
     );
 
@@ -1160,7 +1160,7 @@ async fn domain_mutations_publish_scoped_realtime_events() {
         .iter()
         .find(|event| event.kind == "user.changed")
         .expect("no user.changed event");
-    assert_eq!(user_event.scope, rast::events::EventScope::Admin);
+    assert_eq!(user_event.scope, astermon::events::EventScope::Admin);
     assert_eq!(user_event.data["event"], "created");
 
     // Settings changes are admin-scoped.
@@ -1178,7 +1178,7 @@ async fn domain_mutations_publish_scoped_realtime_events() {
         .iter()
         .find(|event| event.kind == "settings.changed")
         .expect("no settings.changed event");
-    assert_eq!(settings.scope, rast::events::EventScope::Admin);
+    assert_eq!(settings.scope, astermon::events::EventScope::Admin);
     assert!(settings.data["keys"]
         .as_array()
         .is_some_and(|keys| !keys.is_empty()));
@@ -1186,9 +1186,9 @@ async fn domain_mutations_publish_scoped_realtime_events() {
 
 /// Collect every event published within a bounded window.
 async fn drain_events(
-    rx: &mut tokio::sync::broadcast::Receiver<rast::events::Event>,
+    rx: &mut tokio::sync::broadcast::Receiver<astermon::events::Event>,
     window: std::time::Duration,
-) -> Vec<rast::events::Event> {
+) -> Vec<astermon::events::Event> {
     let deadline = tokio::time::Instant::now() + window;
     let mut events = Vec::new();
     loop {
@@ -1223,7 +1223,7 @@ async fn create_share(server: &TestServer, admin: &Session, name: &str) -> Value
 
 #[tokio::test]
 async fn groups_crud_membership_events_and_delete_retention() {
-    use rast::events::EventScope;
+    use astermon::events::EventScope;
 
     let server = TestServer::start().await;
     server
@@ -1635,7 +1635,7 @@ async fn effective_access_precedence_and_legacy_fallback() {
 async fn migration_0021_makes_plan_sign_ins_accounts_of_one_provider() {
     let dir = tempfile::tempdir().expect("temp dir");
     let options = sqlx::sqlite::SqliteConnectOptions::new()
-        .filename(dir.path().join("rast.db"))
+        .filename(dir.path().join("astermon.db"))
         .create_if_missing(true)
         .foreign_keys(true);
     let pool = sqlx::SqlitePool::connect_with(options).await.expect("db");
@@ -1778,7 +1778,7 @@ async fn migration_0004_applies_additively_and_preserves_legacy_access() {
     let dir = tempfile::tempdir().expect("temp dir");
     let db_dir = dir.path().join("data");
     std::fs::create_dir_all(&db_dir).expect("data dir");
-    let db_path = db_dir.join("rast.db");
+    let db_path = db_dir.join("astermon.db");
     let options = sqlx::sqlite::SqliteConnectOptions::new()
         .filename(&db_path)
         .create_if_missing(true)
@@ -1903,7 +1903,7 @@ async fn migration_0004_applies_additively_and_preserves_legacy_access() {
     assert_eq!(groups, 0);
 
     // Effective access after the upgrade is exactly the legacy ACL.
-    let user = rast::auth::AuthUser {
+    let user = astermon::auth::AuthUser {
         id: user_id,
         username: "legacy".into(),
         display_name: "Legacy User".into(),
@@ -1912,14 +1912,14 @@ async fn migration_0004_applies_additively_and_preserves_legacy_access() {
         quota_bytes: 0,
         must_change_password: false,
     };
-    let access = rast::access::folder_access_by_name(&pool, &user, "Legacy Share")
+    let access = astermon::access::folder_access_by_name(&pool, &user, "Legacy Share")
         .await
         .expect("folder access");
-    assert_eq!(access.level, Some(rast::storage::Perm::Write));
+    assert_eq!(access.level, Some(astermon::storage::Perm::Write));
     assert_eq!(access.fallback.as_deref(), Some("legacy-acl"));
 
     // Invalid legacy share names are hidden, admins still bypass.
-    let admin = rast::auth::AuthUser {
+    let admin = astermon::auth::AuthUser {
         id: 1,
         username: "admin".into(),
         display_name: "Admin".into(),
@@ -1928,10 +1928,10 @@ async fn migration_0004_applies_additively_and_preserves_legacy_access() {
         quota_bytes: 0,
         must_change_password: false,
     };
-    let admin_access = rast::access::folder_access_by_name(&pool, &admin, "Legacy Share")
+    let admin_access = astermon::access::folder_access_by_name(&pool, &admin, "Legacy Share")
         .await
         .expect("admin access");
-    assert_eq!(admin_access.level, Some(rast::storage::Perm::Admin));
+    assert_eq!(admin_access.level, Some(astermon::storage::Perm::Admin));
     pool.close().await;
 }
 
@@ -3326,7 +3326,7 @@ async fn desktop_sessions_follow_the_account_and_stay_private() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     let mut rx = server.state.events.subscribe();
     let mut from_page = alice.headers_with_csrf();
-    from_page.insert("x-rast-desktop", "p-tab1".parse().unwrap());
+    from_page.insert("x-astermon-desktop", "p-tab1".parse().unwrap());
     let (status, _, body) = server
         .request(
             "PUT",
@@ -3347,7 +3347,7 @@ async fn desktop_sessions_follow_the_account_and_stay_private() {
         .expect("no desktop.session event");
     assert_eq!(
         saved.scope,
-        rast::events::EventScope::User(alice.user_id),
+        astermon::events::EventScope::User(alice.user_id),
         "only the owner's pages see where its windows are"
     );
     assert_eq!(saved.data["origin"], "p-tab1");
@@ -3556,7 +3556,7 @@ async fn access_decisions_are_not_shared_between_servers() {
         .execute(&granted.state.db)
         .await
         .unwrap();
-    rast::access::bump_generation();
+    astermon::access::bump_generation();
 
     let alice = granted.login("alice", USER_PASSWORD).await;
     let (status, _, body) = granted
@@ -3576,7 +3576,7 @@ async fn host_api_reads_and_writes_files_as_they_are() {
     let server = TestServer::start().await;
     server.create_user("alice", USER_PASSWORD, Role::User).await;
     let id = server.user_id("alice").await;
-    let host = rast::apphost::host_api::routes().with_state(server.state.clone());
+    let host = astermon::apphost::host_api::routes().with_state(server.state.clone());
     let call = |method: &str, uri: String, body: Body| {
         let host = host.clone();
         let request = Request::builder()
@@ -3669,15 +3669,15 @@ async fn host_api_reads_and_writes_files_as_they_are() {
     assert!(status.is_client_error(), "{status}");
 
     assert_eq!(
-        rast::apphost::host_api::local_url("0.0.0.0:8720".parse().unwrap()),
+        astermon::apphost::host_api::local_url("0.0.0.0:8720".parse().unwrap()),
         "http://127.0.0.1:8720"
     );
     assert_eq!(
-        rast::apphost::host_api::local_url("[::]:9000".parse().unwrap()),
+        astermon::apphost::host_api::local_url("[::]:9000".parse().unwrap()),
         "http://[::1]:9000"
     );
     assert_eq!(
-        rast::apphost::host_api::local_url("127.0.0.1:18748".parse().unwrap()),
+        astermon::apphost::host_api::local_url("127.0.0.1:18748".parse().unwrap()),
         "http://127.0.0.1:18748"
     );
 }
@@ -3687,7 +3687,7 @@ async fn window_sessions_show_one_window_and_end() {
     let server = TestServer::start().await;
     server.create_user("alice", USER_PASSWORD, Role::User).await;
     let id = server.user_id("alice").await;
-    let host = rast::apphost::host_api::routes().with_state(server.state.clone());
+    let host = astermon::apphost::host_api::routes().with_state(server.state.clone());
     let call = |method: &str, uri: String| {
         let host = host.clone();
         let request = Request::builder()
@@ -3735,13 +3735,13 @@ async fn window_sessions_show_one_window_and_end() {
         .await;
     assert!(mine.get("window").is_none(), "{mine}");
 
-    // The window changes things from RAST's own address on the server.
+    // The window changes things from Astermon's own address on the server.
     let mut changing = window.clone();
     changing.insert(
         "x-csrf-token",
         me["csrfToken"].as_str().unwrap().parse().unwrap(),
     );
-    let local = rast::apphost::host_api::local_url(server.state.config.bind);
+    let local = astermon::apphost::host_api::local_url(server.state.config.bind);
     changing.insert(header::ORIGIN, local.parse().unwrap());
     let (status, _, body) = server
         .request(
@@ -3792,7 +3792,7 @@ async fn host_api_4_keeps_commands_by_run_id() {
     let server = TestServer::start().await;
     server.create_user("alice", USER_PASSWORD, Role::User).await;
     let id = server.user_id("alice").await;
-    let host = rast::apphost::host_api::routes().with_state(server.state.clone());
+    let host = astermon::apphost::host_api::routes().with_state(server.state.clone());
     let call = |method: &str, uri: &str, body: Value| {
         let host = host.clone();
         let request = Request::builder()
@@ -3906,7 +3906,7 @@ async fn group_shared_workspace_gives_members_one_folder() {
         !roots(&bob).await.iter().any(|r| r["name"] == "DEVELOPER"),
         "others see none of it"
     );
-    let host = rast::apphost::host_api::routes().with_state(server.state.clone());
+    let host = astermon::apphost::host_api::routes().with_state(server.state.clone());
     let answer = {
         let request = Request::builder()
             .method("GET")
@@ -4001,13 +4001,13 @@ async fn group_shared_workspace_gives_members_one_folder() {
 
 /// Control Panel → Update: administrators see this version and the latest
 /// release (looked up in the background); installing goes through the root
-/// terminal helper, and without one RAST says how to update by hand.
+/// terminal helper, and without one Astermon says how to update by hand.
 #[tokio::test]
 async fn update_center_shows_releases_and_needs_the_root_helper() {
     // No helper at this address (as in the Terminal test).
     std::env::set_var(
-        "RAST_TERMINAL_SOCKET",
-        "/nonexistent/rast-terminal-test.sock",
+        "ASTERMON_TERMINAL_SOCKET",
+        "/nonexistent/astermon-terminal-test.sock",
     );
     let server = TestServer::start().await;
     server
@@ -4025,7 +4025,7 @@ async fn update_center_shows_releases_and_needs_the_root_helper() {
         .request("GET", "/api/system/update", None, admin.headers())
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["current"], rast::VERSION);
+    assert_eq!(body["current"], astermon::VERSION);
     assert_eq!(body["available"], false);
     assert_eq!(body["latest"], Value::Null);
     assert_eq!(body["helper"]["on"], false);
@@ -4041,13 +4041,13 @@ async fn update_center_shows_releases_and_needs_the_root_helper() {
 
     // What the background look found (just now: Check now answers from it).
     let latest = json!({
-        "release": {"version": "99.0.0", "name": "RAST 99.0.0", "notes": "## Added\n- Mail",
-                    "url": "https://github.com/Enricko/rast/releases/tag/v99.0.0",
+        "release": {"version": "99.0.0", "name": "Astermon 99.0.0", "notes": "## Added\n- Mail",
+                    "url": "https://github.com/willtanoe/astermon/releases/tag/v99.0.0",
                     "publishedAt": "2026-11-30T10:00:00Z"},
-        "checkedAt": rast::state::now_ms(),
+        "checkedAt": astermon::state::now_ms(),
         "error": null
     });
-    rast::db::set_setting(&server.state.db, "update.latest", &latest.to_string())
+    astermon::db::set_setting(&server.state.db, "update.latest", &latest.to_string())
         .await
         .unwrap();
     let (status, _, body) = server
@@ -4077,7 +4077,7 @@ async fn update_center_shows_releases_and_needs_the_root_helper() {
         body["error"]["message"]
             .as_str()
             .unwrap_or_default()
-            .contains("sudo rast update"),
+            .contains("sudo astermon update"),
         "{body}"
     );
     let (_, _, body) = server
@@ -4103,13 +4103,13 @@ async fn post_inbound(
     to: &str,
     raw: &[u8],
 ) -> (StatusCode, Value) {
-    let time = (rast::db::now_ms() / 1000).to_string();
-    let signature = rast::mail::inbound::sign(secret, &time, from, to, raw);
+    let time = (astermon::db::now_ms() / 1000).to_string();
+    let signature = astermon::mail::inbound::sign(secret, &time, from, to, raw);
     let mut headers = HeaderMap::new();
-    headers.insert("x-rast-mail-from", from.parse().unwrap());
-    headers.insert("x-rast-mail-to", to.parse().unwrap());
-    headers.insert("x-rast-mail-time", time.parse().unwrap());
-    headers.insert("x-rast-mail-signature", signature.parse().unwrap());
+    headers.insert("x-astermon-mail-from", from.parse().unwrap());
+    headers.insert("x-astermon-mail-to", to.parse().unwrap());
+    headers.insert("x-astermon-mail-time", time.parse().unwrap());
+    headers.insert("x-astermon-mail-signature", signature.parse().unwrap());
     let (status, bytes) = server
         .request_raw(
             "POST",
@@ -4384,7 +4384,7 @@ JVBERi0xLjQK\r\n\
         "{policy}"
     );
     assert!(!policy.contains("allow-scripts"));
-    assert_eq!(headers["x-rast-remote-images"], "1");
+    assert_eq!(headers["x-astermon-remote-images"], "1");
     assert!(page.as_str().unwrap().contains("The plan is <b>ready</b>"));
     let (_, headers, _) = server
         .request(
@@ -4740,7 +4740,7 @@ async fn mail_to_other_domains_goes_out_over_smtp() {
             "/api/mail/send",
             Some(
                 json!({"from": from, "to": ["Sari <sari@example.com>"], "bcc": ["boss@example.com"],
-                        "subject": "Hello from RAST", "text": "Hi Sari"}),
+                        "subject": "Hello from Astermon", "text": "Hi Sari"}),
             ),
             admin.headers_with_csrf(),
         )
@@ -4769,7 +4769,7 @@ async fn mail_to_other_domains_goes_out_over_smtp() {
             .any(|c| c.eq_ignore_ascii_case("RCPT TO:<boss@example.com>")),
         "{commands:?}"
     );
-    assert!(data.contains("Subject: Hello from RAST"), "{data}");
+    assert!(data.contains("Subject: Hello from Astermon"), "{data}");
     assert!(data.contains("Hi Sari"), "{data}");
     assert!(
         !data.to_ascii_lowercase().contains("bcc:"),
@@ -4831,7 +4831,7 @@ async fn smtp_talk(port: u16, commands: &[&str]) -> Vec<String> {
 /// on the event stream to the accounts that see it.
 #[tokio::test]
 async fn control_panel_and_mail_hear_their_changes() {
-    use rast::events::EventScope;
+    use astermon::events::EventScope;
     let server = TestServer::start().await;
     let mut rx = server.state.events.subscribe();
     let admin = mail_setup(&server).await;
@@ -4982,7 +4982,7 @@ async fn mail_server_takes_mail_for_its_own_addresses_only() {
     assert!(replies[7].starts_with("250 2.0.0"), "{replies:?}");
     assert!(replies[8].starts_with("221"), "{replies:?}");
 
-    // Over STARTTLS too, with the certificate RAST made for itself.
+    // Over STARTTLS too, with the certificate Astermon made for itself.
     let tls = lettre::transport::smtp::client::TlsParameters::builder("mail.lufria.tech".into())
         .dangerous_accept_invalid_certs(true)
         .build_rustls()
@@ -5249,7 +5249,7 @@ async fn mail_services_post_to_a_webhook_with_a_key() {
 
 #[tokio::test]
 async fn studio_projects_are_announced_to_their_owner() {
-    use rast::events::EventScope;
+    use astermon::events::EventScope;
     let server = TestServer::start().await;
     server
         .create_user("admin", ADMIN_PASSWORD, Role::Admin)
@@ -5348,7 +5348,7 @@ async fn control_panel_is_always_available_to_users_with_restricted_endpoints() 
     .execute(&server.state.db)
     .await
     .unwrap();
-    rast::access::bump_generation();
+    astermon::access::bump_generation();
 
     let (status, _, me) = server
         .request("GET", "/api/auth/me", None, alice.headers())
@@ -5361,7 +5361,7 @@ async fn control_panel_is_always_available_to_users_with_restricted_endpoints() 
         .request("GET", "/api/system/summary", None, alice.headers())
         .await;
     assert_eq!(status, StatusCode::OK, "{summary}");
-    assert_eq!(summary["product"], "RAST");
+    assert_eq!(summary["product"], "Astermon");
     assert!(summary.get("database").is_none());
     assert!(summary.get("counts").is_none());
     assert!(summary["server"].get("dataDir").is_none());

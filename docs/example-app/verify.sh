@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# RAST example-app smoke test: deploy, inspect, restart, redeploy and delete a
+# Astermon example-app smoke test: deploy, inspect, restart, redeploy and delete a
 # managed Compose application through the HTTP API.
 #
 # Usage:
-#   RAST_URL=https://rast.example.com RAST_USER=admin RAST_PASS=... \
-#   RAST_MESSAGE="hello" ./verify.sh [--keep]
+#   ASTERMON_URL=https://astermon.example.com ASTERMON_USER=admin ASTERMON_PASS=... \
+#   ASTERMON_MESSAGE="hello" ./verify.sh [--keep]
 #
 # The script deliberately uses only curl + python3 (no jq dependency). It also
 # checks the safety rails: a Compose file that bind-mounts /etc must be
 # rejected, and a secret environment value must never be echoed back.
 #
-# Requirements: a RAST server with RAST_DOCKER_ENABLED=true, a running
-# rast-worker.service and permission to pull nginx:alpine.
+# Requirements: a Astermon server with ASTERMON_DOCKER_ENABLED=true, a running
+# astermon-worker.service and permission to pull nginx:alpine.
 
 set -euo pipefail
 
-RAST_URL="${RAST_URL:-http://127.0.0.1:8720}"
-RAST_USER="${RAST_USER:-admin}"
-RAST_PASS="${RAST_PASS:?set RAST_PASS to the admin password}"
-RAST_MESSAGE="${RAST_MESSAGE:-hello from RAST}"
-APP_NAME="${APP_NAME:-Hello RAST}"
+ASTERMON_URL="${ASTERMON_URL:-http://127.0.0.1:8720}"
+ASTERMON_USER="${ASTERMON_USER:-admin}"
+ASTERMON_PASS="${ASTERMON_PASS:?set ASTERMON_PASS to the admin password}"
+ASTERMON_MESSAGE="${ASTERMON_MESSAGE:-hello from Astermon}"
+APP_NAME="${APP_NAME:-Hello Astermon}"
 KEEP=0
 [[ "${1:-}" == "--keep" ]] && KEEP=1
 
@@ -40,16 +40,16 @@ api() {
   local args=(-sS -X "$method" -b "$COOKIE_JAR" -c "$COOKIE_JAR"
               -H "Content-Type: application/json" -H "X-CSRF-Token: $CSRF")
   if [[ -n "$body" ]]; then args+=(-d "$body"); fi
-  curl "${args[@]}" "$RAST_URL$path"
+  curl "${args[@]}" "$ASTERMON_URL$path"
 }
 
 say "health"
-curl -sS "$RAST_URL/healthz" | grep -qx 'ok' || fail "server is not healthy"
+curl -sS "$ASTERMON_URL/healthz" | grep -qx 'ok' || fail "server is not healthy"
 
-say "login as $RAST_USER"
+say "login as $ASTERMON_USER"
 LOGIN="$(curl -sS -c "$COOKIE_JAR" -H 'Content-Type: application/json' \
-  -d "$(python3 -c 'import json,sys; print(json.dumps({"username":sys.argv[1],"password":sys.argv[2]}))' "$RAST_USER" "$RAST_PASS")" \
-  "$RAST_URL/api/auth/login")"
+  -d "$(python3 -c 'import json,sys; print(json.dumps({"username":sys.argv[1],"password":sys.argv[2]}))' "$ASTERMON_USER" "$ASTERMON_PASS")" \
+  "$ASTERMON_URL/api/auth/login")"
 CSRF="$(printf '%s' "$LOGIN" | json_get 'data["csrfToken"]')"
 [[ -n "$CSRF" ]] || fail "login failed: $LOGIN"
 
@@ -83,7 +83,7 @@ print(json.dumps({
     "name": "$APP_NAME",
     "compose": compose,
     "env": [
-        {"key": "MESSAGE", "value": "$RAST_MESSAGE", "secret": False},
+        {"key": "MESSAGE", "value": "$ASTERMON_MESSAGE", "secret": False},
         {"key": "DEMO_TOKEN", "value": "top-secret-token", "secret": True},
     ],
 }))

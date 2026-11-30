@@ -1,4 +1,4 @@
-// Original RAST icon set (inline SVG, 24x24 grid, stroke based).
+// Original Astermon icon set (inline SVG, 24x24 grid, stroke based).
 
 const PATHS: Record<string, string> = {
   logo: `<path d="M12 2.6 20.4 7v10L12 21.4 3.6 17V7z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.2 15.8 9.4v4.4L12 16l-3.8-2.2V9.4z" fill="currentColor"/>`,

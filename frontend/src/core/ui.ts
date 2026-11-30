@@ -49,7 +49,7 @@ export interface ModalOptions {
 }
 
 /** Sent to a window's element when it closes: its dialogs close too. */
-export const WINDOW_CLOSING = "rast:window-closing";
+export const WINDOW_CLOSING = "astermon:window-closing";
 
 /** The window a dialog opened `within` this element belongs to, if any. */
 function ownerWindow(el: HTMLElement | undefined): HTMLElement | null {

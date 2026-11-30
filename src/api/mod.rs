@@ -38,7 +38,7 @@ pub fn router(state: AppState) -> Router {
 }
 
 /// The router with more signed-in routes, behind the same sign-in and app
-/// access checks as RAST's own: an app package's API served in the same
+/// access checks as Astermon's own: an app package's API served in the same
 /// program (AI Agent's tests mount `/api/ai/*` this way).
 pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
     let protected: Router<AppState> = Router::new()
@@ -70,7 +70,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .merge(extra)
         .route("/api/events", get(events::stream))
         // Package Center apps: their windows, and their APIs (any
-        // `/api/<segment>` RAST does not answer itself).
+        // `/api/<segment>` Astermon does not answer itself).
         .route("/api/appfiles", get(crate::apphost::proxy::windows))
         .route(
             "/api/appfiles/{app_id}/{version}/{revision}/{*path}",

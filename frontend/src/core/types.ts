@@ -1,4 +1,4 @@
-// API DTO types shared by every RAST app. Keep in sync with docs/API.md.
+// API DTO types shared by every Astermon app. Keep in sync with docs/API.md.
 
 export type Role = "admin" | "user";
 
@@ -366,8 +366,8 @@ export interface SessionInfo {
   current?: boolean;
 }
 
-/** A RAST release on GitHub (Control Panel → Update). */
-export interface RastRelease {
+/** A Astermon release on GitHub (Control Panel → Update). */
+export interface AstermonRelease {
   version: string;
   name: string;
   /** Markdown. */
@@ -379,7 +379,7 @@ export interface RastRelease {
 /** GET /api/system/update. */
 export interface UpdateView {
   current: string;
-  latest: RastRelease | null;
+  latest: AstermonRelease | null;
   checkedAt: number | null;
   checkError: string | null;
   available: boolean;
@@ -487,9 +487,9 @@ export interface DockerStatus {
   available: boolean;
   version?: string;
   reason?: string;
-  /** RAST version of the Docker helper (null before 0.9.1). */
+  /** Astermon version of the Docker helper (null before 0.9.1). */
   workerVersion?: string | null;
-  /** The helper still runs another RAST binary and needs a restart. */
+  /** The helper still runs another Astermon binary and needs a restart. */
   workerOutdated?: boolean;
 }
 

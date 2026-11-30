@@ -1,4 +1,4 @@
-# RAST HTTP API
+# Astermon HTTP API
 
 Base path: `/api`. All bodies are JSON (`Content-Type: application/json`) unless
 noted. Timestamps are Unix epoch **milliseconds**.
@@ -6,7 +6,7 @@ noted. Timestamps are Unix epoch **milliseconds**.
 ## Authentication
 
 1. `POST /api/auth/login` with `{"username","password"}` sets the session cookie
-   (`rast_session`, HttpOnly) and returns the user plus a CSRF token.
+   (`astermon_session`, HttpOnly) and returns the user plus a CSRF token.
 2. Every subsequent request sends the cookie. Every **mutating** request
    (`POST`, `PUT`, `PATCH`, `DELETE`) must also send `X-CSRF-Token` with the
    token from the login response or `GET /api/auth/me`.
@@ -64,7 +64,7 @@ All list endpoints accept `page` and `perPage` (bounded server-side).
 While `mustChangePassword` is set (administrator reset or temporary password),
 every protected endpoint except `/api/auth/me`, `/api/auth/password`,
 `/api/auth/logout` and `/api/events` answers `403 password change required
-before using RAST`.
+before using Astermon`.
 
 ## Users (admin)
 
@@ -142,13 +142,13 @@ Shared folders (admin CRUD; ACL enforced on every files endpoint):
 
 ## Docker (admin; app id `applications`)
 
-Requires `RAST_DOCKER_ENABLED=true` and a running `rast-worker.service`.
+Requires `ASTERMON_DOCKER_ENABLED=true` and a running `astermon-worker.service`.
 When unavailable: `503` with `{"error":{"code":"unavailable","message":"docker worker unavailable"}}`
 and `/api/docker/status` reports why.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/api/docker/status` | `{enabled, available, version, reason, workerVersion, workerOutdated}`; `workerOutdated` is true when the Docker helper runs another RAST version (it needs `systemctl restart rast-worker.service`; helpers before 0.9.1 report no version) |
+| GET | `/api/docker/status` | `{enabled, available, version, reason, workerVersion, workerOutdated}`; `workerOutdated` is true when the Docker helper runs another Astermon version (it needs `systemctl restart astermon-worker.service`; helpers before 0.9.1 report no version) |
 | GET | `/api/apps` | managed apps with status (read-only grant: no `env`/`compose`; `envCount`, `secretCount`, first line of `lastError`) |
 | POST | `/api/apps` | `{name, compose, env:[{key,value,secret}]}` → validates compose then `{app, jobId}` |
 | GET | `/api/apps/{id}` | detail: status, containers, ports, volumes, resources, lastError |
@@ -204,7 +204,7 @@ such as `SYS_ADMIN`, and containers that bind-mount `/`, a system folder
 #### Container terminal
 
 `GET /api/docker/containers/{id}/terminal` upgrades to a WebSocket. The
-request must come from the RAST page: its `Origin` must match the host it was
+request must come from the Astermon page: its `Origin` must match the host it was
 sent to or `public_url` (otherwise `403` before the upgrade). Then:
 
 1. Within 10 seconds the browser sends a text message
@@ -250,7 +250,7 @@ is not built yet or the home folder is over its quota.
 
 AI Agent is an App Center app package; its source, API reference and
 releases live in the package repository:
-<https://github.com/Enricko/rast-packages/tree/main/apps/ai-agent>. RAST
+<https://github.com/Enricko/rast-packages/tree/main/apps/ai-agent>. Astermon
 hands `/api/ai/*` to the package's server while it runs.
 
 ## Mail (app id `mail`)
@@ -265,7 +265,7 @@ domain; shared addresses go to accounts and groups. Setup:
 | GET | `/api/mail/threads?box=all\|<addressId>&folder=inbox\|starred\|sent\|drafts\|all\|spam\|trash&q=&page=` | 50 conversations a page: `{threads:[{threadId, addressId, latestId, subject, snippet, participants, count, unread, starred, hasAttachments, drafts, failed, folders, date}], total, page, pageSize}`. `q` understands `from:`, `to:`, `subject:`, `has:attachment`, `is:unread\|read\|starred`, `before:`/`after:YYYY-MM-DD` and words |
 | GET | `/api/mail/threads/{threadId}?folder=` | the conversation's messages (marks them read) |
 | GET | `/api/mail/messages/{id}` | `{id, threadId, addressId, folder}` |
-| GET | `/api/mail/messages/{id}/html[?images=1]` | the HTML body as a page with no scripts (`sandbox`, `script-src 'none'`); pictures from the web only with `images=1`; header `x-rast-remote-images: 1` when it has some |
+| GET | `/api/mail/messages/{id}/html[?images=1]` | the HTML body as a page with no scripts (`sandbox`, `script-src 'none'`); pictures from the web only with `images=1`; header `x-astermon-remote-images: 1` when it has some |
 | GET | `/api/mail/messages/{id}/attachments/{index}` · `/raw` | an attachment · the whole message (`.eml`), as downloads |
 | POST | `/api/mail/messages/action` | `{threadIds?, ids?, folder, action}`; `action` = `read`, `unread`, `star`, `unstar`, `archive`, `inbox`/`restore`/`notspam`, `trash`, `spam`, `delete` (from Trash and Spam only) |
 | POST | `/api/mail/trash/empty` | `{box, folder:"trash"\|"spam"}` |
@@ -280,15 +280,15 @@ domain; shared addresses go to accounts and groups. Setup:
 | POST | `/api/mail/admin/queue/{id}/now` · `/cancel` | admin: try a waiting message now, or stop trying |
 | POST | `/api/mail/admin/dkim` | admin: a new DKIM key for the domain |
 | GET | `/api/mail/admin/dns` | admin: `{domain, hostname, resolver, records:[{kind, name, value, purpose, found, state:"ok"\|"missing"\|"different"\|"info", note}]}` |
-| PUT | `/api/mail/admin/server` | admin: RAST's SMTP server `{hostname, receive, port, bind, certPath, keyPath}`; restarts the listener |
-| POST | `/api/mail/admin/server/port` | admin: allow ports below 1024 through the terminal helper (RAST restarts) |
+| PUT | `/api/mail/admin/server` | admin: Astermon's SMTP server `{hostname, receive, port, bind, certPath, keyPath}`; restarts the listener |
+| POST | `/api/mail/admin/server/port` | admin: allow ports below 1024 through the terminal helper (Astermon restarts) |
 | POST · PUT · DELETE | `/api/mail/admin/fetch[/{id}]` | admin: IMAP mailboxes `{host, port, security, username, password, folder, addressId, keepCopy, enabled, existing}` |
 | POST | `/api/mail/admin/fetch/test` · `/fetch/{id}/check` | admin: sign in without saving (`{…, id?}` → `{ok, detail}`) · fetch now (→ the mailbox) |
 | POST | `/api/mail/admin/hook/key` | admin: a new webhook key → `{key, url}`, shown once |
 | POST | `/api/mail/admin/inbound/secret` | admin: a new secret for the Worker, shown once |
 | POST · PUT · DELETE | `/api/mail/admin/addresses[/{id}]` | admin: `{localPart, displayName, members:[{kind:"user"\|"group", id}]}`; PUT also takes `enabled`; DELETE removes a shared address (or one whose account is gone) with its mail |
 | POST | `/api/mail/inbound/hook/{key}` | **public**, for mail services: a raw message (`message/rfc822`), multipart or urlencoded form (Mailgun `body-mime`, SendGrid `email` + `envelope`) or JSON (Postmark `RawEmail`); `?to=` names the recipient when the body does not; `401` for a wrong key, `200 {delivered}` otherwise |
-| POST | `/api/mail/inbound` | **public**, for the Cloudflare Email Worker: raw message body with `x-rast-mail-from`, `x-rast-mail-to`, `x-rast-mail-time`, `x-rast-mail-signature` (HMAC-SHA256 of `time\nfrom\nto\n` + body); 404 for an unknown address |
+| POST | `/api/mail/inbound` | **public**, for the Cloudflare Email Worker: raw message body with `x-astermon-mail-from`, `x-astermon-mail-to`, `x-astermon-mail-time`, `x-astermon-mail-signature` (HMAC-SHA256 of `time\nfrom\nto\n` + body); 404 for an unknown address |
 
 ## Resource monitor
 
@@ -346,16 +346,16 @@ place`), after which it finishes.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/api/packages` | `{catalog:{url,name,official,keyId,officialKey,sequence,generatedAt,expiresAt,checkedAt,lastAttemptAt,nextCheckAt,intervalMinutes,checking,stale,expired,lastError}, host:{os,arch,target,libc,glibcVersion,kernel,rastVersion}, shell:{enabled,installed,active,profile,binDir,syncCommand,system:{enabled,linked,pending,displaced,directory,watcher}}, counts:{all,installed,updates,updatesReady}, canManage, apps:[{id,name,description,installed,removable}], packages:[PackageView]}`. `PackageView.system` is the runtime the operating system already has (`{command,path,realPath,version,versionCommand,output,source:"apt"\|"snap"\|"manual",sourcePackage,onPath,displaced,detectedAt}`, `displaced` while a manual install is moved aside for the system-wide link; the version is read by running the command, confined), `terminal` what a login shell runs (`{command,source:"package-center"\|"system",version,path}`); an update with `fromSystem: true` installs a newer version of the system runtime's release line next to it. `installed` counts system runtimes |
-| GET | `/api/packages/{id}` | `{package: PackageView, jobs:[{jobId,packageId,version,action,status,progress,total,message,error,username,createdAt,finishedAt}]}`; `message` of a finished job is a summary (`Installed and verified Go 1.26.11 · RAST default`) |
+| GET | `/api/packages` | `{catalog:{url,name,official,keyId,officialKey,sequence,generatedAt,expiresAt,checkedAt,lastAttemptAt,nextCheckAt,intervalMinutes,checking,stale,expired,lastError}, host:{os,arch,target,libc,glibcVersion,kernel,astermonVersion}, shell:{enabled,installed,active,profile,binDir,syncCommand,system:{enabled,linked,pending,displaced,directory,watcher}}, counts:{all,installed,updates,updatesReady}, canManage, apps:[{id,name,description,installed,removable}], packages:[PackageView]}`. `PackageView.system` is the runtime the operating system already has (`{command,path,realPath,version,versionCommand,output,source:"apt"\|"snap"\|"manual",sourcePackage,onPath,displaced,detectedAt}`, `displaced` while a manual install is moved aside for the system-wide link; the version is read by running the command, confined), `terminal` what a login shell runs (`{command,source:"package-center"\|"system",version,path}`); an update with `fromSystem: true` installs a newer version of the system runtime's release line next to it. `installed` counts system runtimes |
+| GET | `/api/packages/{id}` | `{package: PackageView, jobs:[{jobId,packageId,version,action,status,progress,total,message,error,username,createdAt,finishedAt}]}`; `message` of a finished job is a summary (`Installed and verified Go 1.26.11 · Astermon default`) |
 | POST | `/api/packages/check` | fetch and verify the signed catalog now (also looks for new releases of imported packages) → `{catalog}`; a refused catalog keeps the last verified one and reports `lastError`/`stale` |
 | POST | `/api/packages/{id}/install` | `{version, makeDefault?}` → `{jobId}`; only versions of the verified catalog that are compatible with this host; 503 while the catalog is expired |
 | POST | `/api/packages/{id}/update` | `{version?, makeDefault?}` → `{jobId}`; without `version`: newest compatible version of the default's channel (without a default: of the system runtime's release line). Installs next to the current version, which stays for rollback. Without `makeDefault`, the first App Center version becomes the default unless the system already provides the command |
 | PUT | `/api/packages/{id}/default` | `{version}` → `{ok, activation:{shims,conflicts}}`; switches `runtimes/<id>/current` and the `bin/` shims atomically. `{system: true}` goes back to the system's runtime: removes `current` and the shims, keeps the installed versions (400 without a system runtime on PATH, 409 while consumers follow the default) |
 | DELETE | `/api/packages/{id}/versions/{version}?confirm={version}` | `confirm` must repeat the version; the default and pinned versions are refused (409) |
 | DELETE | `/api/packages/{id}?confirm={id}` | uninstall: removes every installed version, `current` and the `bin/` shims (the system's own runtime, if any, is used again). `confirm` must repeat the id; 409 while any consumer uses the package, 404 when nothing is installed |
-| POST | `/api/packages/apps/{id}/install` | install one of RAST's optional apps again (`applications` = Docker, `backup` = Backup Center) → `{ok, changed, apps}`; 400 for built-in apps, 404 for unknown ids |
-| POST | `/api/packages/components/{id}/install` | administrators: add what a server component is missing (`libreoffice`: Writer, Calc and Impress for AI Agent's documents as pages) with apt from the server's Ubuntu sources → `{jobId}` (job kind `package.component`, `package.changed` with `packageId: "component:<id>"`). The root terminal helper starts apt in a unit of its own (`rast-component-<id>`, `--no-install-recommends`, in the build already there: `-nogui` or not); the job shows apt's last line and checks the parts are there when it ends. 403 for others (App Center groups included), 404 for unknown ids, 409 when it is complete or another install runs. `GET /api/packages` lists them as `components`: `{id, name, summary, about, usedBy, parts:[{id,label,installed}], installed: all\|some\|none, version, packages, canInstall, jobId}` |
+| POST | `/api/packages/apps/{id}/install` | install one of Astermon's optional apps again (`applications` = Docker, `backup` = Backup Center) → `{ok, changed, apps}`; 400 for built-in apps, 404 for unknown ids |
+| POST | `/api/packages/components/{id}/install` | administrators: add what a server component is missing (`libreoffice`: Writer, Calc and Impress for AI Agent's documents as pages) with apt from the server's Ubuntu sources → `{jobId}` (job kind `package.component`, `package.changed` with `packageId: "component:<id>"`). The root terminal helper starts apt in a unit of its own (`astermon-component-<id>`, `--no-install-recommends`, in the build already there: `-nogui` or not); the job shows apt's last line and checks the parts are there when it ends. 403 for others (App Center groups included), 404 for unknown ids, 409 when it is complete or another install runs. `GET /api/packages` lists them as `components`: `{id, name, summary, about, usedBy, parts:[{id,label,installed}], installed: all\|some\|none, version, packages, canInstall, jobId}` |
 | DELETE | `/api/packages/apps/{id}?confirm={id}` | uninstall an optional app → `{ok, changed, apps}`: it disappears from every desktop and its API answers 403 for every account, administrators included. Data, containers and backup schedules stay. `confirm` must repeat the id. Both calls publish `access.changed` (`reason: app_installed\|app_uninstalled`, `appId`) and `package.changed` (`reason: app`) and are audited (`package.app_install`, `package.app_uninstall`) |
 | POST | `/api/packages/consumers` | `{name, packageId, version\|null, description?}`; `null` follows the default, a version pins it (and protects it from removal) |
 | PUT / DELETE | `/api/packages/consumers/{id}` | edit / delete a consumer |
@@ -365,7 +365,7 @@ place`), after which it finishes.
 `PackageView`: `{id, name, description, homepage, license, publisher:{id,name,url}, packageType, official, source, sourceRepo, inCatalog, verification:{label,detail}, installed:[{version,revision,channel,isDefault,status,path,executables:[{name,path}],bundled,target,artifact,sizeBytes,installedAt,installedBy,checkOutput,pinnedBy,releaseTag}], defaultVersion, defaultExecutables, latest, versions:[{version,revision,channel,channelLabel,channelStatus,compatible,reason,prerelease,targets,artifact,bundled,extensions,executables,installedRevision,releaseDate,notes}], unsupported:[{version,reason}], updates:[{from,to,channel,replacesDefault,revision}], detected:[{version,channel,state,detail,detectedAt,source,releaseUrl}], updateState: none|detected|ready, unavailableReason, consumers:[{id,name,packageId,version,followsDefault,effectiveVersion,executables,description,createdBy,updatedAt}], activeJob}`.
 `updates` are verified versions ready to install; `detected` are new upstream
 versions the catalog announces while its workflow verifies them (not
-installable). Manifest format: [`rast-package.schema.json`](rast-package.schema.json).
+installable). Manifest format: [`astermon-package.schema.json`](astermon-package.schema.json).
 
 ## Activity logs
 
@@ -459,7 +459,7 @@ the account's pages as a `desktop.session` event (`{session, updatedAt,
 origin}`), and they open, move, restack and close windows to match.
 `updatedAt` is the session's version and grows with every save, even two in
 the same millisecond. A page sends a random id of its own in the
-`X-RAST-Desktop` header (1–64 letters, digits, `-` or `_`; echoed as `origin`,
+`X-Astermon-Desktop` header (1–64 letters, digits, `-` or `_`; echoed as `origin`,
 otherwise `null`) and ignores its own saves. A page shows a session only when
 it is newer than the one it has, and loads the session again after its
 realtime stream was interrupted.

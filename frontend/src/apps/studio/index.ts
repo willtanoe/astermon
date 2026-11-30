@@ -1,5 +1,5 @@
 // Sandbox Studio: run, preview (Desktop / Tablet / Mobile), deploy to
-// `/app/<project-name>`, and package projects as Custom RAST Apps.
+// `/app/<project-name>`, and package projects as Custom Astermon Apps.
 
 import "./studio.css";
 import type { AppContext, AppDefinition, AppInstance } from "../../core/app";
@@ -171,7 +171,7 @@ export function mountStudio(ctx: AppContext): AppInstance {
     });
 
     const pkgBtn = isAdmin
-      ? h("button", { class: "btn btn-ghost btn-sm", type: "button", title: "Package & install as a Custom RAST Desktop App" }, iconSvg("package", 13), p.packageId ? "Repackage App" : "Install as RAST App")
+      ? h("button", { class: "btn btn-ghost btn-sm", type: "button", title: "Package & install as a Custom Astermon Desktop App" }, iconSvg("package", 13), p.packageId ? "Repackage App" : "Install as Astermon App")
       : null;
     pkgBtn?.addEventListener("click", () => void packageProject(p.id));
 
@@ -239,7 +239,7 @@ export function mountStudio(ctx: AppContext): AppInstance {
       "select",
       { class: "input" },
       h("option", { value: "public", selected: p.visibility === "public" }, "Public (anyone)"),
-      h("option", { value: "auth", selected: p.visibility === "auth" }, "RAST users only"),
+      h("option", { value: "auth", selected: p.visibility === "auth" }, "Astermon users only"),
       h("option", { value: "private", selected: p.visibility === "private" }, "Owner only"),
     ) as HTMLSelectElement;
     const cmdIn = h("input", { class: "input", value: p.command, placeholder: p.detectedCommand || "e.g. npm run dev -- --port $PORT" }) as HTMLInputElement;
@@ -292,7 +292,7 @@ export function mountStudio(ctx: AppContext): AppInstance {
       emptyEl.append(
         iconSvg("studio", 34),
         h("h3", {}, "Sandbox Studio"),
-        h("p", {}, "Preview any web or server project from your RAST files in Desktop, Tablet, or Mobile view, deploy it straight to /app/<project-name>, or package it as a Custom RAST App."),
+        h("p", {}, "Preview any web or server project from your Astermon files in Desktop, Tablet, or Mobile view, deploy it straight to /app/<project-name>, or package it as a Custom Astermon App."),
         createCta,
       );
       bottom.classList.add("hidden");
@@ -380,7 +380,7 @@ export function mountStudio(ctx: AppContext): AppInstance {
     );
     replaceProject(res.project);
     renderAll(false);
-    ctx.toast.success(`Installed "${res.project.name}" (${res.package.version}) as a RAST App!`);
+    ctx.toast.success(`Installed "${res.project.name}" (${res.package.version}) as a Astermon App!`);
     return res;
   }
 
@@ -420,7 +420,7 @@ export function mountStudio(ctx: AppContext): AppInstance {
       "select",
       { class: "input" },
       h("option", { value: "public" }, "Public (/app/<slug> open to anyone)"),
-      h("option", { value: "auth" }, "RAST users only"),
+      h("option", { value: "auth" }, "Astermon users only"),
       h("option", { value: "private" }, "Owner only"),
     ) as HTMLSelectElement;
 
@@ -431,7 +431,7 @@ export function mountStudio(ctx: AppContext): AppInstance {
         "div",
         { style: "display:flex;flex-direction:column;gap:10px;min-width:340px" },
         h("div", { class: "st-field" }, h("label", {}, "Project Name"), nameIn),
-        h("div", { class: "st-field" }, h("label", {}, "Folder in RAST Files"), folderIn),
+        h("div", { class: "st-field" }, h("label", {}, "Folder in Astermon Files"), folderIn),
         h("div", { class: "st-field" }, h("label", {}, "Deploy Slug (optional)"), slugIn),
         h("div", { class: "st-field" }, h("label", {}, "Mode"), modeSel),
         h("div", { class: "st-field" }, h("label", {}, "Start Command (optional)"), cmdIn),
@@ -639,7 +639,7 @@ export const studioApp: AppDefinition = {
   id: "studio",
   name: "Sandbox Studio",
   icon: "studio",
-  description: "Run, preview and deploy web or desktop apps to /app/<name>, or package them as RAST apps.",
+  description: "Run, preview and deploy web or desktop apps to /app/<name>, or package them as Astermon apps.",
   singleton: true,
   adminOnly: true,
   defaultSize: { w: 1180, h: 760 },

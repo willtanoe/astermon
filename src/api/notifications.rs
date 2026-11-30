@@ -68,7 +68,7 @@ async fn create_notification(
 ) -> AppResult<Json<Value>> {
     let input = NewNotification {
         app_id: body.app_id.unwrap_or_else(|| "system".to_string()),
-        app_name: body.app_name.unwrap_or_else(|| "RAST".to_string()),
+        app_name: body.app_name.unwrap_or_else(|| "Astermon".to_string()),
         kind: body.kind.unwrap_or_else(|| "info".to_string()),
         title: body.title,
         body: body.body.unwrap_or_default(),

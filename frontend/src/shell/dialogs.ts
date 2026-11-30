@@ -147,7 +147,7 @@ export function showShortcutsDialog(): void {
       h(
         "p",
         { class: "muted" },
-        "RAST is designed to be fully usable from the keyboard. On Windows and Linux use Ctrl where macOS uses Cmd.",
+        "Astermon is designed to be fully usable from the keyboard. On Windows and Linux use Ctrl where macOS uses Cmd.",
       ),
       list,
     ),
@@ -163,14 +163,14 @@ export function showAboutDialog(version: string, siteName: string): void {
       "div",
       { class: "about" },
       mark,
-      h("div", { class: "about-name" }, siteName.trim() || "RAST"),
+      h("div", { class: "about-name" }, siteName.trim() || "Astermon"),
       h("div", { class: "about-version muted" }, version ? `Version ${version}` : "Version unavailable"),
       h(
         "p",
         { class: "about-copy muted" },
-        "RAST — Resource Administration & Storage Toolkit. A self-hosted server administration workspace: files, users, containers, monitoring and backups in one desktop-like interface.",
+        "Astermon — Self-hosted server management, file storage, and web desktop. A self-hosted server administration workspace: files, users, containers, monitoring and backups in one desktop-like interface.",
       ),
-      h("div", { class: "about-meta small faint" }, "Original interface design. No telemetry. All data stays on your server."),
+      h("div", { class: "about-meta small faint" }, "Based on RAST by Enricko Putra Hartono (MIT). No telemetry. All data stays on your server."),
     ),
   });
 }

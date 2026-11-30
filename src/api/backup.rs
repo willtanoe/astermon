@@ -476,24 +476,24 @@ pub async fn restore_guide(
         "steps": [
             {"title": "Download the archive (optional)", "command": null,
              "detail": "Keep an off-server copy. Backups include the server secret key: store them securely."},
-            {"title": "Stop RAST", "command": "sudo systemctl stop rast.service",
+            {"title": "Stop Astermon", "command": "sudo systemctl stop astermon.service",
              "detail": "The database is replaced offline so no writes can race the restore."},
-            {"title": "Check the archive", "command": format!("sudo -u rast rast restore --from {} --dry-run", archive.display()),
+            {"title": "Check the archive", "command": format!("sudo -u astermon astermon restore --from {} --dry-run", archive.display()),
              "detail": "Verifies checksums, the manifest and SQLite integrity before touching anything."},
-            {"title": "Restore the database", "command": format!("sudo -u rast rast restore --from {} --yes", archive.display()),
-             "detail": "The previous database is preserved under /var/lib/rast/backups/pre-restore-*."},
-            {"title": "Restart and verify", "command": "sudo systemctl start rast.service && rast status",
+            {"title": "Restore the database", "command": format!("sudo -u astermon astermon restore --from {} --yes", archive.display()),
+             "detail": "The previous database is preserved under /var/lib/astermon/backups/pre-restore-*."},
+            {"title": "Restart and verify", "command": "sudo systemctl start astermon.service && astermon status",
              "detail": "Sign in and check File Station, users and Activity Logs."},
             {"title": "Restore user files (optional)", "command": format!(
-                "sudo tar -xzf {archive} -C {homes} --strip-components=2 users/homes && sudo tar -xzf {archive} -C {shared} --strip-components=2 users/shared && sudo chown -R rast:rast {homes} {shared}",
+                "sudo tar -xzf {archive} -C {homes} --strip-components=2 users/homes && sudo tar -xzf {archive} -C {shared} --strip-components=2 users/shared && sudo chown -R astermon:astermon {homes} {shared}",
                 archive = archive.display(),
                 homes = state.config.homes_dir().display(),
                 shared = state.config.shared_dir().display(),
              ),
-             "detail": "Only for backups that include the users scope. Stop RAST first and try the command on an isolated copy before restoring over live data; existing files with the same names are overwritten."}
+             "detail": "Only for backups that include the users scope. Stop Astermon first and try the command on an isolated copy before restoring over live data; existing files with the same names are overwritten."}
         ],
-        "rollback": "Database migrations are forward-only: a RAST binary older than the database schema refuses to start. To roll back a release, stop the service, restore the database backup taken before the upgrade, then install the older binary. Binaries older than 0.2.0 do not enforce group policy (only legacy shared-folder memberships), so review access after such a rollback; writes made after the backup are lost.",
-        "warning": "Deployed application data (container volumes) is NOT part of a RAST backup; back it up with the application's own procedure."
+        "rollback": "Database migrations are forward-only: a Astermon binary older than the database schema refuses to start. To roll back a release, stop the service, restore the database backup taken before the upgrade, then install the older binary. Binaries older than 0.2.0 do not enforce group policy (only legacy shared-folder memberships), so review access after such a rollback; writes made after the backup are lost.",
+        "warning": "Deployed application data (container volumes) is NOT part of a Astermon backup; back it up with the application's own procedure."
     })))
 }
 

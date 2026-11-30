@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/Enricko/rast/main/docs/rast-package.schema.json",
-  "title": "RAST package manifest (rast-package.json), schema version 1",
-  "description": "Declarative description of one package version. RAST enforces these rules (and a few that JSON Schema cannot express, such as version ordering) in src/packages/manifest.rs.",
+  "$id": "https://raw.githubusercontent.com/willtanoe/astermon/main/docs/astermon-package.schema.json",
+  "title": "Astermon package manifest (astermon-package.json), schema version 1",
+  "description": "Declarative description of one package version. Astermon enforces these rules (and a few that JSON Schema cannot express, such as version ordering) in src/packages/manifest.rs.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -21,7 +21,7 @@
       "const": 1
     },
     "kind": {
-      "const": "rast-package"
+      "const": "astermon-package"
     },
     "id": {
       "description": "Stable package id. Lowercase letters, digits and dashes; must not end with a dash.",
@@ -39,7 +39,7 @@
       }
     },
     "type": {
-      "description": "Package type: runtime installs commands; app installs a desktop app with an optional server RAST runs (official catalog only, RAST 0.9.17+); service is reserved for a later version.",
+      "description": "Package type: runtime installs commands; app installs a desktop app with an optional server Astermon runs (official catalog only, Astermon 0.9.17+); service is reserved for a later version.",
       "enum": [
         "runtime",
         "app"
@@ -101,7 +101,7 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9.-]{1,16}$"
     },
-    "minRastVersion": {
+    "minAstermonVersion": {
       "type": "string",
       "pattern": "^[0-9]+(\\.[0-9]+){0,3}"
     },
@@ -115,7 +115,7 @@
       "maxLength": 1000
     },
     "icon": {
-      "description": "Package icon embedded as base64, shown in the RAST Package Center (runtimes) and App Center (apps). A signed catalog also carries the same object once per package as a package-level icon (it identifies the official runtimes); a manifest icon is optional. Validated by RAST: standard base64, decoded image 1 byte to 64 KiB, and SVG data must not contain scripts, foreignObject, event handlers, javascript: URLs or external http(s) hrefs.",
+      "description": "Package icon embedded as base64, shown in the Astermon Package Center (runtimes) and App Center (apps). A signed catalog also carries the same object once per package as a package-level icon (it identifies the official runtimes); a manifest icon is optional. Validated by Astermon: standard base64, decoded image 1 byte to 64 KiB, and SVG data must not contain scripts, foreignObject, event handlers, javascript: URLs or external http(s) hrefs.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -175,7 +175,7 @@
           }
         },
         "checks": {
-          "description": "Commands RAST runs (no shell) after extraction and again from the final location. The first is the version check.",
+          "description": "Commands Astermon runs (no shell) after extraction and again from the final location. The first is the version check.",
           "type": "array",
           "minItems": 1,
           "maxItems": 8,
@@ -213,7 +213,7 @@
           }
         },
         "mirror": {
-          "description": "For an SDK that writes into its own folder while it runs (Flutter): each user runs it from a mirror in ~/.cache/rast-sdk/<id>-<version>, built on first use by launchers the installer generates in .rast-mirror/ (command links and checks use them). The mirror has real folders and links to the shared read-only files; small files (under 1 MiB) directly inside each `copy` folder and anywhere below each `copyTree` folder are copied. Executable paths must then be plain paths too.",
+          "description": "For an SDK that writes into its own folder while it runs (Flutter): each user runs it from a mirror in ~/.cache/astermon-sdk/<id>-<version>, built on first use by launchers the installer generates in .astermon-mirror/ (command links and checks use them). The mirror has real folders and links to the shared read-only files; small files (under 1 MiB) directly inside each `copy` folder and anywhere below each `copyTree` folder are copied. Executable paths must then be plain paths too.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -458,7 +458,7 @@
       }
     },
     "app": {
-      "description": "type app: the desktop app (its window module) and, optionally, the server program RAST runs and forwards apiPrefix to.",
+      "description": "type app: the desktop app (its window module) and, optionally, the server program Astermon runs and forwards apiPrefix to.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -602,10 +602,10 @@
       "pattern": "^(?!/)(?!.*\\\\)(?!(.*/)?\\.{1,2}(/|$))(?!.*//).+$"
     },
     "plainPath": {
-      "description": "Relative path of [A-Za-z0-9._+-] components (no shell syntax), not inside .rast-mirror.",
+      "description": "Relative path of [A-Za-z0-9._+-] components (no shell syntax), not inside .astermon-mirror.",
       "type": "string",
       "maxLength": 200,
-      "pattern": "^(?!\\.rast-mirror(/|$))(?!(.*/)?\\.{1,2}(/|$))[A-Za-z0-9._+-]+(/[A-Za-z0-9._+-]+)*$"
+      "pattern": "^(?!\\.astermon-mirror(/|$))(?!(.*/)?\\.{1,2}(/|$))[A-Za-z0-9._+-]+(/[A-Za-z0-9._+-]+)*$"
     }
   },
   "allOf": [

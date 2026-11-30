@@ -1,24 +1,24 @@
-//! The host API: what an app's server may ask RAST for, over its own
+//! The host API: what an app's server may ask Astermon for, over its own
 //! `host.sock` (0600 in a 0700 folder), each request carrying
-//! `Authorization: Bearer <RAST_APP_TOKEN>`. Routes are under `/v1/…`;
+//! `Authorization: Bearer <ASTERMON_APP_TOKEN>`. Routes are under `/v1/…`;
 //! `hostApi` in `/v1/info` says which (2 adds the rows marked *2*, 3 those
 //! marked *3*, 4 those marked *4*, 5 those marked *5*, 6 those marked *6*, 7 those
 //! marked *7*):
 //!
 //! | Method | Path | Answer |
 //! | --- | --- | --- |
-//! | GET | `/v1/info` | `{hostApi, rastVersion, appId, version, dataDir, publicUrl, localUrl, dockerEnabled, homesRoot, privatePaths}` (`privatePaths`: RAST's data, storage and settings folders, for an app to keep out of what it shows or runs; `localUrl` *2*: RAST's own address on this server, such as `http://127.0.0.1:8720`) |
+//! | GET | `/v1/info` | `{hostApi, astermonVersion, appId, version, dataDir, publicUrl, localUrl, dockerEnabled, homesRoot, privatePaths}` (`privatePaths`: Astermon's data, storage and settings folders, for an app to keep out of what it shows or runs; `localUrl` *2*: Astermon's own address on this server, such as `http://127.0.0.1:8720`) |
 //! | GET | `/v1/users` | `{users:[{id, username, displayName, role, active, quotaBytes, groups:[id]}]}` |
 //! | GET | `/v1/users/{id}` | `{user}` (404 when gone) |
 //! | GET | `/v1/groups` | `{groups:[{id, name, workspace}]}` (`workspace` *7*: the group's shared workspace folder, like `/shared/DEVELOPER`, or null: see `docs/APP-PACKAGES.md`) |
-//! | GET | `/v1/users/{id}/apps/{appId}` | `{allowed, readOnly, installed, web}`: may the account open that RAST app; `web` *2*: when allowed and its window is a web page, the page's path on `localUrl` (`/api/appweb/{key}/{page}?control`, served by the key alone, with RAST's scripts in the page; `?control` turns on the page command API of the Craft apps that wait for it) |
-//! | GET | `/v1/users/{id}/apps` | `{apps:[{id, name, description, opens, commands, window}]}`: the apps the account may open now (built in and installed), in the desktop's order; `opens` as in an app window's manifest; `commands`: its window may answer other apps' requests (a web page window: one that follows the Craft web host contract does); `window` *3*: `web` (a web page window) or `desktop` (RAST's own window code) |
-//! | POST | `/v1/users/{id}/window-sessions` | *3* `{cookie, token, sessionId, expiresAt}`: a session of the account for its window of an app on the server, 12 hours at most (the account's Sessions list shows it as "RAST app window on the server", and the audit log as `auth.window_session`); with the cookie `cookie=token` on `localUrl`, `/?window=<appId>` shows that app's window alone (`window.__rastWindow`: `open(params)`, `request(method, params)`, `answers()`, `state()`, `text()`) |
+//! | GET | `/v1/users/{id}/apps/{appId}` | `{allowed, readOnly, installed, web}`: may the account open that Astermon app; `web` *2*: when allowed and its window is a web page, the page's path on `localUrl` (`/api/appweb/{key}/{page}?control`, served by the key alone, with Astermon's scripts in the page; `?control` turns on the page command API of the Craft apps that wait for it) |
+//! | GET | `/v1/users/{id}/apps` | `{apps:[{id, name, description, opens, commands, window}]}`: the apps the account may open now (built in and installed), in the desktop's order; `opens` as in an app window's manifest; `commands`: its window may answer other apps' requests (a web page window: one that follows the Craft web host contract does); `window` *3*: `web` (a web page window) or `desktop` (Astermon's own window code) |
+//! | POST | `/v1/users/{id}/window-sessions` | *3* `{cookie, token, sessionId, expiresAt}`: a session of the account for its window of an app on the server, 12 hours at most (the account's Sessions list shows it as "Astermon app window on the server", and the audit log as `auth.window_session`); with the cookie `cookie=token` on `localUrl`, `/?window=<appId>` shows that app's window alone (`window.__astermonWindow`: `open(params)`, `request(method, params)`, `answers()`, `state()`, `text()`) |
 //! | DELETE | `/v1/users/{id}/window-sessions/{sessionId}` | *3* `{closed}`: ends such a session |
 //! | POST | `/v1/events` | `{kind, scope, data}` or `{events:[{kind, scope, data}, …]}` (published in order) → `{delivered}`; each `kind` starts with the app's `eventPrefix`; `scope` is `{to:"all"\|"admins"}`, `{to:"user", userId}`, `{to:"userAndAdmins", userId}` or `{to:"users", userIds}` |
 //! | POST | `/v1/audit` | `{action, userId?, username?, objectType?, objectId?, objectPath?, result?, detail?, ip?}`; `action` starts with the app's `eventPrefix` |
 //! | GET | `/v1/terminal/status` | the root helper's status, or 503 `terminal_off` |
-//! | POST | `/v1/terminal/run` | `{userId, command, timeoutSecs, runId?}` → `RunOutput` (`{exitCode, stdout, stderr, truncated, timedOut}`): one command as root through the terminal helper; 503 `terminal_off`, 409 `refused` (`detail`: the helper's code). With `runId` *4* (1-64 letters, digits, `-`, `_`) the helper keeps its answer for an hour, and the command runs to its end when this request breaks (RAST restarting). `env` *6* (`{NAME: value}`, at most 32 names of letters, digits and `_`, 16 KiB in all): variables the command gets besides its login shell's own, kept out of its text (`ps` shows that to everyone); a helper from before runs it without them and the answer says `envDropped: true` |
+//! | POST | `/v1/terminal/run` | `{userId, command, timeoutSecs, runId?}` → `RunOutput` (`{exitCode, stdout, stderr, truncated, timedOut}`): one command as root through the terminal helper; 503 `terminal_off`, 409 `refused` (`detail`: the helper's code). With `runId` *4* (1-64 letters, digits, `-`, `_`) the helper keeps its answer for an hour, and the command runs to its end when this request breaks (Astermon restarting). `env` *6* (`{NAME: value}`, at most 32 names of letters, digits and `_`, 16 KiB in all): variables the command gets besides its login shell's own, kept out of its text (`ps` shows that to everyone); a helper from before runs it without them and the answer says `envDropped: true` |
 //! | POST | `/v1/terminal/run-result` | *4* `{userId, runId, waitSecs}` → `{state: "done", …RunOutput}` once that command ended (waiting up to `waitSecs`, at most 600), or `{state: "running"}`; 409 `refused` with `detail` `unknown_run` when no such command ran in the last hour (or the helper started again since) |
 //! | GET | `/v1/sandbox/{userId}` | `{allowed}`: whether the account has a Terminal sandbox |
 //! | POST | `/v1/sandbox/run` | `{userId, command, timeoutSecs, runId?}` → `RunOutput`, in the account's sandbox (its home made ready first; `runId` *4* as for `/v1/terminal/run`; 400 with an `env`) |
@@ -31,7 +31,7 @@
 //! | POST | `/v1/files/bytes` | *2* `{userId, path}` → the file's bytes (`application/octet-stream`, at most 64 MiB; 413 past that) |
 //! | PUT | `/v1/files/bytes?userId=&path=` | *2* the file's new bytes (at most 64 MiB) → `{entry, existed}`, as `/v1/files/write` |
 //! | GET, POST, DELETE | `/v1/users/{id}/webstorage/{appId}/…` | *2* the account's storage of a web page app it may open, as the account's own `/api/webstorage/{appId}/…` (see `api::webstorage`) |
-//! | GET, POST | `/v1/migrate/ai…` | AI Agent only: its data from RAST, once (see [`super::migrate`]) |
+//! | GET, POST | `/v1/migrate/ai…` | AI Agent only: its data from Astermon, once (see [`super::migrate`]) |
 //!
 //! File and command routes act as the account `userId`, with its rights.
 //!
@@ -156,7 +156,7 @@ async fn info(State(state): State<AppState>, Extension(app): Extension<Arc<App>>
     let config = &state.config;
     Json(json!({
         "hostApi": 7,
-        "rastVersion": crate::VERSION,
+        "astermonVersion": crate::VERSION,
         "appId": app.app_id,
         "version": app.version,
         "dataDir": app.data_dir(),
@@ -168,7 +168,7 @@ async fn info(State(state): State<AppState>, Extension(app): Extension<Arc<App>>
     }))
 }
 
-/// RAST's own address on this server: where it listens (its loopback
+/// Astermon's own address on this server: where it listens (its loopback
 /// address when it listens on every address).
 pub fn local_url(bind: std::net::SocketAddr) -> String {
     let ip = match bind.ip() {
@@ -180,7 +180,7 @@ pub fn local_url(bind: std::net::SocketAddr) -> String {
 }
 
 /// Places on the server an app must keep out of what it shows or runs:
-/// RAST's data and storage folders and its settings folder (real paths too).
+/// Astermon's data and storage folders and its settings folder (real paths too).
 pub fn private_paths(config: &crate::config::Config) -> Vec<std::path::PathBuf> {
     let mut out = vec![config.data_dir.clone(), config.storage_dir.clone()];
     if let Some(dir) = config
@@ -283,7 +283,7 @@ async fn groups(State(state): State<AppState>) -> AppResult<Json<Value>> {
     Ok(Json(json!({ "groups": groups })))
 }
 
-/// The account, as RAST's own checks see it (active accounts only).
+/// The account, as Astermon's own checks see it (active accounts only).
 pub async fn acting_user(state: &AppState, id: i64) -> AppResult<AuthUser> {
     let row = load_user(state, id).await?;
     if row.get::<i64, _>("active") == 0 {

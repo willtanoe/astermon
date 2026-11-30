@@ -1,11 +1,11 @@
-//! App Center on the shell PATH: `/etc/profile.d/rast-packages.sh` puts
+//! App Center on the shell PATH: `/etc/profile.d/astermon-packages.sh` puts
 //! `<data_dir>/packages/bin` (the shims of each package's default version)
 //! first on every login shell's PATH, so `go`, `node`, `php` or `python3` in
 //! a terminal run the version chosen with *Make default*. A package without a
 //! App Center default has no shim, and the system's command is used.
 //!
-//! The profile script is root's to write (`rast packages path sync`, run by
-//! the installer and `rast update`). The server only keeps the runtime tree
+//! The profile script is root's to write (`astermon packages path sync`, run by
+//! the installer and `astermon update`). The server only keeps the runtime tree
 //! readable by other users while the option is on: the data directory and the
 //! package root get the execute (traverse) bit for others, nothing more, and
 //! every other file there is created without any access for others
@@ -20,17 +20,17 @@ use serde::Serialize;
 
 use super::install::Layout;
 
-pub const PROFILE_SCRIPT: &str = "/etc/profile.d/rast-packages.sh";
-pub const SYNC_COMMAND: &str = "sudo rast packages path sync";
-const MARKER: &str = "# Managed by RAST";
+pub const PROFILE_SCRIPT: &str = "/etc/profile.d/astermon-packages.sh";
+pub const SYNC_COMMAND: &str = "sudo astermon packages path sync";
+const MARKER: &str = "# Managed by Astermon";
 
 /// The profile script for `bin_dir` (POSIX sh: dash reads profile.d too).
 pub fn script(bin_dir: &Path) -> String {
     let bin = bin_dir.display().to_string().replace('\'', "");
     format!(
-        "{MARKER} (rast packages path sync); it is rewritten, do not edit.\n\
+        "{MARKER} (astermon packages path sync); it is rewritten, do not edit.\n\
          # App Center: the version chosen with \"Make default\" comes first.\n\
-         # Turn off with packages_shell_path = false in /etc/rast/rast.toml,\n\
+         # Turn off with packages_shell_path = false in /etc/astermon/astermon.toml,\n\
          # then run: {SYNC_COMMAND}\n\
          case \":${{PATH}}:\" in\n\
          \x20 *':{bin}:'*) ;;\n\
@@ -44,7 +44,7 @@ pub fn script(bin_dir: &Path) -> String {
 pub struct ShellPath {
     /// `packages_shell_path` in the configuration.
     pub enabled: bool,
-    /// The profile script exists and is RAST's.
+    /// The profile script exists and is Astermon's.
     pub installed: bool,
     /// It names this server's `bin` directory (enabled and up to date).
     pub active: bool,
@@ -75,7 +75,7 @@ pub fn status(enabled: bool, bin_dir: &Path, profile: &Path) -> ShellPath {
 /// Let other users run the installed runtimes (`shared`), or close the
 /// package tree again. Only permission bits for "others" change: the data
 /// directory gains the traverse bit (and never keeps write access for
-/// others); RAST's own package directories get exactly what they need.
+/// others); Astermon's own package directories get exactly what they need.
 pub fn share(data_dir: &Path, layout: &Layout, shared: bool) -> io::Result<()> {
     if !shared {
         // Closing the package root is enough to cut access to the runtimes.
@@ -155,12 +155,12 @@ pub fn sync(
             if let Ok(existing) = fs::read_to_string(profile) {
                 if !existing.starts_with(MARKER) {
                     return Err(format!(
-                        "{} exists and was not written by RAST; move it away first",
+                        "{} exists and was not written by Astermon; move it away first",
                         profile.display()
                     ));
                 }
             }
-            let tmp = profile.with_file_name(".rast-packages.sh.tmp");
+            let tmp = profile.with_file_name(".astermon-packages.sh.tmp");
             fs::write(&tmp, &wanted)
                 .and_then(|_| fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644)))
                 .and_then(|_| fs::rename(&tmp, profile))
@@ -190,7 +190,7 @@ pub fn sync(
                 done.push(format!("removed {}", profile.display()));
             }
             Ok(_) => done.push(format!(
-                "left {} alone: it was not written by RAST",
+                "left {} alone: it was not written by Astermon",
                 profile.display()
             )),
             Err(_) => {}
@@ -218,18 +218,18 @@ mod tests {
 
     #[test]
     fn the_profile_script_prepends_the_bin_directory_once() {
-        let bin = Path::new("/var/lib/rast/packages/bin");
+        let bin = Path::new("/var/lib/astermon/packages/bin");
         let text = script(bin);
         assert!(text.starts_with(MARKER));
         for (start, want) in [
             (
                 "/usr/local/bin:/usr/bin",
-                "/var/lib/rast/packages/bin:/usr/local/bin:/usr/bin",
+                "/var/lib/astermon/packages/bin:/usr/local/bin:/usr/bin",
             ),
             // Sourced twice (login shell inside a login shell): no duplicate.
             (
-                "/var/lib/rast/packages/bin:/usr/bin",
-                "/var/lib/rast/packages/bin:/usr/bin",
+                "/var/lib/astermon/packages/bin:/usr/bin",
+                "/var/lib/astermon/packages/bin:/usr/bin",
             ),
         ] {
             let out = Command::new("/bin/sh")
@@ -256,7 +256,7 @@ mod tests {
         layout.ensure().unwrap();
         let version = layout.version_dir("go", "1.27.4");
         fs::create_dir_all(version.join("bin")).unwrap();
-        fs::write(data.join("rast.db"), "").unwrap();
+        fs::write(data.join("astermon.db"), "").unwrap();
         for p in [
             &data,
             &layout.root,
@@ -268,7 +268,7 @@ mod tests {
         ] {
             fs::set_permissions(p, fs::Permissions::from_mode(0o750)).unwrap();
         }
-        fs::set_permissions(data.join("rast.db"), fs::Permissions::from_mode(0o640)).unwrap();
+        fs::set_permissions(data.join("astermon.db"), fs::Permissions::from_mode(0o640)).unwrap();
 
         share(&data, &layout, true).unwrap();
         assert_eq!(mode(&data), 0o751);
@@ -278,7 +278,7 @@ mod tests {
         assert_eq!(mode(&layout.package_dir("go")), 0o755);
         assert_eq!(mode(&version), 0o755);
         assert_eq!(mode(&layout.catalog_dir()), 0o750, "catalog stays private");
-        assert_eq!(mode(&data.join("rast.db")), 0o640, "files are untouched");
+        assert_eq!(mode(&data.join("astermon.db")), 0o640, "files are untouched");
 
         share(&data, &layout, false).unwrap();
         assert_eq!(
@@ -300,7 +300,7 @@ mod tests {
         let data = dir.path().join("data");
         fs::create_dir_all(&data).unwrap();
         let layout = Layout::new(data.join("packages"));
-        let profile = dir.path().join("rast-packages.sh");
+        let profile = dir.path().join("astermon-packages.sh");
 
         let done = sync(true, &data, &layout, &profile).unwrap();
         assert!(
@@ -321,7 +321,7 @@ mod tests {
         assert!(!profile.exists());
         assert!(!status(false, &layout.bin_dir(), &profile).installed);
 
-        // A file RAST did not write is never replaced or removed.
+        // A file Astermon did not write is never replaced or removed.
         fs::write(&profile, "export PATH=/opt/custom:$PATH\n").unwrap();
         assert!(sync(true, &data, &layout, &profile).is_err());
         let kept = sync(false, &data, &layout, &profile).unwrap();

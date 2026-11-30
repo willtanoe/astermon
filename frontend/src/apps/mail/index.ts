@@ -638,7 +638,7 @@ async function mountMail(ctx: AppContext): Promise<void> {
     void (async () => {
       try {
         const response = await fetch(`/api/mail/messages/${m.id}/html`, { credentials: "same-origin" });
-        if (response.headers.get("x-rast-remote-images") === "1") {
+        if (response.headers.get("x-astermon-remote-images") === "1") {
           const banner = h("div", { class: "mail-images small" }, iconSvg("image", 14), h("span", {}, "Pictures from the web are hidden."),
             h("button", { class: "btn btn-ghost btn-sm", type: "button", onClick: () => { banner.remove(); load(true); } }, "Show pictures"));
           wrap.prepend(banner);

@@ -248,7 +248,7 @@ pub async fn docker_containers(
         .collect();
     let managed_projects: BTreeSet<String> = managed_slugs
         .iter()
-        .map(|slug| format!("rast-{slug}"))
+        .map(|slug| format!("astermon-{slug}"))
         .collect();
 
     let mut items: Vec<Value> = Vec::with_capacity(containers.len());
@@ -259,7 +259,7 @@ pub async fn docker_containers(
             .unwrap_or_default()
             .to_string();
         let slug = project
-            .strip_prefix("rast-")
+            .strip_prefix("astermon-")
             .filter(|_| managed_projects.contains(&project))
             .map(str::to_string)
             .or_else(|| {
@@ -336,7 +336,7 @@ pub async fn list_apps(
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
         let app = AppRecord::from_row(row);
-        let project = format!("rast-{}", app.slug);
+        let project = format!("astermon-{}", app.slug);
         let grouped = containers_by_project.get(&project);
         let refreshed = grouped
             .map(|containers| derive_status(containers, &app.status))
@@ -2033,8 +2033,8 @@ fn write_app_files(
         std::fs::create_dir_all(&dir)?;
     }
     // The application directory and files must be readable by the privileged
-    // worker (User=rast-worker, Group=rast) which validates and deploys the
-    // compose file. Owner rast + group rast with 0640/0750 is enough — the
+    // worker (User=astermon-worker, Group=astermon) which validates and deploys the
+    // compose file. Owner astermon + group astermon with 0640/0750 is enough — the
     // worker never needs write access to the definitions.
     let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o750));
     write_atomic(&dir.join("compose.yaml"), compose_text.as_bytes(), 0o640)?;
@@ -2110,7 +2110,7 @@ async fn probe_all_containers(state: &AppState) -> (ProjectContainers, bool, Opt
         return (
             ProjectContainers::new(),
             false,
-            Some("Docker integration is disabled (RAST_DOCKER_ENABLED=false)".to_string()),
+            Some("Docker integration is disabled (ASTERMON_DOCKER_ENABLED=false)".to_string()),
         );
     }
     match state.docker.all_containers().await {
@@ -2136,7 +2136,7 @@ async fn probe_app_containers(state: &AppState, slug: &str) -> (Vec<Value>, Opti
     if !state.docker.enabled {
         return (
             Vec::new(),
-            Some("Docker integration is disabled (RAST_DOCKER_ENABLED=false)".to_string()),
+            Some("Docker integration is disabled (ASTERMON_DOCKER_ENABLED=false)".to_string()),
         );
     }
     match state.docker.app_containers(slug).await {
@@ -2792,7 +2792,7 @@ mod realtime_tests {
         let mut headers = axum::http::HeaderMap::new();
         headers.insert(
             axum::http::header::COOKIE,
-            axum::http::HeaderValue::from_static("rast_session=test-session"),
+            axum::http::HeaderValue::from_static("astermon_session=test-session"),
         );
         headers
     }
@@ -3111,7 +3111,7 @@ mod realtime_tests {
                         "stats" => json!({"items": []}),
                         "ps-all" => json!({"items": [
                             {"id": "0123456789ab", "name": "shop-web-1", "image": "nginx:alpine",
-                             "state": "running", "status": "Up 1 min", "project": "rast-shop",
+                             "state": "running", "status": "Up 1 min", "project": "astermon-shop",
                              "ports": [], "mounts": [], "labels": {}}
                         ]}),
                         "logs" => json!({
@@ -3126,10 +3126,10 @@ mod realtime_tests {
                         "compose-restart" => json!({"action": "restart", "running": true}),
                         "compose-down" => json!({"action": "down", "running": false}),
                         "app-containers" | "ps" => json!({
-                            "project": "rast-shop",
+                            "project": "astermon-shop",
                             "items": [{"id": "0123456789ab", "name": "shop-web-1",
                                        "image": "nginx:alpine", "state": "running",
-                                       "status": "Up 1 min", "project": "rast-shop"}],
+                                       "status": "Up 1 min", "project": "astermon-shop"}],
                         }),
                         "inspect" => json!({"items": []}),
                         "remove-volumes" => json!({"removed": []}),
@@ -3258,7 +3258,7 @@ pub(crate) mod access_test_support {
                 FileConfig {
                     data_dir: Some(dir.path().join("data")),
                     storage_dir: Some(dir.path().join("storage")),
-                    public_url: Some("https://rast.test".into()),
+                    public_url: Some("https://astermon.test".into()),
                     secure_cookies: Some(false),
                     setup_token_required: Some(true),
                     ..Default::default()
@@ -3334,7 +3334,7 @@ pub(crate) mod access_test_support {
                 .get_all(header::SET_COOKIE)
                 .iter()
                 .filter_map(|value| value.to_str().ok())
-                .find(|value| value.starts_with("rast_session="))
+                .find(|value| value.starts_with("astermon_session="))
                 .and_then(|value| value.split(';').next())
                 .expect("session cookie")
                 .to_string();
@@ -3546,8 +3546,8 @@ mod access_policy_tests {
 
     const ENV_JSON: &str = r#"[{"key":"PUBLIC_URL","secret":false,"value":"https://example.test"},{"key":"DB_PASSWORD","secret":true,"value":"v1:not-a-real-ciphertext"}]"#;
     const LAST_ERROR: &str =
-        "deploy failed: exit code 1\nfull stderr with /var/lib/rast/apps/shop/secret.key";
-    const DEPLOY_DETAIL: &str = "command failed: SECRET_TOKEN=abcd at /var/lib/rast/secret.key";
+        "deploy failed: exit code 1\nfull stderr with /var/lib/astermon/apps/shop/secret.key";
+    const DEPLOY_DETAIL: &str = "command failed: SECRET_TOKEN=abcd at /var/lib/astermon/secret.key";
 
     #[tokio::test]
     async fn read_only_grant_receives_metadata_only() {

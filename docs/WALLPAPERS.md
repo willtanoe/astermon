@@ -1,6 +1,6 @@
 # Bundled wallpapers
 
-RAST ships with four calm nature scenes used as desktop wallpapers. They are
+Astermon ships with four calm nature scenes used as desktop wallpapers. They are
 part of the application assets, so no external hosting or network access is
 required at runtime.
 
@@ -13,9 +13,9 @@ required at runtime.
 
 ## Licence
 
-These four images were generated for the RAST project with an AI image model on
+These four images were generated for the Astermon project with an AI image model on
 2026-11-10 and contain no third-party photographs, trademarks or people. The
-RAST authors dedicate them to the public domain under
+Astermon authors dedicate them to the public domain under
 [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/)
 (`CC0-1.0`). They may be redistributed with the project and reused freely.
 
@@ -28,7 +28,7 @@ Uploaded wallpapers are **not** part of the repository or the binary: they are
 validated (JPEG/PNG/WebP, ≤10 MiB, reasonable dimensions), stored on the server
 under `<data_dir>/wallpapers/<user-id>/`, and served only to their owner through
 an authenticated endpoint. The images remain the property of the user who
-uploaded them; RAST only stores and displays them for that account.
+uploaded them; Astermon only stores and displays them for that account.
 
 ## Adding a bundled wallpaper
 

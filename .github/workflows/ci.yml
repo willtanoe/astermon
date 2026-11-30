@@ -57,7 +57,7 @@ jobs:
           # shellcheck disable=SC2002 # piping through cat is exactly what we test here
           cat installer/install.sh | sh -s -- --help > /dev/null
           # Invalid input must fail cleanly before doing anything (no root, no network).
-          if RAST_VERSION=not-a-version sh installer/install.sh --dry-run > /dev/null 2>&1; then
+          if ASTERMON_VERSION=not-a-version sh installer/install.sh --dry-run > /dev/null 2>&1; then
             echo "expected an invalid version to be rejected" >&2
             exit 1
           fi
@@ -183,21 +183,21 @@ jobs:
       - name: Smoke test
         run: |
           test -f frontend/dist/index.html
-          ./target/release/rast version
+          ./target/release/astermon version
 
       - name: Stage release asset
         run: |
-          cp target/release/rast "rast-linux-${{ matrix.arch }}"
-          chmod 0755 "rast-linux-${{ matrix.arch }}"
-          sha256sum "rast-linux-${{ matrix.arch }}" > "rast-linux-${{ matrix.arch }}.sha256"
+          cp target/release/astermon "astermon-linux-${{ matrix.arch }}"
+          chmod 0755 "astermon-linux-${{ matrix.arch }}"
+          sha256sum "astermon-linux-${{ matrix.arch }}" > "astermon-linux-${{ matrix.arch }}.sha256"
 
       - name: Upload release asset
         uses: actions/upload-artifact@v4
         with:
-          name: rast-linux-${{ matrix.arch }}
+          name: astermon-linux-${{ matrix.arch }}
           path: |
-            rast-linux-${{ matrix.arch }}
-            rast-linux-${{ matrix.arch }}.sha256
+            astermon-linux-${{ matrix.arch }}
+            astermon-linux-${{ matrix.arch }}.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -242,11 +242,11 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked
 
-      - name: Start RAST with scripts/run-local.sh
+      - name: Start Astermon with scripts/run-local.sh
         timeout-minutes: 5
         run: |
           set -euo pipefail
-          ./target/release/rast version
+          ./target/release/astermon version
           work=$(mktemp -d)
           pid=""
           cleanup() {
@@ -255,7 +255,7 @@ jobs:
             rm -rf "$work"
           }
           trap cleanup EXIT
-          RAST_LOCAL_DIR="$work/local" RAST_PORT=18720 scripts/run-local.sh >"$work/out.log" 2>&1 &
+          ASTERMON_LOCAL_DIR="$work/local" ASTERMON_PORT=18720 scripts/run-local.sh >"$work/out.log" 2>&1 &
           pid=$!
           healthy=no
           for _ in $(seq 1 80); do
@@ -266,7 +266,7 @@ jobs:
             sleep 0.25
           done
           test "$healthy" = yes
-          token=$(grep -o 'rast_setup_[0-9a-f]*' "$work/out.log" | head -n 1)
+          token=$(grep -o 'astermon_setup_[0-9a-f]*' "$work/out.log" | head -n 1)
           test -n "$token"
           origin=http://127.0.0.1:18720
           setup_code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H "Origin: $origin" \
@@ -278,13 +278,13 @@ jobs:
             "$origin/api/auth/login")
           test "$login_code" = 200
           grep -q 'Docker app stays off' "$work/out.log"
-          echo "RAST started, was set up and accepted a login on macOS"
+          echo "Astermon started, was set up and accepted a login on macOS"
 
       - name: Upload macOS binary
         uses: actions/upload-artifact@v4
         with:
-          name: rast-macos-aarch64
-          path: target/release/rast
+          name: astermon-macos-aarch64
+          path: target/release/astermon
           if-no-files-found: error
           retention-days: 7
 

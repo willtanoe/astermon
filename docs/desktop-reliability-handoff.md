@@ -14,7 +14,7 @@ It also covers two defects found while verifying that work.
 All accounts, folders and files in tests and screenshots are fictional (`ada`,
 `ben`, `admin`, `Projects / Launch plan`, …). In the screenshots, host
 identifiers (hostname, data paths, device names, bind address) are replaced by
-neutral values, such as `rast-demo` and `/var/lib/rast`.
+neutral values, such as `astermon-demo` and `/var/lib/astermon`.
 
 ## 1. Versions and commits
 
@@ -23,7 +23,7 @@ neutral values, such as `rast-demo` and `/var/lib/rast`.
 | `main` | `878b042` | `e03fee4` + this handoff commit |
 | SQLite schema | v5 (`0005_share_rule_ids`) | **v6** (`0006_appearance_widgets`) |
 | Release | v0.3.0 | v0.3.0 (no new tag) |
-| Production | `rast 0.3.0` | **`rast 0.4.0`, schema v6** (2026-11-11 10:30 UTC; see §10) |
+| Production | `astermon 0.3.0` | **`astermon 0.4.0`, schema v6** (2026-11-11 10:30 UTC; see §10) |
 | Tests | 297 lib + 27 e2e | **305 lib + 30 e2e**, 18 frontend unit tests |
 
 | Commit | Change |
@@ -167,7 +167,7 @@ ALTER TABLE user_appearance ADD COLUMN widgets TEXT NOT NULL DEFAULT '[]'
 ```
 
 The migration is additive: existing accounts start with no widgets. It runs
-automatically at startup or during `rast update`. Like every RAST migration
+automatically at startup or during `astermon update`. Like every Astermon migration
 it is **forward-only**: the v0.3.0 binary refuses to start on a schema-v6
 database. Rolling back therefore means restoring the pre-update backup, as
 described in [OPERATIONS.md → Rollback](OPERATIONS.md#rollback). The upgrade
@@ -382,18 +382,18 @@ request). The steps were:
 1. Tag `v0.4.0`. `release.yml` built and published both binaries and
    `SHA256SUMS`.
 2. Take a pre-upgrade backup:
-   `sudo -u rast rast backup --scope db,config --note "pre-upgrade 0.3.0 -> 0.4.0"`.
-3. Run `sudo rast update --version 0.4.0`. It verified the checksum, made its
-   own database backup (`/var/lib/rast/backups/rast-20261111-103015-db-config.tar.gz`),
-   kept the old binary as `/usr/local/bin/rast.rollback-0.3.0` and restarted
+   `sudo -u astermon astermon backup --scope db,config --note "pre-upgrade 0.3.0 -> 0.4.0"`.
+3. Run `sudo astermon update --version 0.4.0`. It verified the checksum, made its
+   own database backup (`/var/lib/astermon/backups/astermon-20261111-103015-db-config.tar.gz`),
+   kept the old binary as `/usr/local/bin/astermon.rollback-0.3.0` and restarted
    the service at 10:30 UTC.
 4. Verify. Production reported:
-   - `rast --version` → `rast 0.4.0`;
-   - `rast doctor` → schema v6, 0 warnings;
+   - `astermon --version` → `astermon 0.4.0`;
+   - `astermon doctor` → schema v6, 0 warnings;
    - `/healthz` → 200, and a clean service log;
    - the site serves the new bundle (`index-9l9wdSlw.js`).
 
-**Known message.** `rast update` ended with `database migration failed:
+**Known message.** `astermon update` ended with `database migration failed:
 migration 6 was previously applied but is missing in the resolved
 migrations`, even though the update had succeeded. The updater runs as the
 *previous* binary. It opened the database with that binary's own migrations
@@ -401,7 +401,7 @@ to report the schema, after the new service had already applied migration 6.
 
 This is fixed in `09fe04f`, but the fix only helps updates *run by* a binary
 that contains it. The update from 0.4.0 to the next release can therefore
-still print the message once. Check the result with `rast doctor`.
+still print the message once. Check the result with `astermon doctor`.
 
 **Follow-up: v0.4.1** (tag on `d210233`) was deployed on 2026-11-11 at 11:33.
 It contains:
@@ -416,13 +416,13 @@ It contains:
   Settings, and two-column user dialogs.
 
 v0.4.1 deployment record:
-- backup before the update: `/var/lib/rast/backups/rast-20261111-113041-db-config.tar.gz`;
-  the updater also saved `rast-20261111-113314-db-config.tar.gz`;
-- rollback binary: `/usr/local/bin/rast.rollback-0.4.0` (0.4.0 cannot open a
+- backup before the update: `/var/lib/astermon/backups/astermon-20261111-113041-db-config.tar.gz`;
+  the updater also saved `astermon-20261111-113314-db-config.tar.gz`;
+- rollback binary: `/usr/local/bin/astermon.rollback-0.4.0` (0.4.0 cannot open a
   schema v7 database: restore the backup first);
-- `rast update` printed the expected one-time message from the 0.4.0 updater
+- `astermon update` printed the expected one-time message from the 0.4.0 updater
   (`migration 7 was previously applied but is missing`);
-- verified: `rast 0.4.1`, `rast doctor` ok with schema v7 and 0 warnings,
+- verified: `astermon 0.4.1`, `astermon doctor` ok with schema v7 and 0 warnings,
   `/healthz` 200, and `index-pnDm9R34.js` served both locally and through
   the production host. The journal shows a clean start.
 

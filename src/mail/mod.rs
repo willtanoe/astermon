@@ -8,9 +8,9 @@
 //! Mail arrives any of these ways, side by side:
 //! - a Cloudflare Email Worker posts each message, signed, to
 //!   `POST /api/mail/inbound` ([`inbound`]);
-//! - RAST's own SMTP server on port 25, for a server with a public address
+//! - Astermon's own SMTP server on port 25, for a server with a public address
 //!   ([`smtpd`], which checks SPF, DKIM and DMARC);
-//! - RAST fetches it from mailboxes elsewhere over IMAP ([`fetch`]);
+//! - Astermon fetches it from mailboxes elsewhere over IMAP ([`fetch`]);
 //! - a mail service (Mailgun, SendGrid, Postmark, …) posts it to a webhook
 //!   ([`hooks`]).
 //!
@@ -54,12 +54,12 @@ const INBOUND_SECRET: &str = "mail.inbound_secret";
 /// Settings: the last message the Worker posted ([`LastInbound`]); other
 /// ways keep theirs under `mail.inbound_last.<way>`.
 const INBOUND_LAST: &str = "mail.inbound_last";
-/// Settings: RAST's own mail server ([`Server`]).
+/// Settings: Astermon's own mail server ([`Server`]).
 const SERVER: &str = "mail.server";
 /// Settings: how mail to other domains leaves ([`SendMode`]).
 const SEND_MODE: &str = "mail.send_mode";
 
-/// The largest message RAST takes in or sends (what Cloudflare carries).
+/// The largest message Astermon takes in or sends (what Cloudflare carries).
 pub const MAX_MESSAGE: usize = 25 * 1024 * 1024;
 /// Recipients of one message, To, Cc and Bcc together.
 pub const MAX_RECIPIENTS: usize = 50;
@@ -69,7 +69,7 @@ pub fn root(state: &AppState) -> std::path::PathBuf {
     state.config.data_dir.join("mail")
 }
 
-/// What Mail keeps running while RAST runs: the queue's and the fetcher's
+/// What Mail keeps running while Astermon runs: the queue's and the fetcher's
 /// wake-up calls, the SMTP server, and a DNS resolver.
 #[derive(Clone, Default)]
 pub struct Runtime {
@@ -163,7 +163,7 @@ pub async fn domain(pool: &SqlitePool) -> Option<String> {
         .filter(|domain| !domain.is_empty())
 }
 
-/// A domain RAST suggests: the public address's domain without its first
+/// A domain Astermon suggests: the public address's domain without its first
 /// label when it has three or more (`desktop.example.com` → `example.com`).
 pub fn suggested_domain(public_url: Option<&str>) -> Option<String> {
     let host = public_url?
@@ -254,7 +254,7 @@ pub struct Smtp {
     pub security: Security,
     #[serde(default)]
     pub username: String,
-    /// Sealed with RAST's key ([`crate::secrets::Secrets`]).
+    /// Sealed with Astermon's key ([`crate::secrets::Secrets`]).
     #[serde(default)]
     pub password: String,
 }
@@ -373,10 +373,10 @@ pub async fn set_send_mode(pool: &SqlitePool, mode: SendMode) -> AppResult<()> {
 }
 
 // ---------------------------------------------------------------------------
-// RAST's own mail server
+// Astermon's own mail server
 // ---------------------------------------------------------------------------
 
-/// RAST's own mail server: its name, and whether it takes mail in on port
+/// Astermon's own mail server: its name, and whether it takes mail in on port
 /// 25 ([`smtpd`]).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -390,7 +390,7 @@ pub struct Server {
     pub port: u16,
     /// The address to listen on; empty = every address.
     pub bind: String,
-    /// A certificate and key (PEM) for STARTTLS; empty = one RAST makes.
+    /// A certificate and key (PEM) for STARTTLS; empty = one Astermon makes.
     pub cert_path: String,
     pub key_path: String,
 }
@@ -802,7 +802,7 @@ mod tests {
     #[test]
     fn the_suggested_domain_drops_the_first_label() {
         assert_eq!(
-            suggested_domain(Some("https://rast.example.com")),
+            suggested_domain(Some("https://astermon.example.com")),
             Some("example.com".into())
         );
         assert_eq!(

@@ -48,7 +48,7 @@ function pkg(id: string, extra: Partial<PackageView> = {}): PackageView {
     packageType: "runtime",
     name: id,
     description: "",
-    publisher: { id: "rast", name: "RAST" },
+    publisher: { id: "astermon", name: "Astermon" },
     source: "official",
     official: true,
     verification: { kind: "signed-catalog", label: "", detail: "" },
@@ -224,13 +224,13 @@ test("an install can be cancelled until it moves into place", () => {
   for (const m of ["Queued: install 8.5.12", "Downloading 3.0 MB of 30.0 MB", "Extracting (120 files)", "Checking executables", "Verified SHA-256 and size"]) {
     assert.equal(jobCancellable(m), true, m);
   }
-  for (const m of ["Moving into place", "Recording installation", "Making it the RAST default"]) {
+  for (const m of ["Moving into place", "Recording installation", "Making it the Astermon default"]) {
     assert.equal(jobCancellable(m), false, m);
   }
 });
 
 test("sudo and services follow the system-wide links", () => {
-  const terminal = { command: "php", source: "package-center", version: "8.5.12", path: "/var/lib/rast/packages/bin/php" };
+  const terminal = { command: "php", source: "package-center", version: "8.5.12", path: "/var/lib/astermon/packages/bin/php" };
   const system = {
     command: "php", path: "/usr/bin/php", realPath: "/usr/bin/php8.5", version: "8.5.4", versionCommand: "php -n --version",
     output: "PHP 8.5.4", source: "apt", sourcePackage: "php8.5-cli", onPath: true, detectedAt: 0,
@@ -245,7 +245,7 @@ test("sudo and services follow the system-wide links", () => {
   assert.equal(systemSourceLabel({ source: "manual", sourcePackage: null, displaced: true }), "manual install · moved aside");
 });
 
-test("RAST apps: Installed hides uninstalled ones, Updates has none, search matches name and description", () => {
+test("Astermon apps: Installed hides uninstalled ones, Updates has none, search matches name and description", () => {
   const apps: AppPackage[] = [
     { id: "files", name: "File Station", description: "Browse files.", installed: true, removable: false },
     { id: "applications", name: "Docker", description: "Docker containers.", installed: false, removable: true },
@@ -291,7 +291,7 @@ test("app packages (Code Editor, Craft apps) group with Apps while runtimes stay
   assert.equal(isAppPackage(codeEditor), true);
   assert.equal(isAppPackage(go), false);
 
-  // All Packages: AI Agent stays on its RAST app tile; WordCraft + Code Editor go to appPackages; Go + PHP go to runtimes.
+  // All Packages: AI Agent stays on its Astermon app tile; WordCraft + Code Editor go to appPackages; Go + PHP go to runtimes.
   const allSplit = splitPackages([agent, files], all, "all", "");
   assert.deepEqual(allSplit.appPackages.map((p) => p.id), ["wordcraft", "code-editor"]);
   assert.deepEqual(allSplit.runtimes.map((p) => p.id), ["go", "php"]);

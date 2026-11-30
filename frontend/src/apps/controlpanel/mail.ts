@@ -1,5 +1,5 @@
 // Control Panel → Mail: the mail domain; the ways mail comes in (Cloudflare
-// Email Routing, RAST's own SMTP server, mailboxes elsewhere over IMAP, a
+// Email Routing, Astermon's own SMTP server, mailboxes elsewhere over IMAP, a
 // mail service's webhook); how it leaves (Cloudflare Email Sending, an SMTP
 // service, or straight to other servers with DKIM); the DNS records all of
 // it needs; and the addresses: one per account by itself, shared ones for
@@ -548,7 +548,7 @@ export async function renderMailTab(tab: TabRenderContext): Promise<(() => void)
     const body = h(
       "div",
       { class: "mail-setup" },
-      note(`Cloudflare Email Routing receives mail for ${v.domain} and a small Worker passes it to RAST. The domain's DNS must be on Cloudflare.`),
+      note(`Cloudflare Email Routing receives mail for ${v.domain} and a small Worker passes it to Astermon. The domain's DNS must be on Cloudflare.`),
       h(
         "ol",
         { class: "mail-steps" },
@@ -559,8 +559,8 @@ export async function renderMailTab(tab: TabRenderContext): Promise<(() => void)
           "Variables",
           stepBody(
             hint("In the Worker's Settings → Variables and Secrets:"),
-            h("div", { class: "mail-var" }, h("code", {}, "RAST_MAIL_URL"), v.inbound.url ? codeValue(v.inbound.url) : hint("Set public_url in rast.toml first.")),
-            h("div", { class: "mail-var" }, h("code", {}, "RAST_MAIL_SECRET"), hint("the secret from step 1 (type: Secret)")),
+            h("div", { class: "mail-var" }, h("code", {}, "ASTERMON_MAIL_URL"), v.inbound.url ? codeValue(v.inbound.url) : hint("Set public_url in astermon.toml first.")),
+            h("div", { class: "mail-var" }, h("code", {}, "ASTERMON_MAIL_SECRET"), hint("the secret from step 1 (type: Secret)")),
           ),
         ),
         step(4, "Routing", stepBody(hint(`Cloudflare → ${v.domain} → Email → Email Routing → Routing rules: send the catch-all (or each address) to this Worker. Addresses with a rule of their own keep it.`))),
@@ -591,7 +591,7 @@ export async function renderMailTab(tab: TabRenderContext): Promise<(() => void)
       if (st.detail.includes("CAP_NET_BIND_SERVICE")) {
         parts.push(
           current.server.helper
-            ? h("div", { class: "mail-var" }, h("button", { class: "btn btn-sm", type: "button", onClick: () => void allowPort() }, "Allow ports below 1024"), hint("RAST restarts once."))
+            ? h("div", { class: "mail-var" }, h("button", { class: "btn btn-sm", type: "button", onClick: () => void allowPort() }, "Allow ports below 1024"), hint("Astermon restarts once."))
             : h("div", { class: "mail-step-body" }, hint("Run these as root on the server:"), codeBlock(current.server.allowCommands, "Copy commands")),
         );
       }
@@ -602,14 +602,14 @@ export async function renderMailTab(tab: TabRenderContext): Promise<(() => void)
     const allowPort = async (): Promise<void> => {
       const ok = await confirmDialog({
         title: "Allow ports below 1024",
-        message: "RAST gets the right to listen on ports such as 25 (a systemd drop-in) and restarts. Open windows reconnect by themselves.",
+        message: "Astermon gets the right to listen on ports such as 25 (a systemd drop-in) and restarts. Open windows reconnect by themselves.",
         confirmLabel: "Allow and restart",
         within: ctx.root,
       });
       if (!ok) return;
       try {
         await ctx.api.post("/api/mail/admin/server/port");
-        ctx.toast.success("RAST is restarting with port 25 allowed.");
+        ctx.toast.success("Astermon is restarting with port 25 allowed.");
       } catch (error) {
         ctx.toast.error(apiErrorMessage(error));
       }
@@ -618,13 +618,13 @@ export async function renderMailTab(tab: TabRenderContext): Promise<(() => void)
       "details",
       { class: "mail-advanced" },
       h("summary", { class: "small" }, "Address and certificate"),
-      h("div", { class: "mail-form" }, field("Listen on", bind, "An IP address of this server; empty = all of them."), field("Certificate (PEM)", cert), field("Key (PEM)", key, "Empty: RAST makes a certificate for the server's name.")),
+      h("div", { class: "mail-form" }, field("Listen on", bind, "An IP address of this server; empty = all of them."), field("Certificate (PEM)", cert), field("Key (PEM)", key, "Empty: Astermon makes a certificate for the server's name.")),
     );
     (advanced as HTMLDetailsElement).open = Boolean(s.certPath || s.bind);
     const body = h(
       "div",
       { class: "mail-setup" },
-      note(`Other mail servers hand mail for ${v.domain} straight to RAST. This needs a public IP address, port 25 open to the internet (on a home connection: forward port 25 of the router to this server), and an MX record pointing at the server's name. DNS records lists them.`),
+      note(`Other mail servers hand mail for ${v.domain} straight to Astermon. This needs a public IP address, port 25 open to the internet (on a home connection: forward port 25 of the router to this server), and an MX record pointing at the server's name. DNS records lists them.`),
       receive.el,
       h("div", { class: "mail-form-pair" }, field("Server name", name, "Its A record holds the public IP."), field("Port", port, "25 for mail from the internet.")),
       advanced,
@@ -708,7 +708,7 @@ export async function renderMailTab(tab: TabRenderContext): Promise<(() => void)
     const body = h(
       "div",
       { class: "mail-setup" },
-      note("RAST signs in to these mailboxes every two minutes and brings their new mail here. Nothing changes in DNS."),
+      note("Astermon signs in to these mailboxes every two minutes and brings their new mail here. Nothing changes in DNS."),
       listBox,
     );
     close = modal({
@@ -800,7 +800,7 @@ export async function renderMailTab(tab: TabRenderContext): Promise<(() => void)
           onClick: async (close) => {
             const ok = saved
               ? await call(() => ctx.api.put<MailAdmin>(`/api/mail/admin/fetch/${saved.id}`, payload()), "Saved.")
-              : await call(() => ctx.api.post<MailAdmin>("/api/mail/admin/fetch", payload()), "Mailbox added: RAST checks it now.");
+              : await call(() => ctx.api.post<MailAdmin>("/api/mail/admin/fetch", payload()), "Mailbox added: Astermon checks it now.");
             if (ok) {
               close();
               fetchDialog();
@@ -837,7 +837,7 @@ export async function renderMailTab(tab: TabRenderContext): Promise<(() => void)
       try {
         const { url } = await ctx.api.post<{ key: string; url: string | null }>("/api/mail/admin/hook/key");
         v.hook.keySet = true;
-        showUrl(url ?? "Set public_url in rast.toml to see the address.");
+        showUrl(url ?? "Set public_url in astermon.toml to see the address.");
         render();
       } catch (error) {
         ctx.toast.error(apiErrorMessage(error));
@@ -847,7 +847,7 @@ export async function renderMailTab(tab: TabRenderContext): Promise<(() => void)
     const body = h(
       "div",
       { class: "mail-setup" },
-      note(`A mail service receives mail for ${v.domain} (its MX records) and posts each message to RAST.`),
+      note(`A mail service receives mail for ${v.domain} (its MX records) and posts each message to Astermon.`),
       h(
         "ol",
         { class: "mail-steps" },
@@ -927,8 +927,8 @@ export async function renderMailTab(tab: TabRenderContext): Promise<(() => void)
     const direct = h(
       "div",
       { class: "mail-form" },
-      note("RAST hands each message straight to the recipient's mail servers, signed with the domain's DKIM key. This needs outgoing port 25 (many home and cloud networks block it: Test checks), a PTR record for the IP address, and SPF, DKIM and DMARC records."),
-      field("Server name", serverName, "What RAST greets other servers with; its PTR record should name it."),
+      note("Astermon hands each message straight to the recipient's mail servers, signed with the domain's DKIM key. This needs outgoing port 25 (many home and cloud networks block it: Test checks), a PTR record for the IP address, and SPF, DKIM and DMARC records."),
+      field("Server name", serverName, "What Astermon greets other servers with; its PTR record should name it."),
       dkimBox,
     );
     const sections: Record<Mode, HTMLElement> = { cloudflare, smtp: other, direct };
@@ -1071,7 +1071,7 @@ export async function renderMailTab(tab: TabRenderContext): Promise<(() => void)
         const answer = await ctx.api.get<{ domain: string; hostname: string; resolver: boolean; records: DnsRecord[] }>("/api/mail/admin/dns");
         const label: Record<DnsRecord["state"], string> = { ok: "OK", missing: "Missing", different: "Check", info: "Info" };
         table.replaceChildren(
-          ...(answer.resolver ? [] : [note("RAST cannot reach a DNS server, so nothing was checked.", "warn")]),
+          ...(answer.resolver ? [] : [note("Astermon cannot reach a DNS server, so nothing was checked.", "warn")]),
           ...answer.records.map((r) =>
             h(
               "div",

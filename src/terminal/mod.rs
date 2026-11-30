@@ -1,11 +1,11 @@
 //! Terminal: administrator shells on the server itself.
 //!
 //! The web server runs as the unprivileged service account, so the shells
-//! come from a separate root service, `rast-terminal.service` (`rast terminal
-//! helper`), that the server owner turns on once with `sudo rast terminal
+//! come from a separate root service, `astermon-terminal.service` (`astermon terminal
+//! helper`), that the server owner turns on once with `sudo astermon terminal
 //! enable` ([`unit`]). Nothing gives a browser a root shell until then.
 //!
-//! The helper listens on a Unix socket ([`socket_path`]) that only the RAST
+//! The helper listens on a Unix socket ([`socket_path`]) that only the Astermon
 //! service account (and root) may use: the directory and socket belong to its
 //! group and every connection's peer uid is checked. The web server decides
 //! who is an administrator; the helper keeps each shell's owner and only lets
@@ -46,11 +46,11 @@ use tokio::{
 
 use crate::docker::exec::read_line_capped;
 
-/// Where the helper listens unless `RAST_TERMINAL_SOCKET` says otherwise.
-pub const DEFAULT_SOCKET: &str = "/run/rast-terminal/helper.sock";
-/// The account allowed to connect unless `RAST_TERMINAL_PEER_USER` says
-/// otherwise (the account `rast.service` runs as).
-pub const DEFAULT_PEER_USER: &str = "rast";
+/// Where the helper listens unless `ASTERMON_TERMINAL_SOCKET` says otherwise.
+pub const DEFAULT_SOCKET: &str = "/run/astermon-terminal/helper.sock";
+/// The account allowed to connect unless `ASTERMON_TERMINAL_PEER_USER` says
+/// otherwise (the account `astermon.service` runs as).
+pub const DEFAULT_PEER_USER: &str = "astermon";
 /// Shells open at the same time on this server.
 pub const MAX_SESSIONS: usize = 8;
 /// Recent output kept per shell and replayed on attach.
@@ -74,15 +74,15 @@ pub const RUN_OUTPUT: usize = 64 * 1024;
 /// Largest `run` answer line (output escaped as JSON).
 const MAX_RUN_LINE: usize = 1024 * 1024;
 
-/// The helper's socket (`RAST_TERMINAL_SOCKET`, for tests and development).
+/// The helper's socket (`ASTERMON_TERMINAL_SOCKET`, for tests and development).
 pub fn socket_path() -> PathBuf {
-    std::env::var_os("RAST_TERMINAL_SOCKET")
+    std::env::var_os("ASTERMON_TERMINAL_SOCKET")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_SOCKET))
 }
 
-/// A request from the web server (or `rast terminal status`).
+/// A request from the web server (or `astermon terminal status`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Request {
@@ -131,7 +131,7 @@ pub enum Request {
         timeout_secs: u32,
         /// Keep the answer under this id (see [`valid_run_id`]) for
         /// [`Request::RunResult`]: the command runs to its end even when the
-        /// one who asked goes away (RAST restarting), and its answer waits.
+        /// one who asked goes away (Astermon restarting), and its answer waits.
         #[serde(default, rename = "runId", skip_serializing_if = "Option::is_none")]
         run_id: Option<String>,
         /// Variables the command gets besides its login shell's own (see
@@ -189,7 +189,7 @@ pub struct RunOutput {
     /// Output beyond [`RUN_OUTPUT`] per stream was left out.
     pub truncated: bool,
     pub timed_out: bool,
-    /// The helper is from before environments (RAST 0.9.24): the command
+    /// The helper is from before environments (Astermon 0.9.24): the command
     /// ran without the `env` it was asked with.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub env_dropped: bool,
@@ -223,7 +223,7 @@ pub fn valid_session_id(id: &str) -> bool {
 #[derive(Debug, thiserror::Error)]
 pub enum TerminalError {
     /// The helper is not installed or not running.
-    #[error("the terminal helper is not running (turn it on with `sudo rast terminal enable`)")]
+    #[error("the terminal helper is not running (turn it on with `sudo astermon terminal enable`)")]
     Off,
     /// The helper refused the request.
     #[error("{message}")]

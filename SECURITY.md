@@ -1,7 +1,7 @@
 # Security policy
 
-RAST is a self-hosted administration tool: it stores user files, manages
-accounts and (optionally) controls Docker applications. Treat a RAST
+Astermon is a self-hosted administration tool: it stores user files, manages
+accounts and (optionally) controls Docker applications. Treat a Astermon
 installation like any other privileged server service — keep it patched, put it
 behind TLS and restrict who can reach it.
 
@@ -13,7 +13,7 @@ behind TLS and restrict who can reach it.
 | `< 0.1` | ❌ No public releases exist |
 
 Security fixes are released for the current minor series. Upgrade with the
-installer or `rast update`; see [docs/OPERATIONS.md](docs/OPERATIONS.md#updates).
+installer or `astermon update`; see [docs/OPERATIONS.md](docs/OPERATIONS.md#updates).
 
 ## Reporting a vulnerability
 
@@ -21,11 +21,11 @@ installer or `rast update`; see [docs/OPERATIONS.md](docs/OPERATIONS.md#updates)
 
 Use GitHub's private vulnerability reporting on this repository:
 
-<https://github.com/Enricko/rast/security/advisories/new>
+<https://github.com/willtanoe/astermon/security/advisories/new>
 
 That creates a private advisory visible only to the maintainers. Please include:
 
-* affected version(s) and platform (`rast version`, distribution, arch);
+* affected version(s) and platform (`astermon version`, distribution, arch);
 * a description of the issue and the impact you believe it has;
 * reproduction steps or a proof of concept (a minimal HTTP request, script or
   archive is ideal);
@@ -59,30 +59,30 @@ data, and do not run denial-of-service tests against shared infrastructure.
 ### Trust boundaries
 
 ```
-untrusted network ──TLS proxy──▶ rast.service (unprivileged)
-                                      │ Unix socket (0660, group rast)
+untrusted network ──TLS proxy──▶ astermon.service (unprivileged)
+                                      │ Unix socket (0660, group astermon)
                                       ▼
-                              rast-worker.service (docker group)
+                              astermon-worker.service (docker group)
                                       │ /var/run/docker.sock
                                       ▼
                                 Docker Engine / host
 ```
 
-1. **Network → proxy.** TLS is terminated by nginx/Caddy/Cloudflare. RAST binds
-   to loopback by default. Anyone who can reach the RAST port without a proxy
+1. **Network → proxy.** TLS is terminated by nginx/Caddy/Cloudflare. Astermon binds
+   to loopback by default. Anyone who can reach the Astermon port without a proxy
    can reach the login page; keep it firewalled.
-2. **Proxy → RAST.** `X-Forwarded-For` / `CF-Connecting-IP` are trusted **only**
+2. **Proxy → Astermon.** `X-Forwarded-For` / `CF-Connecting-IP` are trusted **only**
    when the immediate peer is in `trusted_proxies`; otherwise the TCP peer
    address is used. A wrong configuration cannot be used to spoof audit/log
    identities, but it can make every client look like the proxy.
-3. **Browser → RAST.** Every mutating request needs a valid session cookie and
+3. **Browser → Astermon.** Every mutating request needs a valid session cookie and
    an HMAC CSRF token bound to that session. The UI is served with a strict CSP.
 4. **Authenticated user → other users' data.** Handlers enforce role, ownership
    and shared-folder ACLs; path resolution rejects traversal and symlink
    escapes. Quotas are enforced server-side with transactional reservations.
-5. **RAST → worker.** The worker only accepts whitelisted actions over its Unix
-   socket (mode 0660, group `rast`); the installer also pins the allowed peer uid
-   to the `rast` account (`RAST_WORKER_ALLOWED_UID`). Arguments are validated
+5. **Astermon → worker.** The worker only accepts whitelisted actions over its Unix
+   socket (mode 0660, group `astermon`); the installer also pins the allowed peer uid
+   to the `astermon` account (`ASTERMON_WORKER_ALLOWED_UID`). Arguments are validated
    (app slugs, compose paths under `data_dir/apps/<slug>/`), commands run
    without a shell and with timeouts.
 6. **Worker → Docker.** The worker is in the `docker` group. **This is
@@ -111,9 +111,9 @@ untrusted network ──TLS proxy──▶ rast.service (unprivileged)
 * **Project-managed release signing** (long-lived minisign/cosign keys) is not
   enabled. Integrity relies on TLS + the release `SHA256SUMS`, and releases now
   publish GitHub/Sigstore build-provenance attestations for both binaries and
-  `SHA256SUMS` (verify with `gh attestation verify ... --repo Enricko/rast`).
+  `SHA256SUMS` (verify with `gh attestation verify ... --repo willtanoe/astermon`).
   Provenance proves build origin, not source review or reproducibility. The
-  fail-closed `RAST_REQUIRE_SIGNATURE` hooks remain for operators who verify
+  fail-closed `ASTERMON_REQUIRE_SIGNATURE` hooks remain for operators who verify
   with their own keys.
 * **Two-factor authentication** (TOTP/WebAuthn) is not available in 0.1.x.
 * Audit logs are append-only in the application but are not cryptographically
@@ -132,7 +132,7 @@ untrusted network ──TLS proxy──▶ rast.service (unprivileged)
 * Minimum password length 10, maximum 256 characters; passwords are never
   written to logs or audit records.
 * Opaque 256-bit session tokens; only SHA-256 hashes are stored. Sliding
-  expiry (`RAST_SESSION_TTL_HOURS`, default 168 h) with a hard 30-day absolute
+  expiry (`ASTERMON_SESSION_TTL_HOURS`, default 168 h) with a hard 30-day absolute
   cap, per-session revocation and "revoke all sessions".
 * Login rate limiting per IP (10/5 min) and per username (10/15 min), plus a
   persistent per-account lockout (15 minutes) after repeated failures.
@@ -162,7 +162,7 @@ untrusted network ──TLS proxy──▶ rast.service (unprivileged)
   `..`, NUL, backslash and symlink escapes are rejected before any filesystem
   call.
 * `storage_dir` stays `0755` with per-user homes `0700`; the data directory is
-  `0750 rast:rast`; `secret.key` is `0600`.
+  `0750 astermon:astermon`; `secret.key` is `0600`.
 * Master key with purpose-specific derived keys (HMAC for CSRF, AES-256-GCM for
   encrypted application secrets). Backups that include `config` contain
   `secret.key` and must be stored encrypted off-server.
@@ -175,13 +175,13 @@ untrusted network ──TLS proxy──▶ rast.service (unprivileged)
 
 * Two native builds per release (`x86_64`, `aarch64`) from a pinned Rust
   toolchain and a committed `Cargo.lock`/`package-lock.json`.
-* `SHA256SUMS` is published and verified by the installer and `rast update`
+* `SHA256SUMS` is published and verified by the installer and `astermon update`
   before anything is replaced; a mismatch aborts.
 * **Build-provenance attestations**: the release workflow creates Sigstore
   keyless attestations (`actions/attest-build-provenance`) for both binaries
   and for `SHA256SUMS`, and verifies them with `gh attestation verify` before
   publishing. The installer can enforce the same check with
-  `--verify-attestation` / `RAST_VERIFY_ATTESTATION=1` (fail-closed; requires
+  `--verify-attestation` / `ASTERMON_VERIFY_ATTESTATION=1` (fail-closed; requires
   GitHub CLI 2.49+ and GitHub API access).
 * Both architectures are exercised end to end on their native runners before
   release: the built binary starts, answers `/healthz`, creates an
@@ -189,7 +189,7 @@ untrusted network ──TLS proxy──▶ rast.service (unprivileged)
 * The release workflow validates the version against `Cargo.toml`, extracts
   release notes from `CHANGELOG.md` and re-verifies all assets before
   publishing.
-* Fail-closed signature verification hooks (`RAST_REQUIRE_SIGNATURE`,
+* Fail-closed signature verification hooks (`ASTERMON_REQUIRE_SIGNATURE`,
   minisign/cosign) remain available for operators who manage their own keys;
   project-managed signatures are planned.
 
@@ -197,8 +197,8 @@ Manual verification of a downloaded release:
 
 ```bash
 sha256sum --check --strict SHA256SUMS
-gh attestation verify rast-linux-x86_64 --repo Enricko/rast
-gh attestation verify SHA256SUMS --repo Enricko/rast
+gh attestation verify astermon-linux-x86_64 --repo willtanoe/astermon
+gh attestation verify SHA256SUMS --repo willtanoe/astermon
 ```
 
 (`gh` must be 2.49+ and authenticated for the attestation API — `gh auth login`
@@ -221,30 +221,30 @@ to `< 0.38.0`; the upgrade is blocked upstream and is tracked for the next
 dependency refresh. CI ignores exactly this advisory (all other advisories fail
 the build).
 
-Practical exposure is limited: RAST never executes user-supplied SQL — queries
+Practical exposure is limited: Astermon never executes user-supplied SQL — queries
 are parameterised and issued by the server itself — and the database, WAL and
-secret key are only readable by the `rast` service account (`0750`/`0640`/`0600`).
+secret key are only readable by the `astermon` service account (`0750`/`0640`/`0600`).
 An attacker who can already read those files has local access to the service
 account. Keep other local users out of the data directory, apply OS updates,
-and upgrade RAST once a build with the patched SQLite is published.
+and upgrade Astermon once a build with the patched SQLite is published.
 
 ## Hardening checklist for operators
 
-- [ ] Serve RAST only over HTTPS; keep `bind` on loopback behind the proxy.
+- [ ] Serve Astermon only over HTTPS; keep `bind` on loopback behind the proxy.
 - [ ] Set `public_url` and restrict `trusted_proxies` to your proxy's CIDRs.
-- [ ] Firewall the RAST port so only the proxy can reach it.
+- [ ] Firewall the Astermon port so only the proxy can reach it.
 - [ ] Use strong unique passwords; one account per person; least privilege
       (`user` unless administration is needed).
 - [ ] Enable `setup_token_required` for any internet-facing instance and run
-      `rast setup-token` for the first-run flow.
-- [ ] Keep the host, Docker and RAST patched; subscribe to release notifications.
+      `astermon setup-token` for the first-run flow.
+- [ ] Keep the host, Docker and Astermon patched; subscribe to release notifications.
 - [ ] Enable scheduled backups and keep encrypted copies off-server.
-- [ ] Restrict the `docker` group (`rast-worker` only!) — every member is
+- [ ] Restrict the `docker` group (`astermon-worker` only!) — every member is
       root-equivalent.
 - [ ] Review Activity Logs periodically and after any suspicious event.
-- [ ] Set `RAST_MAX_UPLOAD_BYTES` and proxy body limits to values you need;
+- [ ] Set `ASTERMON_MAX_UPLOAD_BYTES` and proxy body limits to values you need;
       missing limits allow disk-filling uploads by authenticated users.
-- [ ] Run `sudo -u rast rast doctor` after upgrades or configuration changes.
+- [ ] Run `sudo -u astermon astermon doctor` after upgrades or configuration changes.
 - [ ] Verify release checksums **and** build-provenance attestations
       (`sha256sum --check --strict SHA256SUMS`, `gh attestation verify …`)
       before installing, especially on internet-facing servers.

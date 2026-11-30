@@ -1,4 +1,4 @@
-//! Sandbox Studio & `/app/<slug>` deployments + Custom RAST Package Builder.
+//! Sandbox Studio & `/app/<slug>` deployments + Custom Astermon Package Builder.
 
 pub mod package;
 pub mod runner;
@@ -120,7 +120,7 @@ pub fn clean_slug(input: &str) -> AppResult<String> {
     }
     if RESERVED_SLUGS.contains(&out.as_str()) {
         return Err(AppError::bad_request(format!(
-            "slug '{out}' is reserved by RAST"
+            "slug '{out}' is reserved by Astermon"
         )));
     }
     Ok(out)

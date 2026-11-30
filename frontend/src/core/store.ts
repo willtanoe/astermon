@@ -31,7 +31,7 @@ const DEFAULT_FEATURES: Features = {
   fileStation: true,
 };
 
-const THEME_KEY = "rast.theme";
+const THEME_KEY = "astermon.theme";
 
 export type StoreListener = (state: AppState) => void;
 
@@ -48,7 +48,7 @@ export class Store {
       features: { ...DEFAULT_FEATURES },
       permissions: null,
       csrfToken: "",
-      siteName: "RAST",
+      siteName: "Astermon",
       version: "",
       loginMessage: "",
       maxUploadBytes: 10 * 1024 * 1024 * 1024,
@@ -153,7 +153,7 @@ function readThemePreference(): ThemePreference {
   } catch {
     /* storage disabled */
   }
-  // RAST ships with the calm light NAS look; OS preference is opt-in.
+  // Astermon ships with the calm light NAS look; OS preference is opt-in.
   return "light";
 }
 

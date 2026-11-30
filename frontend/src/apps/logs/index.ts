@@ -618,7 +618,7 @@ async function mountLogs(ctx: AppContext): Promise<() => void> {
         const lines = copyTargets.map((target) => `${target.label}: ${target.value}`);
         lines.unshift(`Timestamp: ${formatDateTimeSec(entry.createdAt)}`, `User: ${entry.username || "anonymous"}`, `Result: ${entry.result}`);
         closeDetails?.();
-        askAi(ctx, `About this entry of my RAST server's activity log:\n${lines.join("\n")}\n\n`);
+        askAi(ctx, `About this entry of my Astermon server's activity log:\n${lines.join("\n")}\n\n`);
       });
       body.querySelector(".log-detail-actions")?.appendChild(ask);
     }
@@ -684,7 +684,7 @@ async function mountLogs(ctx: AppContext): Promise<() => void> {
     }
     const anchor = document.createElement("a");
     anchor.href = `/api/logs/export?${params.toString()}`;
-    anchor.download = "rast-activity-logs.csv";
+    anchor.download = "astermon-activity-logs.csv";
     anchor.rel = "noopener";
     anchor.click();
     ctx.toast.info("Export started — up to 10,000 matching entries");

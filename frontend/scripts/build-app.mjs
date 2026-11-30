@@ -4,8 +4,8 @@
 //
 //   node scripts/build-app.mjs <entry.ts> <out dir>
 //
-// Imports of RAST's shared modules (`src/core/<name>`) become the SDK RAST
-// lends the window (`globalThis.__RAST_SDK__.<name>`, see src/core/sdk.ts),
+// Imports of Astermon's shared modules (`src/core/<name>`) become the SDK Astermon
+// lends the window (`globalThis.__ASTERMON_SDK__.<name>`, see src/core/sdk.ts),
 // so the app uses the desktop's own copies. Only SDK v1 modules may be
 // imported (type-only imports, like core/app, vanish when compiled).
 import { build } from "esbuild";
@@ -23,7 +23,7 @@ if (!entry || !outDir) {
 }
 
 const lendSdk = {
-  name: "rast-sdk",
+  name: "astermon-sdk",
   setup(build) {
     build.onResolve({ filter: /\/core\/[a-z-]+$/ }, (args) => {
       const target = resolve(args.resolveDir, args.path);
@@ -32,10 +32,10 @@ const lendSdk = {
       if (!(name in sdk)) {
         return { errors: [{ text: `core/${name} is not part of the window SDK v1 (${Object.keys(sdk).join(", ")})` }] };
       }
-      return { path: name, namespace: "rast-sdk" };
+      return { path: name, namespace: "astermon-sdk" };
     });
-    build.onLoad({ filter: /.*/, namespace: "rast-sdk" }, (args) => ({
-      contents: `module.exports = globalThis.__RAST_SDK__[${JSON.stringify(args.path)}];`,
+    build.onLoad({ filter: /.*/, namespace: "astermon-sdk" }, (args) => ({
+      contents: `module.exports = globalThis.__ASTERMON_SDK__[${JSON.stringify(args.path)}];`,
       loader: "js",
     }));
   },

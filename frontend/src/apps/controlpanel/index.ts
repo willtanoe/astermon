@@ -201,7 +201,7 @@ function tabDescription(tabId: string, isAdmin: boolean): string {
         ? "System health, host resources and database"
         : "System status and basic server information (read-only)";
     case "update":
-      return "RAST version and updates";
+      return "Astermon version and updates";
     case "settings":
       return "Server-wide preferences and read-only configuration";
     default:

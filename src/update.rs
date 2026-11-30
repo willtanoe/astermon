@@ -4,7 +4,7 @@
 //!
 //! Design notes:
 //! * The update is *not* a silent self-replacing network daemon: it runs from
-//!   the CLI (`rast update`), normally as root via sudo.
+//!   the CLI (`astermon update`), normally as root via sudo.
 //! * Downloads go to a temporary directory and are verified against
 //!   `SHA256SUMS` published with the release before anything is replaced.
 //! * A rollback (restoring the previous binary) only happens when the new
@@ -27,14 +27,14 @@ use crate::{
     error::{AppError, AppResult},
 };
 
-const REPO: &str = "Enricko/rast";
-const API_LATEST: &str = "https://api.github.com/repos/Enricko/rast/releases/latest";
-const API_TAG: &str = "https://api.github.com/repos/Enricko/rast/releases/tags";
-const DOWNLOAD_BASE: &str = "https://github.com/Enricko/rast/releases/download";
-const SERVICE: &str = "rast.service";
+const REPO: &str = "willtanoe/astermon";
+const API_LATEST: &str = "https://api.github.com/repos/willtanoe/astermon/releases/latest";
+const API_TAG: &str = "https://api.github.com/repos/willtanoe/astermon/releases/tags";
+const DOWNLOAD_BASE: &str = "https://github.com/willtanoe/astermon/releases/download";
+const SERVICE: &str = "astermon.service";
 /// The Docker helper runs the same binary; it must be restarted with it.
-const WORKER_SERVICE: &str = "rast-worker.service";
-pub const BIN_PATH: &str = "/usr/local/bin/rast";
+const WORKER_SERVICE: &str = "astermon-worker.service";
+pub const BIN_PATH: &str = "/usr/local/bin/astermon";
 
 pub async fn run(
     cfg: Config,
@@ -42,7 +42,7 @@ pub async fn run(
     check_only: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let current = crate::VERSION;
-    println!("RAST {current} ({})", env!("RAST_GIT_SHA"));
+    println!("Astermon {current} ({})", env!("ASTERMON_GIT_SHA"));
 
     let release = match target_version {
         Some(version) => fetch_release(version)?,
@@ -78,16 +78,16 @@ pub async fn run(
         return Ok(ExitCode::SUCCESS);
     }
     if !is_root() {
-        return Err("rast update must run as root (sudo rast update)".into());
+        return Err("astermon update must run as root (sudo astermon update)".into());
     }
 
     let arch = arch_asset_suffix()?;
-    let asset_name = format!("rast-linux-{arch}");
+    let asset_name = format!("astermon-linux-{arch}");
     let tag = format!("v{version}");
     let sums_url = format!("{DOWNLOAD_BASE}/{tag}/SHA256SUMS");
     let binary_url = format!("{DOWNLOAD_BASE}/{tag}/{asset_name}");
 
-    let work = std::env::temp_dir().join(format!("rast-update-{version}-{}", std::process::id()));
+    let work = std::env::temp_dir().join(format!("astermon-update-{version}-{}", std::process::id()));
     fs::create_dir_all(&work)?;
     let _cleanup = TempCleanup(work.clone());
 
@@ -131,7 +131,7 @@ pub async fn run(
     // ---- database backup before any migration ------------------------------
     let backup_meta = backup_before_update(&cfg).await?;
     println!("database backup: {}", backup_meta["path"]);
-    // `rast update` runs as root but the data directory belongs to the service
+    // `astermon update` runs as root but the data directory belongs to the service
     // account; hand the new artifacts back to its owner so the running service
     // (and retention pruning) can manage them.
     if let Some(path) = backup_meta.get("path").and_then(Value::as_str) {
@@ -181,10 +181,10 @@ pub async fn run(
             print!("{}", String::from_utf8_lossy(&out.stdout));
         }
         Ok(out) => eprintln!(
-            "note: `rast packages path sync` did not complete: {}",
+            "note: `astermon packages path sync` did not complete: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         ),
-        Err(e) => eprintln!("note: cannot run `rast packages path sync`: {e}"),
+        Err(e) => eprintln!("note: cannot run `astermon packages path sync`: {e}"),
     }
 
     // Schema compatibility: the new binary may have applied migrations. Only
@@ -322,7 +322,7 @@ fn parse_json(bytes: &[u8]) -> Result<Value, Box<dyn std::error::Error>> {
 fn http_get(url: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(60)))
-        .user_agent(concat!("rast/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("astermon/", env!("CARGO_PKG_VERSION")))
         .build()
         .new_agent();
     let mut response = agent
@@ -355,7 +355,7 @@ fn download_file(url: &str, target: &Path) -> Result<String, Box<dyn std::error:
 
 /// Restart the Docker helper if it is running, so it uses the binary now in
 /// place (a helper left on the old binary refuses actions added since). Not
-/// fatal: the server is already up, and `rast doctor` reports a stale helper.
+/// fatal: the server is already up, and `astermon doctor` reports a stale helper.
 async fn restart_worker() {
     match run_cmd("systemctl", &["try-restart", WORKER_SERVICE]).await {
         Ok(true) => println!("restarted {WORKER_SERVICE} (if it was running)"),
@@ -375,7 +375,7 @@ async fn run_cmd(program: &str, args: &[&str]) -> Result<bool, Box<dyn std::erro
 }
 
 async fn wait_for_health(timeout: Duration) -> bool {
-    // Probe `rast status --json` via the local HTTP health endpoint. The CLI's
+    // Probe `astermon status --json` via the local HTTP health endpoint. The CLI's
     // own binary is already replaced, so use a raw TCP health check instead of
     // spawning it again.
     let deadline = std::time::Instant::now() + timeout;
@@ -441,7 +441,7 @@ impl Drop for TempCleanup {
     }
 }
 
-/// A release of RAST on GitHub, as Control Panel → Update shows it.
+/// A release of Astermon on GitHub, as Control Panel → Update shows it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Release {
@@ -462,7 +462,7 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
 }
 
 /// A version as release tags carry it (`1.2.3`, `1.2.3-rc.1`): safe to hand
-/// to `rast update --version`.
+/// to `astermon update --version`.
 pub fn valid_version(version: &str) -> bool {
     let (core, extra) = version.split_once('-').unwrap_or((version, ""));
     let numbers: Vec<&str> = core.split('.').collect();
@@ -515,7 +515,7 @@ fn release_of(release: &Value) -> Result<Release, String> {
     })
 }
 
-/// Small helper so `rast doctor` can report update availability cheaply.
+/// Small helper so `astermon doctor` can report update availability cheaply.
 pub fn update_available_blocking() -> Option<String> {
     let latest = fetch_latest().ok()?;
     let version = latest.get("tag_name")?.as_str()?.trim_start_matches('v');
@@ -552,8 +552,8 @@ mod tests {
             assert!(!valid_version(bad), "{bad}");
         }
         let release = release_of(&json!({
-            "tag_name": "v0.9.24", "name": "RAST 0.9.24", "body": "## Added\n- Mail",
-            "html_url": "https://github.com/Enricko/rast/releases/tag/v0.9.24",
+            "tag_name": "v0.9.24", "name": "Astermon 0.9.24", "body": "## Added\n- Mail",
+            "html_url": "https://github.com/willtanoe/astermon/releases/tag/v0.9.24",
             "published_at": "2026-11-30T10:00:00Z"
         }))
         .unwrap();
@@ -575,14 +575,14 @@ mod tests {
     #[test]
     fn checksum_parsing() {
         let sums = "abc123\n\
-                    d3b07384d113edec49eaa6238ad5ff00d3b07384d113edec49eaa6238ad5ff00  rast-linux-x86_64\n\
-                    1111111111111111111111111111111111111111111111111111111111111111 *rast-linux-aarch64\n";
+                    d3b07384d113edec49eaa6238ad5ff00d3b07384d113edec49eaa6238ad5ff00  astermon-linux-x86_64\n\
+                    1111111111111111111111111111111111111111111111111111111111111111 *astermon-linux-aarch64\n";
         assert_eq!(
-            find_checksum(sums, "rast-linux-x86_64").as_deref(),
+            find_checksum(sums, "astermon-linux-x86_64").as_deref(),
             Some("d3b07384d113edec49eaa6238ad5ff00d3b07384d113edec49eaa6238ad5ff00")
         );
         assert_eq!(
-            find_checksum(sums, "rast-linux-aarch64").as_deref(),
+            find_checksum(sums, "astermon-linux-aarch64").as_deref(),
             Some("1111111111111111111111111111111111111111111111111111111111111111")
         );
         assert!(find_checksum(sums, "missing").is_none());

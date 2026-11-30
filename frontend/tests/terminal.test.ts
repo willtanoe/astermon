@@ -6,7 +6,7 @@ import { exitNotice, parseTerminalMessage, terminalUrl } from "../src/apps/appli
 test("terminal address follows the page's scheme and host", () => {
   const id = "0123456789ab";
   assert.equal(terminalUrl({ protocol: "http:", host: "192.168.1.20:8720" }, id), "ws://192.168.1.20:8720/api/docker/containers/0123456789ab/terminal");
-  assert.equal(terminalUrl({ protocol: "https:", host: "rast.example.com" }, id), "wss://rast.example.com/api/docker/containers/0123456789ab/terminal");
+  assert.equal(terminalUrl({ protocol: "https:", host: "astermon.example.com" }, id), "wss://astermon.example.com/api/docker/containers/0123456789ab/terminal");
   assert.equal(terminalUrl({ protocol: "http:", host: "nas.local" }, "a/b?c"), "ws://nas.local/api/docker/containers/a%2Fb%3Fc/terminal");
 });
 

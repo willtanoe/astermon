@@ -8,7 +8,7 @@ import type { WindowHandle } from "./wm";
 import type { DialogSession } from "./ui";
 
 /** Drag-and-drop type carried by app tiles (Applications folder, desktop icons). */
-export const APP_DRAG_TYPE = "application/x-rast-app";
+export const APP_DRAG_TYPE = "application/x-astermon-app";
 
 /** Desktop and taskbar shortcuts an app may change (the Applications folder). */
 export interface DesktopActions {

@@ -920,7 +920,7 @@ mod tests {
 
     fn test_config() -> Config {
         let mut cfg = Config::from_parts(None, FileConfig::default(), |_| None).unwrap();
-        cfg.data_dir = std::env::temp_dir().join("rast-monitor-test");
+        cfg.data_dir = std::env::temp_dir().join("astermon-monitor-test");
         cfg.storage_dir = cfg.data_dir.join("storage");
         cfg.docker_enabled = false;
         cfg.monitor_interval_secs = 5;
@@ -1000,9 +1000,9 @@ mod tests {
         }
         for (mount, filesystem) in [
             ("/", "ext4"),
-            ("/srv/rast", "xfs"),
+            ("/srv/astermon", "xfs"),
             ("/home", "btrfs"),
-            ("/var/lib/rast", "ext4"),
+            ("/var/lib/astermon", "ext4"),
             ("/mnt/backup", "zfs"),
         ] {
             assert!(
@@ -1021,7 +1021,7 @@ mod tests {
             ],
             "components": [
                 {"id": "docker", "name": "Docker", "status": "disabled",
-                 "detail": "socket /run/rast/worker.sock is missing"},
+                 "detail": "socket /run/astermon/worker.sock is missing"},
             ],
             "host": {"cpuCores": 4},
         });
@@ -1040,7 +1040,7 @@ mod tests {
         assert!(admin["components"][0]["detail"]
             .as_str()
             .unwrap()
-            .contains("/run/rast"));
+            .contains("/run/astermon"));
 
         // Degenerate inputs never panic.
         assert_eq!(redact_for(false, &json!(null)), json!(null));

@@ -1,4 +1,4 @@
-// HTTP client for the RAST API: CSRF handling, typed errors, streamed uploads.
+// HTTP client for the Astermon API: CSRF handling, typed errors, streamed uploads.
 //
 // Error contract (matches docs/API.md):
 //   {error: {code, message}} with HTTP status 400/401/403/404/409/413/429/503.
@@ -161,7 +161,7 @@ export class ApiClient {
       });
     } catch (error) {
       if ((error as Error).name === "AbortError") throw error;
-      throw new ApiError(0, "network_error", "Cannot reach the RAST server");
+      throw new ApiError(0, "network_error", "Cannot reach the Astermon server");
     }
 
     if (response.status === 401 && !options.allowUnauthorized) {

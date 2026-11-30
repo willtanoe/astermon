@@ -1,52 +1,52 @@
 [Unit]
-Description=RAST privileged worker (Docker administration)
-Documentation=https://github.com/Enricko/rast/blob/main/docs/ARCHITECTURE.md
-Documentation=https://github.com/Enricko/rast/blob/main/docs/OPERATIONS.md
+Description=Astermon privileged worker (Docker administration)
+Documentation=https://github.com/willtanoe/astermon/blob/main/docs/ARCHITECTURE.md
+Documentation=https://github.com/willtanoe/astermon/blob/main/docs/OPERATIONS.md
 After=network-online.target docker.service
 Wants=network-online.target docker.service
 # The worker is only useful when Docker is available. If Docker is installed
-# later, restart this unit (`systemctl restart rast-worker.service`).
+# later, restart this unit (`systemctl restart astermon-worker.service`).
 ConditionPathExists=/var/run/docker.sock
 
 [Service]
-# Internal JSON-lines service on /run/rast/worker.sock. The web server never
+# Internal JSON-lines service on /run/astermon/worker.sock. The web server never
 # touches the Docker socket; this process does, and only runs whitelisted
 # `docker compose`/`docker` operations with structured arguments (no shell).
 Type=simple
-ExecStart=/usr/local/bin/rast worker
+ExecStart=/usr/local/bin/astermon worker
 Restart=on-failure
 RestartSec=2
 TimeoutStopSec=30
 KillSignal=SIGTERM
 
-# Dedicated account. Primary group is `rast` so that the socket created here is
-# owned rast-worker:rast and the unprivileged rast.service (group rast) can
+# Dedicated account. Primary group is `astermon` so that the socket created here is
+# owned astermon-worker:astermon and the unprivileged astermon.service (group astermon) can
 # connect. `docker` is a supplementary group because /var/run/docker.sock is
 # root:docker 0660 — membership in `docker` is effectively root-equivalent.
-User=rast-worker
-Group=rast
+User=astermon-worker
+Group=astermon
 SupplementaryGroups=docker
-WorkingDirectory=/var/lib/rast
-Environment=RAST_CONFIG=/etc/rast/rast.toml
-# The worker chowns its socket to this group (rast), so rast.service — which
-# runs as rast:rast — can connect to /run/rast/worker.sock. Never add the
+WorkingDirectory=/var/lib/astermon
+Environment=ASTERMON_CONFIG=/etc/astermon/astermon.toml
+# The worker chowns its socket to this group (astermon), so astermon.service — which
+# runs as astermon:astermon — can connect to /run/astermon/worker.sock. Never add the
 # unprivileged web server to the `docker` group instead.
-Environment=RAST_WORKER_SOCKET_GROUP=rast
+Environment=ASTERMON_WORKER_SOCKET_GROUP=astermon
 # Defense in depth: only the web server's uid may connect. The installer writes
-# /etc/systemd/system/rast-worker.service.d/20-peer-uid.conf with
-# RAST_WORKER_ALLOWED_UID=<uid of the rast user>; set it manually if you install
+# /etc/systemd/system/astermon-worker.service.d/20-peer-uid.conf with
+# ASTERMON_WORKER_ALLOWED_UID=<uid of the astermon user>; set it manually if you install
 # the worker by hand.
-EnvironmentFile=-/etc/rast/rast.env
+EnvironmentFile=-/etc/astermon/astermon.env
 # Keep the Docker CLI from trying to write to a read-only home directory.
-Environment=DOCKER_CONFIG=/run/rast
+Environment=DOCKER_CONFIG=/run/astermon
 
 # Socket directory. Created before ExecStart, removed on stop, preserved across
-# restarts so clients see a stable path. Mode/ownership: rast-worker:rast 0750.
-RuntimeDirectory=rast
+# restarts so clients see a stable path. Mode/ownership: astermon-worker:astermon 0750.
+RuntimeDirectory=astermon
 RuntimeDirectoryMode=0750
 RuntimeDirectoryPreserve=restart
 
-# Socket files must stay group-readable/writable (0660) for rast.service, so
+# Socket files must stay group-readable/writable (0660) for astermon.service, so
 # the worker uses a permissive group umask instead of the server's 0027.
 UMask=0007
 LimitNOFILE=65536
@@ -55,8 +55,8 @@ MemoryMax=1G
 
 # ---- Sandboxing -----------------------------------------------------------
 # The worker needs: the Docker socket (/run/docker.sock, not covered by
-# ProtectSystem), its runtime directory (/run/rast) and read-only access to
-# managed compose files under /var/lib/rast/apps. It does not need privileges
+# ProtectSystem), its runtime directory (/run/astermon) and read-only access to
+# managed compose files under /var/lib/astermon/apps. It does not need privileges
 # of its own — the Docker daemon performs privileged operations.
 NoNewPrivileges=yes
 CapabilityBoundingSet=
@@ -64,7 +64,7 @@ AmbientCapabilities=
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/var/lib/rast/apps
+ReadWritePaths=/var/lib/astermon/apps
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes

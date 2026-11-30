@@ -1,4 +1,4 @@
-//! Server components: parts of the operating system that RAST's apps use and
+//! Server components: parts of the operating system that Astermon's apps use and
 //! an administrator adds from App Center with one click (today: LibreOffice,
 //! which AI Agent uses to show Word, Excel and PowerPoint files as pages).
 //!
@@ -6,10 +6,10 @@
 //!   from the server's own (signed) package sources; nothing else is ever
 //!   passed to apt.
 //! * The root terminal helper starts apt in a systemd unit of its own
-//!   (`rast-component-<id>`), so a long download is not cut short and a
-//!   restart of RAST does not stop it; a job follows the unit and shows
+//!   (`astermon-component-<id>`), so a long download is not cut short and a
+//!   restart of Astermon does not stop it; a job follows the unit and shows
 //!   apt's last line as its progress.
-//! * Only administrators install them, and RAST never removes them.
+//! * Only administrators install them, and Astermon never removes them.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -293,7 +293,7 @@ fn start_script(unit: &str, packages: &[&str]) -> String {
     );
     format!(
         "exec systemd-run --quiet --collect --service-type=exec --unit={unit} \
-         --description='RAST: install a server component' --setenv=DEBIAN_FRONTEND=noninteractive \
+         --description='Astermon: install a server component' --setenv=DEBIAN_FRONTEND=noninteractive \
          --property=TimeoutStopSec=600 -- /bin/sh -c '{inner}'"
     )
 }
@@ -315,7 +315,7 @@ async fn run_install(
     }
     let client = TerminalClient::default();
     let account = user.username.to_ascii_lowercase();
-    let unit = format!("rast-component-{id}");
+    let unit = format!("astermon-component-{id}");
     ctx.progress(0, 0, &format!("Starting apt for {}", packages.join(", ")))
         .await;
     let started = client
@@ -397,7 +397,7 @@ async fn run_install(
 fn helper_error(error: TerminalError) -> AppError {
     match error {
         TerminalError::Off => AppError::unavailable(
-            "Installing server components needs Terminal turned on (sudo rast terminal enable)",
+            "Installing server components needs Terminal turned on (sudo astermon terminal enable)",
         ),
         other => AppError::unavailable(format!("the terminal helper could not run apt: {other}")),
     }
@@ -429,12 +429,12 @@ mod tests {
             }
         }
         let script = start_script(
-            "rast-component-libreoffice",
+            "astermon-component-libreoffice",
             &["libreoffice-calc", "libreoffice-impress"],
         );
         assert!(script.starts_with("exec systemd-run "), "{script}");
         assert!(
-            script.contains("--unit=rast-component-libreoffice"),
+            script.contains("--unit=astermon-component-libreoffice"),
             "{script}"
         );
         assert!(

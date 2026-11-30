@@ -80,10 +80,10 @@ pub async fn connect_with(
     Ok(pool)
 }
 
-/// Exclusive lock on `<data_dir>/rast.lock` held by a running server.
+/// Exclusive lock on `<data_dir>/astermon.lock` held by a running server.
 ///
-/// Offline maintenance (`rast restore`) must never replace the database under
-/// a live server. Checking `systemctl is-active rast.service` is not enough:
+/// Offline maintenance (`astermon restore`) must never replace the database under
+/// a live server. Checking `systemctl is-active astermon.service` is not enough:
 /// it misses servers started manually or in containers and blocks restores of
 /// unrelated data directories. The OS releases the lock automatically when the
 /// process exits (including crashes), so it can never go stale.
@@ -95,7 +95,7 @@ pub struct InstanceLock {
 
 impl InstanceLock {
     pub fn path(cfg: &Config) -> PathBuf {
-        cfg.data_dir.join("rast.lock")
+        cfg.data_dir.join("astermon.lock")
     }
 
     /// Acquire the lock without blocking. `Ok(None)` means another process
@@ -215,7 +215,7 @@ pub async fn schema_version(pool: &SqlitePool) -> i64 {
 /// Schema version recorded in the existing database at `path`, read
 /// *without* running this binary's migrations.
 ///
-/// `rast update` runs as the previous binary: after the new service starts,
+/// `astermon update` runs as the previous binary: after the new service starts,
 /// the database may carry migrations this binary does not know, and opening
 /// it with [`connect`] would fail ("migration N was previously applied but is
 /// missing") although the update succeeded.

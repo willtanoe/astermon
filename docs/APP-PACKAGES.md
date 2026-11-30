@@ -1,13 +1,13 @@
 # App packages
 
 An `app` package is a desktop app that App Center installs from the official
-catalog: a window, and optionally a server program RAST runs next to itself.
+catalog: a window, and optionally a server program Astermon runs next to itself.
 AI Agent is the first (package `ai-agent`, app id `agent`), so it updates
-through App Center instead of RAST releases.
+through App Center instead of Astermon releases.
 
 ## Manifest
 
-A package manifest (`docs/rast-package.schema.json`) with `"type": "app"` and
+A package manifest (`docs/astermon-package.schema.json`) with `"type": "app"` and
 an `app` section; the `runtime` section is optional:
 
 ```json
@@ -21,7 +21,7 @@ an `app` section; the `runtime` section is optional:
     "defaultSize": {"w": 1080, "h": 720}
   },
   "server": {
-    "executable": "bin/rast-ai-agent",
+    "executable": "bin/astermon-ai-agent",
     "hostApi": 1,
     "apiPrefix": "/api/ai",
     "eventPrefix": "ai."
@@ -38,21 +38,21 @@ an `app` section; the `runtime` section is optional:
   file without a preview opens in the first such app on a double-click.
 - Access: an app with only a window may be opened by every account unless a
   group or account rule says otherwise (it does only what the person could
-  do through RAST's API); an app with a server program needs an
+  do through Astermon's API); an app with a server program needs an
   administrator's grant. Both are listed in the access rules.
 - A web page window: `window.entry` names an `.html` page (e.g.
   `web/index.html`, with `sdk: 1` and no `styles`), a self-contained web
   app such as the Craft apps' WebAssembly builds. The desktop shows it in a
   frame sandboxed without `allow-same-origin`, so it runs in an opaque
-  origin: no session, no RAST API, no browser storage of its own, and it
+  origin: no session, no Astermon API, no browser storage of its own, and it
   may reach the web.
-  RAST serves the page's folder at `/api/appweb/<key>/…` (`key` = HMAC of
+  Astermon serves the page's folder at `/api/appweb/<key>/…` (`key` = HMAC of
   app id, version, revision and the bridge's generation with the server's
   secret, given only with `/api/appfiles`) without a sign-in, with `.wasm`
   as `application/wasm`, `Access-Control-Allow-Origin: *` and the policy
   `WEB_CSP` in `src/apphost/proxy.rs` (inline scripts and
   `'wasm-unsafe-eval'` allowed in the sandbox).
-- The page itself comes with RAST's bridge script
+- The page itself comes with Astermon's bridge script
   (`src/apphost/web_bridge.js`, uncached): for an app that follows
   ArtCraft's Craft web host contract (craft-web-host, craft-web-api) it
   turns on the same-document host mode (`data-host="page"` on the page's
@@ -63,16 +63,16 @@ an `app` section; the `runtime` section is optional:
   The page opens as `<page>?control`, the contract's opt-in for that API
   (PdfCraft and FigCraft put `window.<app>` on the page only then; a page
   that knows no such flag ignores it).
-  Such a window may name the files it opens in `opens` (RAST 0.9.20 and
-  later). Any web page app may follow the contract (RAST 0.9.21 and
-  later): an element with an `id` and `data-rast-app` (the app's name,
-  e.g. `<main id="notes" data-rast-app="notes">`) stands for the Craft
+  Such a window may name the files it opens in `opens` (Astermon 0.9.20 and
+  later). Any web page app may follow the contract (Astermon 0.9.21 and
+  later): an element with an `id` and `data-astermon-app` (the app's name,
+  e.g. `<main id="notes" data-astermon-app="notes">`) stands for the Craft
   canvas; the app listens for `<name>:open` (`detail: {name, bytes}`) and
   `<name>:saved` on it, dispatches `<name>:ready`, `<name>:save`
   (`{name, bytes, id, saveAs}`), `<name>:dirty` and `<name>:failed` on it,
   and answers requests with `window.<name>.request(method, params)` (a
   promise).
-- Storage for web pages (RAST 0.9.21 and later): RAST's storage script
+- Storage for web pages (Astermon 0.9.21 and later): Astermon's storage script
   (`src/apphost/web_storage.js`, before the bridge) gives the page
   `localStorage` and `indexedDB`, which the window keeps for the account on
   the server (`/api/webstorage/<appId>`, table `web_storage`): an app's
@@ -85,37 +85,37 @@ an `app` section; the `runtime` section is optional:
   range, and transactions that commit or abort whole (indexes and cursors
   throw `NotSupportedError`). One app keeps at most 256 MB for an account.
 - `window.entry`: an ES module whose default export is `{ mount(ctx, sdk) }`;
-  RAST serves the entry's folder at
+  Astermon serves the entry's folder at
   `/api/appfiles/<appId>/<version>/<revision>/…` (immutable per version).
-- `server.apiPrefix`: `/api/<segment>`, a segment RAST does not use itself
+- `server.apiPrefix`: `/api/<segment>`, a segment Astermon does not use itself
   (`HOST_API_SEGMENTS` in `src/packages/manifest.rs`).
 - `server.eventPrefix`: the only live event kinds and audit actions the app
   may publish.
 
 ## The server program
 
-RAST starts the default version's `executable` as its own user, with a
+Astermon starts the default version's `executable` as its own user, with a
 cleared environment and restarts (1 s up to 60 s apart) when it stops:
 
 | Variable | Meaning |
 | --- | --- |
-| `RAST_APP_SOCKET` | where the app listens (HTTP/1.1 over a Unix socket) |
-| `RAST_HOST_SOCKET` | RAST's host API |
-| `RAST_APP_TOKEN` | this start's secret: RAST sends it as `X-Rast-Token`, the app as `Authorization: Bearer` |
-| `RAST_APP_DATA` | the app's own folder (0700), kept across updates |
-| `RAST_APP_ID`, `RAST_APP_VERSION`, `RAST_VERSION`, `RAST_HOST_API` | what runs |
-| `RAST_<NAME>_CLIENT_ID`, `RAST_<NAME>_CLIENT_SECRET` | passed on from RAST's own environment when set there (e.g. `/etc/rast/rast.env`): OAuth clients for the app's sign-ins, such as AI Agent's `RAST_ANTIGRAVITY_CLIENT_*`, `RAST_GEMINI_CLI_CLIENT_*` and `RAST_IFLOW_CLIENT_*`. Nothing else of RAST's environment reaches the app; restart `rast.service` after changing them |
+| `ASTERMON_APP_SOCKET` | where the app listens (HTTP/1.1 over a Unix socket) |
+| `ASTERMON_HOST_SOCKET` | Astermon's host API |
+| `ASTERMON_APP_TOKEN` | this start's secret: Astermon sends it as `X-Astermon-Token`, the app as `Authorization: Bearer` |
+| `ASTERMON_APP_DATA` | the app's own folder (0700), kept across updates |
+| `ASTERMON_APP_ID`, `ASTERMON_APP_VERSION`, `ASTERMON_VERSION`, `ASTERMON_HOST_API` | what runs |
+| `ASTERMON_<NAME>_CLIENT_ID`, `ASTERMON_<NAME>_CLIENT_SECRET` | passed on from Astermon's own environment when set there (e.g. `/etc/astermon/astermon.env`): OAuth clients for the app's sign-ins, such as AI Agent's `ASTERMON_ANTIGRAVITY_CLIENT_*`, `ASTERMON_GEMINI_CLI_CLIENT_*` and `ASTERMON_IFLOW_CLIENT_*`. Nothing else of Astermon's environment reaches the app; restart `astermon.service` after changing them |
 
-Requests below `apiPrefix` reach the app after RAST's sign-in, CSRF and access
-checks, without cookies or `Authorization`, with `X-Rast-Token`,
-`X-Rast-User` (JSON `{id, username, displayName, role, admin}`) and
-`X-Rast-Client-Ip`. Cookies the app sets stay out of the browser.
+Requests below `apiPrefix` reach the app after Astermon's sign-in, CSRF and access
+checks, without cookies or `Authorization`, with `X-Astermon-Token`,
+`X-Astermon-User` (JSON `{id, username, displayName, role, admin}`) and
+`X-Astermon-Client-Ip`. Cookies the app sets stay out of the browser.
 
 ## Host API v1
 
 Over `host.sock`, each request with the app's token. The routes and their
-answers are listed in `src/apphost/host_api.rs`: info (RAST's version, the
-app's folders, RAST's private paths), accounts, groups, an account's app
+answers are listed in `src/apphost/host_api.rs`: info (Astermon's version, the
+app's folders, Astermon's private paths), accounts, groups, an account's app
 access, live events (`{events:[…]}` keeps their order), audit entries, File
 Station operations as an account (list, read, search, write, mkdir; File
 Station's checks, quota and live updates), commands (as root through the
@@ -125,38 +125,38 @@ new routes come with later versions.
 
 `hostApi` 2 (in `/v1/info`) adds what a window of a web page app on the
 server needs (AI Agent's app windows, which keep working in WordCraft when
-the person closes RAST): RAST's own address on the server (`localUrl`), a
+the person closes Astermon): Astermon's own address on the server (`localUrl`), a
 web page app's page for an account that may open it (`web` in
-`/v1/users/{id}/apps/{appId}`; RAST serves its files by the key in that
+`/v1/users/{id}/apps/{appId}`; Astermon serves its files by the key in that
 path alone), an account's files as bytes (`POST /v1/files/bytes` to read,
 `PUT /v1/files/bytes?userId=&path=` to write, at most 64 MiB), and an
 account's storage of a web page app (`/v1/users/{id}/webstorage/{appId}/…`,
 the same as the account's own `/api/webstorage/{appId}/…`).
 
-`hostApi` 3 adds windows of RAST's own window code on the server (AI Agent
+`hostApi` 3 adds windows of Astermon's own window code on the server (AI Agent
 works in Code Editor, File Station and every other app there): a session
 of an account for such a window (`POST /v1/users/{id}/window-sessions`, 12
-hours at most, shown in the account's Sessions as "RAST app window on the
+hours at most, shown in the account's Sessions as "Astermon app window on the
 server" and in the audit log as `auth.window_session`; `DELETE
 /v1/users/{id}/window-sessions/{sessionId}` ends it), and each app's
 `window` kind in `/v1/users/{id}/apps`. Signed in with that session at
 `localUrl`, `/?window=<appId>` shows that app's window alone, maximized,
 with neither the taskbar nor the account's saved windows (nothing of the
-desktop is saved from it); the page's `window.__rastWindow` opens it with
+desktop is saved from it); the page's `window.__astermonWindow` opens it with
 parameters (`open`), sends it requests (`request`, `answers`) and tells
-its state and text (`state`, `text`). RAST takes changes from its own
+its state and text (`state`, `text`). Astermon takes changes from its own
 address on the server as from its public address.
 
-`hostApi` 4 keeps commands' answers while RAST restarts: a command sent to
+`hostApi` 4 keeps commands' answers while Astermon restarts: a command sent to
 `/v1/terminal/run` or `/v1/sandbox/run` with a `runId` (1-64 letters,
 digits, `-` and `_`, unique per account) runs to its end in the terminal
-helper even when RAST stops meanwhile, and its answer waits there for an
+helper even when Astermon stops meanwhile, and its answer waits there for an
 hour: `POST /v1/terminal/run-result` (or `/v1/sandbox/run-result`) with
 `{userId, runId, waitSecs}` answers `{state: "done", …}` with the command's
 output, `{state: "running"}`, or 409 `refused` with `detail` `unknown_run`.
-AI Agent takes its replies up this way after RAST restarts (a deploy run
+AI Agent takes its replies up this way after Astermon restarts (a deploy run
 from AI Agent included). The root helper keeps answers once it runs this
-RAST (`sudo systemctl restart rast-terminal` after updating; open Terminal
+Astermon (`sudo systemctl restart astermon-terminal` after updating; open Terminal
 shells end then); a helper from before answers as it did, without keeping.
 
 `hostApi` 5 adds notifications (`POST /v1/notifications`: a notification
@@ -169,7 +169,7 @@ in all) besides its login shell's own, kept out of the command's text,
 which `ps` shows every account on the server. AI Agent gives an
 administrator's commands their own GitHub sign-in this way (`GH_TOKEN` and
 git's credentials). As with `hostApi` 4, the root helper takes them once it
-runs this RAST (`sudo systemctl restart rast-terminal`); a helper from
+runs this Astermon (`sudo systemctl restart astermon-terminal`); a helper from
 before runs the command without them and answers `envDropped: true`.
 Sandbox commands take none (400).
 
@@ -183,7 +183,7 @@ shares.
 ## Window SDK v1
 
 Before importing the window module, the desktop sets
-`globalThis.__RAST_SDK__` to RAST's own `api`, `components`, `dom`,
+`globalThis.__ASTERMON_SDK__` to Astermon's own `api`, `components`, `dom`,
 `format`, `icons`, `realtime` and `ui` modules (`frontend/src/core/sdk.ts`).
 `frontend/src/core/sdk-v1.json` pins what each exports; a test fails when
 one disappears.
@@ -195,10 +195,10 @@ one disappears.
 
 AI Agent's source lives in the package repository
 (<https://github.com/Enricko/rast-packages/tree/main/apps/ai-agent>): a Rust
-crate built against a pinned RAST commit (RAST's library gives it accounts,
+crate built against a pinned Astermon commit (Astermon's library gives it accounts,
 the audit log, the sandbox and the host API) and a window built with
-`frontend/scripts/build-app.mjs` from a RAST checkout. Its workflow there
+`frontend/scripts/build-app.mjs` from a Astermon checkout. Its workflow there
 releases `ai-agent-v<version>`; the catalog takes AI Agent's versions from
-`packages.ai-agent.releaseRepos` (newest home first). RAST hands `/api/ai/*`
+`packages.ai-agent.releaseRepos` (newest home first). Astermon hands `/api/ai/*`
 to the package's server while it runs; on its first start the package takes
-the AI Agent data an older RAST kept (`apphost::migrate`).
+the AI Agent data an older Astermon kept (`apphost::migrate`).

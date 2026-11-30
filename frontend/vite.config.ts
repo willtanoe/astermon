@@ -10,7 +10,7 @@ import { defineConfig, type Plugin } from "vite";
  */
 function versionPublicScripts(names: string[]): Plugin {
   return {
-    name: "rast-version-public-scripts",
+    name: "astermon-version-public-scripts",
     transformIndexHtml(html) {
       let out = html;
       for (const name of names) {

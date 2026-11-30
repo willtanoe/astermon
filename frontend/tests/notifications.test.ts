@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { WebBridge, type WebNotification } from "../src/core/web-bridge";
 
-test("WebBridge relays <app>:notify / rastNotify messages safely to host", () => {
+test("WebBridge relays <app>:notify / astermonNotify messages safely to host", () => {
   const received: WebNotification[] = [];
   const bridge = new WebBridge(
     { postMessage() {} },
@@ -11,7 +11,7 @@ test("WebBridge relays <app>:notify / rastNotify messages safely to host", () =>
   );
 
   bridge.receive({
-    rastWeb: 1,
+    astermonWeb: 1,
     kind: "notify",
     title: "Note saved",
     body: "Stored in /Documents/todo.md",
@@ -20,8 +20,8 @@ test("WebBridge relays <app>:notify / rastNotify messages safely to host", () =>
     actionParams: { path: "/Documents/todo.md" },
   });
 
-  bridge.receive({ rastWeb: 1, kind: "notify", title: "   " });
-  bridge.receive({ rastWeb: 1, kind: "notify", title: "Heads up", level: "loud", persist: false });
+  bridge.receive({ astermonWeb: 1, kind: "notify", title: "   " });
+  bridge.receive({ astermonWeb: 1, kind: "notify", title: "Heads up", level: "loud", persist: false });
 
   assert.equal(received.length, 2);
   assert.deepEqual(received[0], {

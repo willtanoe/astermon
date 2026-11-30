@@ -1,6 +1,6 @@
-# Contributing to RAST
+# Contributing to Astermon
 
-Thanks for considering a contribution! RAST is a small, opinionated project:
+Thanks for considering a contribution! Astermon is a small, opinionated project:
 one Rust binary, one embedded web UI, a strong preference for boring, safe
 defaults. This document covers how to build, test and submit changes.
 
@@ -12,7 +12,7 @@ issue.
 
 Prerequisites:
 
-* Linux (RAST targets systemd distributions; development on other Unix systems
+* Linux (Astermon targets systemd distributions; development on other Unix systems
   is not supported by the service units but the test suite runs anywhere Rust
   runs);
 * Rust via [rustup](https://rustup.rs/): the toolchain is pinned in
@@ -22,8 +22,8 @@ Prerequisites:
 * `sqlite3` CLI (optional, useful for inspecting dev databases).
 
 ```bash
-git clone https://github.com/Enricko/rast.git
-cd rast
+git clone https://github.com/willtanoe/astermon.git
+cd astermon
 rustup show                        # installs the pinned toolchain if needed
 
 # Build the frontend once (it is embedded by rust-embed)
@@ -34,9 +34,9 @@ source scripts/dev-source-env.sh
 cargo run -- serve
 ```
 
-`scripts/dev-source-env.sh` exports `RAST_*` variables pointing at
+`scripts/dev-source-env.sh` exports `ASTERMON_*` variables pointing at
 `target/dev-data` / `target/dev-storage` (git-ignored), writes a development
-`rast.toml`, and prints the next commands. Create the first administrator in a
+`astermon.toml`, and prints the next commands. Create the first administrator in a
 second terminal:
 
 ```bash
@@ -85,8 +85,8 @@ needs tests; bug fixes should add a regression test where practical.
 
 * Unit tests live next to the code (`#[cfg(test)] mod tests`); integration
   tests go in `tests/`.
-* Use `tempfile` for filesystem/database fixtures — never touch `/etc/rast` or
-  `/var/lib/rast` in tests.
+* Use `tempfile` for filesystem/database fixtures — never touch `/etc/astermon` or
+  `/var/lib/astermon` in tests.
 * Tests must not require Docker, a network connection, root or a live systemd.
   Mock the worker socket with a temporary Unix socket where needed.
 * Prefer deterministic tests (fixed inputs, injected clocks) over sleeps.
@@ -116,8 +116,8 @@ needs tests; bug fixes should add a regression test where practical.
 * The installer must stay idempotent: a re-run upgrades the binary/units and
   never deletes or overwrites configuration and user data.
 * Release assets must keep the documented names:
-  `rast-linux-x86_64`, `rast-linux-aarch64`, `SHA256SUMS`, `install.sh`,
-  `uninstall.sh` (plus `rast.toml.example`).
+  `astermon-linux-x86_64`, `astermon-linux-aarch64`, `SHA256SUMS`, `install.sh`,
+  `uninstall.sh` (plus `astermon.toml.example`).
 * Never programmatically modify a user's firewall, DNS, TLS or reverse proxy
   from the installer.
 * Run the clean-environment installer test before submitting changes to
@@ -138,7 +138,7 @@ needs tests; bug fixes should add a regression test where practical.
 * Do not reformat unrelated files. `cargo fmt` changes belong in their own
   commit if they would obscure the diff.
 * Update documentation when behaviour, configuration or CLI output changes:
-  `README.md`, `docs/*.md`, `deploy/rast.toml.example` and `.env.example` are
+  `README.md`, `docs/*.md`, `deploy/astermon.toml.example` and `.env.example` are
   part of the public contract.
 * Add a `CHANGELOG.md` entry under `[Unreleased]` for user-visible changes.
 * Breaking changes to the API, database schema or configuration must be called

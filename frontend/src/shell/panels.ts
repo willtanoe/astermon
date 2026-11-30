@@ -34,7 +34,7 @@ export interface PanelContext {
   notify(message: string, kind: "info" | "success" | "warning" | "error"): void;
 }
 
-const RECENT_KEY = "rast.recentApps";
+const RECENT_KEY = "astermon.recentApps";
 const MAX_RECENT = 5;
 
 export function readRecentApps(): string[] {
@@ -226,7 +226,7 @@ export function buildStartMenu(ctx: PanelContext, onClose: () => void): HTMLElem
       onClose();
       ctx.showShortcuts();
     }),
-    menuItem("info", "About RAST", () => {
+    menuItem("info", "About Astermon", () => {
       onClose();
       ctx.showAbout();
     }),
@@ -254,7 +254,7 @@ export function buildStartMenu(ctx: PanelContext, onClose: () => void): HTMLElem
         h(
           "span",
           { class: "start-brand-text" },
-          h("span", { class: "start-title" }, store.get().siteName || "RAST"),
+          h("span", { class: "start-title" }, store.get().siteName || "Astermon"),
           h(
             "span",
             { class: "start-sub small muted" },
@@ -349,7 +349,7 @@ export function buildUserMenu(ctx: PanelContext, onClose: () => void): HTMLEleme
       onClose();
       ctx.showShortcuts();
     }),
-    menuItem("info", "About RAST", () => {
+    menuItem("info", "About Astermon", () => {
       onClose();
       ctx.showAbout();
     }),
@@ -403,7 +403,7 @@ export function buildStatusPanel(ctx: PanelContext, onClose: () => void): HTMLEl
   const panel = h(
     "div",
     { class: "menu-panel status-panel", role: "dialog", ariaLabel: "Connection status" },
-    panelHeader("Connection & session", deps.store.get().siteName || "RAST"),
+    panelHeader("Connection & session", deps.store.get().siteName || "Astermon"),
     h(
       "dl",
       { class: "kv compact" },
@@ -491,7 +491,7 @@ export function buildClockPanel(ctx: PanelContext, onClose: () => void): HTMLEle
       h("dt", {}, "Session expires"),
       h("dd", {}, formatDateTime(ctx.deps.store.get().sessionExpiresAt)),
       h("dt", {}, "Product"),
-      h("dd", {}, ctx.deps.store.get().siteName || "RAST"),
+      h("dd", {}, ctx.deps.store.get().siteName || "Astermon"),
     ),
     h(
       "div",
@@ -654,7 +654,7 @@ export function buildNotificationsPanel(
           h(
             "div",
             { class: "notif-empty-sub" },
-            "Activity from RAST and your installed apps appears here.",
+            "Activity from Astermon and your installed apps appears here.",
           ),
         ),
       );

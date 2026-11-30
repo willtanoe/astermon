@@ -187,7 +187,7 @@ export function mountContainerPage(deps: ContainerPageDeps): ContainerPage {
     } else {
       items.push(
         "separator",
-        { label: "Manage as RAST app…", icon: "download", onClick: () => void importThis() },
+        { label: "Manage as Astermon app…", icon: "download", onClick: () => void importThis() },
         { label: "Delete…", icon: "trash", danger: true, onClick: () => void removeThis() },
       );
     }

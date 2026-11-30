@@ -52,7 +52,7 @@ const START_TIMEOUT: Duration = Duration::from_secs(10);
 const SESSION_CHECK: Duration = Duration::from_secs(60);
 const MAX_MESSAGE: usize = 1024 * 1024;
 /// What the server owner runs to turn the Terminal app on.
-const ENABLE_COMMAND: &str = "sudo rast terminal enable";
+const ENABLE_COMMAND: &str = "sudo astermon terminal enable";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -65,7 +65,7 @@ pub fn routes() -> Router<AppState> {
 /// Which shells an account gets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
-    /// Administrators: root shells from `rast-terminal.service`.
+    /// Administrators: root shells from `astermon-terminal.service`.
     Root,
     /// Everyone else granted the app: their own container.
     Sandbox,
@@ -123,7 +123,7 @@ fn helper_error(mode: Mode, error: TerminalError) -> AppError {
             "Terminal needs Docker on this server, and it is not running.".into(),
         ),
         TerminalError::Off => AppError::Unavailable(
-            "The Terminal is off on this server. Turn it on with `sudo rast terminal enable`."
+            "The Terminal is off on this server. Turn it on with `sudo astermon terminal enable`."
                 .into(),
         ),
         TerminalError::Refused { code, message } if code == "preparing" => {
@@ -287,7 +287,7 @@ async fn socket(
 ) -> AppResult<Response> {
     if !same_origin(&headers, &state.config) {
         return Err(AppError::Forbidden(
-            "terminals open only from the RAST page itself",
+            "terminals open only from the Astermon page itself",
         ));
     }
     let mode = require_access(&state, &user).await?;

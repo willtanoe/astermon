@@ -705,7 +705,7 @@ select.mail-compose-input {
   color: var(--text-dim);
 }
 
-.mail-editor .rast-quote {
+.mail-editor .astermon-quote {
   color: var(--text-dim);
   font-size: 13px;
 }

@@ -17,7 +17,7 @@ function boot(stored: string | null): { props: Record<string, string>; flagged: 
   let flagged = false;
   const window = {
     localStorage: {
-      getItem: (key: string) => (key === "rast.splash.v1" ? stored : null),
+      getItem: (key: string) => (key === "astermon.splash.v1" ? stored : null),
     },
   };
   const document = {

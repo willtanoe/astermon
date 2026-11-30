@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-RAST is developed and released on Linux/systemd. This page states **honestly**
+Astermon is developed and released on Linux/systemd. This page states **honestly**
 what is tested, what is only built in CI and what is unsupported. “Tested”
 means the complete install → run → upgrade path was exercised; “installer
 tested in a clean container” means the full install/upgrade/uninstall flow was
@@ -17,10 +17,10 @@ means a release binary is produced there but runtime behaviour is unverified.
 | Platform | Architecture | Status | Notes |
 | --- | --- | --- | --- |
 | Ubuntu 26.04 LTS | x86_64 | **Tested (reference platform)** | Primary development and deployment target (Cloudflare Tunnel + nginx in front); installer, units and upgrade path are exercised here |
-| Ubuntu 24.04 LTS | x86_64 | **Installer tested in a clean container** | `scripts/test-installer-clean.sh` installs/upgrades/uninstalls RAST inside a disposable systemd container built from the official `ubuntu:24.04` image (64 checks). Also a CI build/test runner |
-| Ubuntu 22.04 LTS | x86_64 | CI + release build host + **runtime smoke-tested in CI** | Produces the official `rast-linux-x86_64` binary (glibc 2.35 baseline); the release workflow runs the server smoke test on this native runner |
-| Ubuntu 24.04 LTS | aarch64 | **Runtime smoke-tested in CI (native arm64)** | The official `rast-linux-aarch64` binary is built and smoke-tested (serve + `/healthz` + CLI admin + API login) on a native `ubuntu-24.04-arm` runner. The full installer flow is still only exercised on x86_64; Debian/Ubuntu arm64 installs remain best-effort |
-| Debian 12 / 13 | x86_64, aarch64 | Expected, untested | Installer uses standard systemd, `useradd` and `install`; verify `rast doctor` on your host |
+| Ubuntu 24.04 LTS | x86_64 | **Installer tested in a clean container** | `scripts/test-installer-clean.sh` installs/upgrades/uninstalls Astermon inside a disposable systemd container built from the official `ubuntu:24.04` image (64 checks). Also a CI build/test runner |
+| Ubuntu 22.04 LTS | x86_64 | CI + release build host + **runtime smoke-tested in CI** | Produces the official `astermon-linux-x86_64` binary (glibc 2.35 baseline); the release workflow runs the server smoke test on this native runner |
+| Ubuntu 24.04 LTS | aarch64 | **Runtime smoke-tested in CI (native arm64)** | The official `astermon-linux-aarch64` binary is built and smoke-tested (serve + `/healthz` + CLI admin + API login) on a native `ubuntu-24.04-arm` runner. The full installer flow is still only exercised on x86_64; Debian/Ubuntu arm64 installs remain best-effort |
+| Debian 12 / 13 | x86_64, aarch64 | Expected, untested | Installer uses standard systemd, `useradd` and `install`; verify `astermon doctor` on your host |
 | Other systemd distributions (Fedora, RHEL 9+, Rocky, …) | x86_64, aarch64 | Untested, best effort | Installer warns on non-Debian/Ubuntu families; manual install is the safe route ([INSTALL.md](INSTALL.md#manual-installation-no-installer)) |
 | Alpine, other musl systems | — | **Unsupported** | No musl/static build is published; glibc binaries do not run |
 | Non-systemd init (OpenRC, runit, s6, containers without systemd) | — | **Unsupported** | The binary may run under a custom supervisor, but the installer and units assume systemd; unsupported configurations are not covered by support |
@@ -30,18 +30,18 @@ means a release binary is produced there but runtime behaviour is unverified.
 
 ### macOS (preview)
 
-On a Mac, RAST runs as your own user through `scripts/run-local.sh`: one
-folder (default `~/RAST-local`) holds the database and the files, the web
+On a Mac, Astermon runs as your own user through `scripts/run-local.sh`: one
+folder (default `~/Astermon-local`) holds the database and the files, the web
 desktop listens on `127.0.0.1` only, and Ctrl+C stops it. There is no
-installer, no launchd service and no `rast update` for macOS yet.
+installer, no launchd service and no `astermon update` for macOS yet.
 
 * **Docker** works when the `docker` command does (Docker Desktop). The
-  Docker helper (`rast worker`) runs as you, with your Docker access.
+  Docker helper (`astermon worker`) runs as you, with your Docker access.
   Bind mounts must sit in folders Docker Desktop shares (by default
-  `/Users`, which includes `~/RAST-local`).
+  `/Users`, which includes `~/Astermon-local`).
 * **App Center** lists apps but installs no packages. The catalog only
   publishes Linux builds. The version checks that every install runs need
-  seccomp and Landlock, which exist only on Linux, so on macOS RAST refuses
+  seccomp and Landlock, which exist only on Linux, so on macOS Astermon refuses
   to run them rather than run package code unconfined. Imported GitHub
   packages are refused with an explanation.
 * Everything else (File Station, accounts, Control Panel, Resource Monitor,
@@ -51,10 +51,10 @@ installer, no launchd service and no `rast update` for macOS yet.
 
 | Asset | Built on | Minimum glibc |
 | --- | --- | --- |
-| `rast-linux-x86_64` | Ubuntu 22.04 | 2.35 |
-| `rast-linux-aarch64` | Ubuntu 24.04 (arm64 runner) | 2.39 |
+| `astermon-linux-x86_64` | Ubuntu 22.04 | 2.35 |
+| `astermon-linux-aarch64` | Ubuntu 24.04 (arm64 runner) | 2.39 |
 
-The installer downloads the binary, then **runs `rast version` before installing
+The installer downloads the binary, then **runs `astermon version` before installing
 anything**; a glibc mismatch is reported with instructions to build from source
 instead of leaving a broken service. On arm64 systems with glibc < 2.39 (for
 example Ubuntu 22.04 arm64), build from source.
@@ -122,7 +122,7 @@ starts, but hardening is reduced. `Type=simple`, `Restart=on-failure` and
 | Docker Engine | 24+ recommended | Worker calls the Docker CLI; not exercised in CI (protocol is unit-tested with a fake socket) |
 | Compose | **v2 plugin** (`docker compose`, not legacy `docker-compose`) | Required; v1 is unsupported |
 | Socket | `/var/run/docker.sock`, group `docker` | The worker user is added to `docker` when the group exists |
-| Docker absent | Applications app reports “unavailable” | The rest of RAST is fully functional |
+| Docker absent | Applications app reports “unavailable” | The rest of Astermon is fully functional |
 
 ## Browsers
 
@@ -155,11 +155,11 @@ external HTTPS URL; see [CONFIGURATION.md](CONFIGURATION.md).
 
 ## Reporting a compatibility result
 
-Tested RAST on another distribution? Open an issue with:
+Tested Astermon on another distribution? Open an issue with:
 
 * distribution/version and architecture, kernel and systemd versions;
-* install method (installer/manual) and RAST version (`rast version`);
-* `rast doctor` output;
+* install method (installer/manual) and Astermon version (`astermon version`);
+* `astermon doctor` output;
 * anything that needed adjustment (unit directives, paths, glibc).
 
 That is how rows in this table move from “untested” to “tested”.

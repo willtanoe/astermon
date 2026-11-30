@@ -26,8 +26,8 @@ export async function renderComponentsTab(tab: TabRenderContext): Promise<(() =>
   const intro = pageIntro(
     null,
     isAdmin
-      ? "Live health of RAST internals plus host resources and database footprint."
-      : "Read-only health status of RAST services and basic server information.",
+      ? "Live health of Astermon internals plus host resources and database footprint."
+      : "Read-only health status of Astermon services and basic server information.",
   );
 
   const lastUpdatedLabel = h("span", { class: "small muted" });
@@ -176,7 +176,7 @@ export async function renderComponentsTab(tab: TabRenderContext): Promise<(() =>
           h(
             "div",
             { class: "small faint", style: "margin-top:10px" },
-            `Host: ${info.host.kernel} · RAST ${info.version} · server time ${formatTime(info.serverTime)}`,
+            `Host: ${info.host.kernel} · Astermon ${info.version} · server time ${formatTime(info.serverTime)}`,
           ),
         ],
       }),

@@ -1,4 +1,4 @@
-/* Sandbox Studio — live preview, /app/<slug> deploy, and Custom RAST App packager. */
+/* Sandbox Studio — live preview, /app/<slug> deploy, and Custom Astermon App packager. */
 .st { display: flex; height: 100%; min-height: 0; background: var(--surface); color: var(--text); }
 .st-side { width: 256px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--border-subtle, var(--border)); background: color-mix(in srgb, var(--surface-2, var(--surface)) 65%, transparent); }
 .st-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 10px; border-bottom: 1px solid var(--border-subtle, var(--border)); }

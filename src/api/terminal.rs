@@ -17,7 +17,7 @@
 //!   is closed by the server.
 //!
 //! Safety: a browser sends cookies with WebSocket requests from any site and
-//! cannot add headers, so the request must come from the RAST page itself
+//! cannot add headers, so the request must come from the Astermon page itself
 //! (same `Origin` as the host or the public URL) and the first message must
 //! carry the session's CSRF token. The terminal policy is checked here and
 //! again by the worker. The session is re-checked every minute: signing out,
@@ -94,7 +94,7 @@ pub async fn container_terminal(
 ) -> AppResult<Response> {
     if !same_origin(&headers, &state.config) {
         return Err(AppError::Forbidden(
-            "terminals open only from the RAST page itself",
+            "terminals open only from the Astermon page itself",
         ));
     }
     validate_container_id(&id).map_err(AppError::bad_request)?;
@@ -105,7 +105,7 @@ pub async fn container_terminal(
         .on_upgrade(move |socket| run_terminal(socket, state, user, id)))
 }
 
-/// Whether the WebSocket request comes from the RAST page: browsers always
+/// Whether the WebSocket request comes from the Astermon page: browsers always
 /// send `Origin` on WebSocket requests, and it must name this server (the
 /// configured public URL or the host the request was sent to).
 pub(super) fn same_origin(headers: &HeaderMap, cfg: &Config) -> bool {
@@ -364,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn terminals_open_only_from_the_rast_page() {
+    fn terminals_open_only_from_the_astermon_page() {
         let direct = config(None);
         assert!(same_origin(
             &headers(Some("http://192.168.1.20:8720"), "192.168.1.20:8720"),
@@ -390,9 +390,9 @@ mod tests {
         ));
 
         // Behind a tunnel the host may be rewritten; the public URL counts.
-        let tunnel = config(Some("https://rast.example.com"));
+        let tunnel = config(Some("https://astermon.example.com"));
         assert!(same_origin(
-            &headers(Some("https://rast.example.com"), "localhost:8720"),
+            &headers(Some("https://astermon.example.com"), "localhost:8720"),
             &tunnel
         ));
         assert!(!same_origin(
