@@ -870,8 +870,6 @@ async fn serve(
     let state = AppState::new(cfg.clone()).await?;
     // Package Center apps: start them and follow package changes.
     astermon::apphost::AppHost::spawn(state.clone());
-    // Control Panel → Update: look for new releases, finish an install.
-    astermon::update_center::spawn(state.clone());
     let app = astermon::api::router(state.clone());
 
     let listener = tokio::net::TcpListener::bind(cfg.bind).await.map_err(|e| {

@@ -25,7 +25,6 @@ pub mod packages;
 pub mod settings;
 pub mod system;
 pub mod terminal;
-pub mod update;
 pub mod users;
 pub mod webstorage;
 
@@ -45,7 +44,6 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .merge(logs::routes())
         .merge(jobs::routes())
         .merge(system::protected_routes())
-        .merge(update::routes())
         .merge(files::routes())
         .merge(groups::routes())
         .merge(appearance::routes())

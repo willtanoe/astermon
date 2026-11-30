@@ -3908,99 +3908,6 @@ async fn group_shared_workspace_gives_members_one_folder() {
 /// release (looked up in the background); installing goes through the root
 /// terminal helper, and without one Astermon says how to update by hand.
 #[tokio::test]
-async fn update_center_shows_releases_and_needs_the_root_helper() {
-    // No helper at this address (as in the Terminal test).
-    std::env::set_var(
-        "ASTERMON_TERMINAL_SOCKET",
-        "/nonexistent/astermon-terminal-test.sock",
-    );
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let alice = server.login("alice", USER_PASSWORD).await;
-
-    let (status, _, _) = server
-        .request("GET", "/api/system/update", None, alice.headers())
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    let (status, _, body) = server
-        .request("GET", "/api/system/update", None, admin.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["current"], astermon::VERSION);
-    assert_eq!(body["available"], false);
-    assert_eq!(body["latest"], Value::Null);
-    assert_eq!(body["helper"]["on"], false);
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/system/update/install",
-            None,
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-
-    // What the background look found (just now: Check now answers from it).
-    let latest = json!({
-        "release": {"version": "99.0.0", "name": "Astermon 99.0.0", "notes": "## Added\n- Mail",
-                    "url": "https://github.com/willtanoe/astermon/releases/tag/v99.0.0",
-                    "publishedAt": "2026-11-30T10:00:00Z"},
-        "checkedAt": astermon::state::now_ms(),
-        "error": null
-    });
-    astermon::db::set_setting(&server.state.db, "update.latest", &latest.to_string())
-        .await
-        .unwrap();
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/system/update/check",
-            None,
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["available"], true);
-    assert_eq!(body["latest"]["version"], "99.0.0");
-    assert_eq!(body["latest"]["notes"], "## Added\n- Mail");
-    assert_eq!(body["running"], Value::Null);
-
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/system/update/install",
-            None,
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
-    assert!(
-        body["error"]["message"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("sudo astermon update"),
-        "{body}"
-    );
-    let (_, _, body) = server
-        .request("GET", "/api/system/update", None, admin.headers())
-        .await;
-    assert_eq!(body["running"], Value::Null, "nothing started");
-    let (status, _, _) = server
-        .request(
-            "POST",
-            "/api/system/update/install",
-            None,
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-}
-
-#[tokio::test]
 async fn control_panel_is_always_available_to_users_with_restricted_endpoints() {
     let server = TestServer::start().await;
     server
@@ -4091,7 +3998,6 @@ async fn control_panel_is_always_available_to_users_with_restricted_endpoints() 
         ("GET", "/api/users"),
         ("GET", "/api/groups"),
         ("GET", "/api/shares"),
-        ("GET", "/api/system/update"),
     ] {
         let (status, _, _) = server.request(method, path, None, alice.headers()).await;
         assert_eq!(

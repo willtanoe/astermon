@@ -13,7 +13,6 @@ import { renderProfileTab } from "./profile";
 import { renderSettingsTab } from "./settings";
 import { renderSharesTab } from "./shares";
 import { renderStorageTab } from "./storage";
-import { renderUpdateTab } from "./update";
 import { renderUsersTab } from "./users";
 
 interface TabDefinition {
@@ -32,7 +31,6 @@ const TABS: TabDefinition[] = [
   { id: "shares", label: "Shared folders", icon: "share", adminOnly: false, render: renderSharesTab },
   { id: "storage", label: "Storage", icon: "disk", adminOnly: false, render: renderStorageTab },
   { id: "components", label: "Components", icon: "activity", adminOnly: false, render: renderComponentsTab },
-  { id: "update", label: "Update", icon: "download", adminOnly: true, render: renderUpdateTab },
   { id: "settings", label: "Settings", icon: "settings", adminOnly: true, render: renderSettingsTab },
 ];
 
@@ -194,8 +192,6 @@ function tabDescription(tabId: string, isAdmin: boolean): string {
       return isAdmin
         ? "System health, host resources and database"
         : "System status and basic server information (read-only)";
-    case "update":
-      return "Astermon version and updates";
     case "settings":
       return "Server-wide preferences and read-only configuration";
     default:
