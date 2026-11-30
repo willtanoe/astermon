@@ -34,7 +34,12 @@ use super::version::{self, Version};
 
 pub const SCHEMA_VERSION: u32 = 1;
 pub const MANIFEST_KIND: &str = "astermon-package";
+pub const LEGACY_MANIFEST_KIND: &str = "rast-package";
 pub const MANIFEST_FILE: &str = "astermon-package.json";
+
+pub fn is_accepted_manifest_kind(kind: &str) -> bool {
+    matches!(kind, MANIFEST_KIND | LEGACY_MANIFEST_KIND)
+}
 pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 /// Media types a package icon may use: an SVG document or a PNG image.
 pub const ICON_MEDIA_TYPES: &[&str] = &["image/svg+xml", "image/png"];
@@ -460,7 +465,7 @@ pub struct Manifest {
     /// Update stream; defaults to `major.minor`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, alias = "minRastVersion", skip_serializing_if = "Option::is_none")]
     pub min_astermon_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_date: Option<String>,
@@ -537,9 +542,17 @@ pub fn parse(bytes: &[u8]) -> Result<Manifest, String> {
 fn check_envelope(value: &serde_json::Value) -> Result<(), String> {
     let obj = value.as_object().ok_or("manifest must be a JSON object")?;
     match obj.get("kind").and_then(|v| v.as_str()) {
-        Some(MANIFEST_KIND) => {}
-        Some(other) => return Err(format!("kind must be {MANIFEST_KIND:?}, found {other:?}")),
-        None => return Err(format!("kind must be {MANIFEST_KIND:?}")),
+        Some(k) if is_accepted_manifest_kind(k) => {}
+        Some(other) => {
+            return Err(format!(
+                "kind must be {MANIFEST_KIND:?} (or legacy {LEGACY_MANIFEST_KIND:?}), found {other:?}"
+            ))
+        }
+        None => {
+            return Err(format!(
+                "kind must be {MANIFEST_KIND:?} (or legacy {LEGACY_MANIFEST_KIND:?})"
+            ))
+        }
     }
     match obj.get("schemaVersion").and_then(|v| v.as_u64()) {
         Some(v) if v == SCHEMA_VERSION as u64 => {}
@@ -842,8 +855,10 @@ pub fn validate(m: &Manifest) -> Result<(), String> {
     if m.schema_version != SCHEMA_VERSION {
         return Err(format!("schemaVersion must be {SCHEMA_VERSION}"));
     }
-    if m.kind != MANIFEST_KIND {
-        return Err(format!("kind must be {MANIFEST_KIND:?}"));
+    if !is_accepted_manifest_kind(&m.kind) {
+        return Err(format!(
+            "kind must be {MANIFEST_KIND:?} (or legacy {LEGACY_MANIFEST_KIND:?})"
+        ));
     }
     if !is_id(&m.id, 40) {
         return Err(format!(
@@ -1358,6 +1373,26 @@ pub(crate) mod tests {
         assert_eq!(m.channel(), "5.4");
         assert_eq!(m.targets(), vec!["linux-x86_64"]);
         assert!(m.artifact_for("linux-aarch64").is_none());
+    }
+
+    #[test]
+    fn accepts_legacy_upstream_and_new_manifest_kinds_and_rejects_wrong_kind() {
+        let new_m = parse_value(&sample()).unwrap();
+        assert_eq!(new_m.kind, MANIFEST_KIND);
+        assert_eq!(new_m.min_astermon_version.as_deref(), Some("0.5.0"));
+
+        let mut legacy = sample();
+        let obj = legacy.as_object_mut().unwrap();
+        obj.insert("kind".into(), serde_json::json!(LEGACY_MANIFEST_KIND));
+        let min_ver = obj.remove("minAstermonVersion").unwrap();
+        obj.insert("minRastVersion".into(), min_ver);
+        let legacy_m = parse_value(&legacy).unwrap();
+        assert_eq!(legacy_m.kind, LEGACY_MANIFEST_KIND);
+        assert_eq!(legacy_m.min_astermon_version.as_deref(), Some("0.5.0"));
+
+        let mut bad = sample();
+        bad["kind"] = serde_json::json!("other-package");
+        assert!(parse_value(&bad).is_err());
     }
 
     type Mutation = Box<dyn Fn(&mut serde_json::Value)>;

@@ -34,6 +34,11 @@ pub const OFFICIAL_KEYS: &[(&str, &str)] = &[(
     "ckXYZF+YAsH3mbVaukQbzqNKfaER3ognkhuqtmZxV4M=",
 )];
 pub const CATALOG_KIND: &str = "astermon-catalog";
+pub const LEGACY_CATALOG_KIND: &str = "rast-catalog";
+
+pub fn is_accepted_catalog_kind(kind: &str) -> bool {
+    matches!(kind, CATALOG_KIND | LEGACY_CATALOG_KIND)
+}
 pub const MAX_CATALOG_BYTES: u64 = 8 * 1024 * 1024;
 /// Hosts GitHub uses for release downloads.
 pub const GITHUB_DOWNLOAD_HOSTS: &[&str] = &[
@@ -252,8 +257,10 @@ impl Catalog {
 pub fn parse(bytes: &[u8]) -> Result<Catalog, String> {
     let raw: RawCatalog =
         serde_json::from_slice(bytes).map_err(|e| format!("catalog is not valid: {e}"))?;
-    if raw.kind != CATALOG_KIND {
-        return Err(format!("catalog kind must be {CATALOG_KIND:?}"));
+    if !is_accepted_catalog_kind(&raw.kind) {
+        return Err(format!(
+            "catalog kind must be {CATALOG_KIND:?} (or legacy {LEGACY_CATALOG_KIND:?})"
+        ));
     }
     if raw.schema_version != 1 {
         return Err(format!(
@@ -510,6 +517,59 @@ pub(crate) mod tests {
         assert!(verify(&bytes, &stranger.sign(&bytes), &keys).is_err());
         // The official key is always present.
         assert!(trusted_keys(&[]).iter().any(|k| k.official));
+    }
+
+    #[test]
+    fn accepts_legacy_upstream_and_new_catalog_kinds_and_rejects_wrong_kind() {
+        let new_bytes = catalog_json(1, vec![crate::packages::manifest::tests::sample()]);
+        let new_cat = parse(&new_bytes).unwrap();
+        assert_eq!(new_cat.packages[0].versions.len(), 1);
+
+        let mut legacy_manifest = crate::packages::manifest::tests::sample();
+        let mobj = legacy_manifest.as_object_mut().unwrap();
+        mobj.insert("kind".into(), serde_json::json!("rast-package"));
+        mobj.insert(
+            "publisher".into(),
+            serde_json::json!({"id": "rast", "name": "RAST"}),
+        );
+        let min_ver = mobj.remove("minAstermonVersion").unwrap();
+        mobj.insert("minRastVersion".into(), min_ver);
+
+        let legacy_bytes = serde_json::to_vec(&serde_json::json!({
+            "schemaVersion": 1,
+            "kind": LEGACY_CATALOG_KIND,
+            "name": "RAST official catalog",
+            "publisher": {"id": "rast", "name": "RAST"},
+            "sequence": 1,
+            "generatedAt": "2026-11-11T00:00:00Z",
+            "expiresAt": "2099-01-01T00:00:00Z",
+            "allowedHosts": ["github.com", "release-assets.githubusercontent.com"],
+            "packages": [{
+                "id": "lua", "type": "runtime", "name": "Lua",
+                "versions": [legacy_manifest],
+                "detected": []
+            }]
+        }))
+        .unwrap();
+        let legacy_cat = parse(&legacy_bytes).unwrap();
+        assert_eq!(legacy_cat.packages[0].versions.len(), 1);
+        assert_eq!(
+            legacy_cat.packages[0].versions[0].min_astermon_version.as_deref(),
+            Some("0.5.0")
+        );
+
+        let bad_bytes = serde_json::to_vec(&serde_json::json!({
+            "schemaVersion": 1,
+            "kind": "wrong-catalog",
+            "name": "Bad catalog",
+            "publisher": {"id": "example", "name": "Example"},
+            "sequence": 1,
+            "generatedAt": "2026-11-11T00:00:00Z",
+            "allowedHosts": ["github.com"],
+            "packages": []
+        }))
+        .unwrap();
+        assert!(parse(&bad_bytes).is_err());
     }
 
     #[test]

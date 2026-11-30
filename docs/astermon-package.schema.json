@@ -21,7 +21,10 @@
       "const": 1
     },
     "kind": {
-      "const": "astermon-package"
+      "enum": [
+        "astermon-package",
+        "rast-package"
+      ]
     },
     "id": {
       "description": "Stable package id. Lowercase letters, digits and dashes; must not end with a dash.",
@@ -102,6 +105,11 @@
       "pattern": "^[A-Za-z0-9.-]{1,16}$"
     },
     "minAstermonVersion": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+){0,3}"
+    },
+    "minRastVersion": {
+      "description": "Legacy upstream alias for minAstermonVersion.",
       "type": "string",
       "pattern": "^[0-9]+(\\.[0-9]+){0,3}"
     },

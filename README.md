@@ -13,10 +13,6 @@ Manage files, monitor live metrics, run Docker Compose stacks, configure NAS-sty
 [![Platforms](https://img.shields.io/badge/platforms-linux%20x86__64%20%7C%20aarch64-informational)](docs/COMPATIBILITY.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[![Downloads in the last 7 days](https://raw.githubusercontent.com/willtanoe/astermon/repo-stats/downloads-weekly.svg)](https://github.com/willtanoe/astermon/releases)
-[![Tracked all-time downloads](https://raw.githubusercontent.com/willtanoe/astermon/repo-stats/downloads-total.svg)](https://github.com/willtanoe/astermon/releases)
-[![Repository views in the last 14 days](https://raw.githubusercontent.com/willtanoe/astermon/repo-stats/views.svg)](#project-activity)
-
 [Repository](https://github.com/willtanoe/astermon) · [Quick Start](#quick-start) · [Screenshots](#screenshots) · [Features](#built-in-apps--capabilities) · [Changelog](CHANGELOG.md) · [Report an Issue](https://github.com/willtanoe/astermon/issues/new/choose)
 
 Based on RAST by Enricko Putra Hartono (MIT).
@@ -132,18 +128,6 @@ See [SECURITY.md](SECURITY.md) for reporting vulnerabilities and [docs/audit-har
 
 ---
 
-## Project Activity
-
-The activity badges at the top of this README are updated daily by a GitHub Actions workflow using only GitHub's REST API — **no third-party analytics or visitor tracking pixels**:
-
-- **Downloads (7d):** Difference between UTC snapshots 7 days apart (shows `pending` until 7 days of snapshots are collected).
-- **Downloads (all time):** Cumulative GitHub download counts for the two core binaries (`astermon-linux-x86_64`, `astermon-linux-aarch64`) across published core releases. Excludes installers, checksums, optional app packages, and source archives.
-- **Repo views (14d):** GitHub Traffic's rolling 14-day repository view count (not unique visitors or Astermon instance telemetry).
-
-See [docs/REPO-STATS.md](docs/REPO-STATS.md) for setup and exact definitions.
-
----
-
 ## Configuration & Build from Source
 
 Default server paths (configured via `/etc/astermon/astermon.toml` or `ASTERMON_*` environment variables — see [docs/CONFIGURATION.md](docs/CONFIGURATION.md) and `.env.example`):
@@ -180,7 +164,7 @@ cargo build --release --locked --bin astermon
 | --- | --- |
 | **Deployment** | [Installation](docs/INSTALL.md) · [Compatibility](docs/COMPATIBILITY.md) · [Configuration](docs/CONFIGURATION.md) · [Operations (backup, update, rollback)](docs/OPERATIONS.md) |
 | **Administration** | [Users & Groups](docs/user-groups-handoff.md) · [Terminal](docs/TERMINAL.md) · [App Center](docs/package-center-handoff.md) · [Wallpapers & Licenses](docs/WALLPAPERS.md) |
-| **Architecture & API** | [Architecture](docs/ARCHITECTURE.md) · [API Reference](docs/API.md) · [Realtime Sync Contract](docs/REALTIME.md) · [Repository Stats](docs/REPO-STATS.md) |
+| **Architecture & API** | [Architecture](docs/ARCHITECTURE.md) · [API Reference](docs/API.md) · [Realtime Sync Contract](docs/REALTIME.md) |
 | **Security & Releases** | [Security Policy](SECURITY.md) · [Audit & Hardening Report](docs/audit-hardening-handoff.md) · [Changelog](CHANGELOG.md) |
 
 ---
