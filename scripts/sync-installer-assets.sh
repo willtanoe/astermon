@@ -8,7 +8,6 @@
 #
 #   deploy/astermon.toml.example   -> write_config_template()   in installer/install.sh
 #   deploy/astermon.service        -> write_unit_astermon_service()  in installer/install.sh
-#   deploy/astermon-worker.service -> write_unit_astermon_worker()   in installer/install.sh
 #
 # Usage:
 #   scripts/sync-installer-assets.sh           # rewrite the embedded blocks
@@ -26,7 +25,6 @@ INSTALLER="$ROOT/installer/install.sh"
 SPECS=(
     "deploy/astermon.toml.example|write_config_template|ASTERMON_EMBED_CONFIG_TEMPLATE"
     "deploy/astermon.service|write_unit_astermon_service|ASTERMON_EMBED_ASTERMON_SERVICE"
-    "deploy/astermon-worker.service|write_unit_astermon_worker|ASTERMON_EMBED_ASTERMON_WORKER"
 )
 
 MODE="write"
