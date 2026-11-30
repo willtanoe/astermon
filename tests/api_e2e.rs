@@ -294,9 +294,9 @@ async fn login_sets_cookie_and_requires_csrf_for_mutations() {
     // Mutating without the CSRF header is rejected.
     let (status, _, _) = server
         .request(
-            "POST",
-            "/api/files/mkdir",
-            Some(json!({"path": "/demo"})),
+            "PUT",
+            "/api/appearance",
+            Some(json!({"theme": "dark"})),
             session.headers(),
         )
         .await;
@@ -307,9 +307,9 @@ async fn login_sets_cookie_and_requires_csrf_for_mutations() {
     wrong.insert("x-csrf-token", "deadbeef".parse().expect("header"));
     let (status, _, _) = server
         .request(
-            "POST",
-            "/api/files/mkdir",
-            Some(json!({"path": "/demo"})),
+            "PUT",
+            "/api/appearance",
+            Some(json!({"theme": "dark"})),
             wrong,
         )
         .await;
@@ -325,7 +325,7 @@ async fn unauthenticated_api_requests_are_rejected() {
         ("GET", "/api/logs"),
         ("GET", "/api/settings"),
         ("GET", "/api/system/info"),
-        ("GET", "/api/files"),
+        ("GET", "/api/monitor/snapshot"),
     ] {
         let (status, _, _) = server.request(method, path, None, HeaderMap::new()).await;
         assert_eq!(
@@ -1820,7 +1820,7 @@ async fn forced_password_change_is_enforced_server_side() {
     let (status, _, body) = server
         .request(
             "GET",
-            "/api/files?path=%2F&page=1&perPage=5",
+            "/api/monitor/snapshot",
             None,
             gwen.headers(),
         )
@@ -2318,7 +2318,7 @@ async fn access_decisions_are_not_shared_between_servers() {
     }
     let id = granted.user_id("alice").await;
     assert_eq!(id, other.user_id("alice").await, "same account id on both");
-    sqlx::query("INSERT INTO user_app_rules (user_id, app_id, rule) VALUES (?, 'packages', 'allow')")
+    sqlx::query("INSERT INTO user_app_rules (user_id, app_id, rule) VALUES (?, 'logs', 'none')")
         .bind(id)
         .execute(&granted.state.db)
         .await
@@ -2326,16 +2326,16 @@ async fn access_decisions_are_not_shared_between_servers() {
     astermon::access::bump_generation();
 
     let alice = granted.login("alice", USER_PASSWORD).await;
-    let (status, _, body) = granted
-        .request("GET", "/api/packages", None, alice.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    // The decision above is cached; the other server's alice has no grant.
-    let alice = other.login("alice", USER_PASSWORD).await;
-    let (status, _, _) = other
-        .request("GET", "/api/packages", None, alice.headers())
+    let (status, _, _) = granted
+        .request("GET", "/api/logs", None, alice.headers())
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    // The decision above is cached; the other server's alice has no denial.
+    let alice = other.login("alice", USER_PASSWORD).await;
+    let (status, _, body) = other
+        .request("GET", "/api/logs", None, alice.headers())
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 #[tokio::test]

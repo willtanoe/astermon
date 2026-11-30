@@ -102,7 +102,7 @@ log_level = "info"
 # when you choose "Use the system version". Apply a change with
 # `sudo astermon packages path sync` (the installer and `astermon update` run it).
 # env: ASTERMON_PACKAGES_SHELL_PATH
-packages_shell_path = true
+packages_shell_path = false
 
 # Also link those defaults into /usr/local/bin, so sudo, systemd services and
 # scripts run them too, not only login shells. Files installed by apt are never

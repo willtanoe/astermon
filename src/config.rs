@@ -297,7 +297,7 @@ impl Config {
             "ASTERMON_PACKAGES_CHECK_INTERVAL_MINUTES",
             file.packages_check_interval_minutes,
         )?
-        .unwrap_or(360);
+        .unwrap_or(0);
         if packages_check_interval_minutes > 7 * 24 * 60 {
             return Err(ConfigError::Invalid(
                 "packages_check_interval_minutes must be between 0 and 10080".into(),
@@ -307,7 +307,7 @@ impl Config {
             get_str(file.packages_github_token, "ASTERMON_PACKAGES_GITHUB_TOKEN");
         let packages_shell_path =
             parse_env_bool(&env, "ASTERMON_PACKAGES_SHELL_PATH", file.packages_shell_path)?
-                .unwrap_or(true);
+                .unwrap_or(false);
         let packages_system_wide =
             parse_env_bool(&env, "ASTERMON_PACKAGES_SYSTEM_WIDE", file.packages_system_wide)?
                 .unwrap_or(false);
@@ -645,7 +645,7 @@ mod tests {
             parsed.packages_catalog_url.as_deref(),
             Some(crate::packages::catalog::OFFICIAL_CATALOG_URL)
         );
-        assert_eq!(parsed.packages_check_interval_minutes, Some(360));
+        assert_eq!(parsed.packages_check_interval_minutes, Some(0));
         assert!(!text.contains("packages_github_token"));
     }
 }

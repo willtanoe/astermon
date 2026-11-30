@@ -6,12 +6,10 @@ import { controlPanelApp } from "./controlpanel";
 import { launcherApp } from "./launcher";
 import { logsApp } from "./logs";
 import { monitorApp } from "./monitor";
-import { packagesApp } from "./packages";
 
 export const APPS: AppDefinition[] = [
   launcherApp,
   monitorApp,
-  packagesApp,
   controlPanelApp,
   logsApp,
 ];

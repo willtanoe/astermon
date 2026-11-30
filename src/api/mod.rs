@@ -44,25 +44,9 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .merge(notifications::routes())
         .merge(desktop::routes())
         .merge(monitor::routes())
-        .merge(packages::routes())
         .merge(webstorage::routes())
         .merge(extra)
         .route("/api/events", get(events::stream))
-        // Package Center apps: their windows, and their APIs (any
-        // `/api/<segment>` Astermon does not answer itself).
-        .route("/api/appfiles", get(crate::apphost::proxy::windows))
-        .route(
-            "/api/appfiles/{app_id}/{version}/{revision}/{*path}",
-            get(crate::apphost::proxy::files),
-        )
-        .route(
-            "/api/{segment}",
-            axum::routing::any(crate::apphost::proxy::forward),
-        )
-        .route(
-            "/api/{segment}/{*rest}",
-            axum::routing::any(crate::apphost::proxy::forward),
-        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             crate::access::middleware::enforce_app_policy,
@@ -83,12 +67,6 @@ fn public_routes() -> Router<AppState> {
         .route("/api/setup/status", get(auth::setup_status))
         .route("/api/setup", axum::routing::post(auth::setup))
         .route("/api/auth/login", axum::routing::post(auth::login))
-        // Web page windows' files: their pages run in an opaque origin, so
-        // their requests carry no session; the address's key is the check.
-        .route(
-            "/api/appweb/{key}/{*path}",
-            get(crate::apphost::proxy::web_files),
-        )
 }
 
 /// Shared helper: JSON 501 for features not yet available on this host.
