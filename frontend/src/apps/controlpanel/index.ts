@@ -9,7 +9,6 @@ import { errorMessage } from "../../core/ui";
 import type { TabRenderer } from "./common";
 import { renderAppearanceTab } from "./appearance";
 import { renderComponentsTab } from "./components";
-import { renderMailTab } from "./mail";
 import { renderProfileTab } from "./profile";
 import { renderSettingsTab } from "./settings";
 import { renderSharesTab } from "./shares";
@@ -32,7 +31,6 @@ const TABS: TabDefinition[] = [
   { id: "users", label: "Users & Groups", userLabel: "My Groups", icon: "users", adminOnly: false, render: renderUsersTab },
   { id: "shares", label: "Shared folders", icon: "share", adminOnly: false, render: renderSharesTab },
   { id: "storage", label: "Storage", icon: "disk", adminOnly: false, render: renderStorageTab },
-  { id: "mail", label: "Mail", icon: "mail", adminOnly: false, render: renderMailTab },
   { id: "components", label: "Components", icon: "activity", adminOnly: false, render: renderComponentsTab },
   { id: "update", label: "Update", icon: "download", adminOnly: true, render: renderUpdateTab },
   { id: "settings", label: "Settings", icon: "settings", adminOnly: true, render: renderSettingsTab },
@@ -192,10 +190,6 @@ function tabDescription(tabId: string, isAdmin: boolean): string {
       return isAdmin
         ? "Storage locations, capacity and per-user usage"
         : "Your storage quota and space usage (read-only)";
-    case "mail":
-      return isAdmin
-        ? "Mail domain, receiving, sending, DNS and addresses"
-        : "Your email addresses and mail service status (read-only)";
     case "components":
       return isAdmin
         ? "System health, host resources and database"

@@ -20,7 +20,6 @@ pub mod groups;
 pub mod host_terminal;
 pub mod jobs;
 pub mod logs;
-pub mod mail;
 pub mod monitor;
 pub mod notifications;
 pub mod packages;
@@ -63,10 +62,6 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .merge(packages::routes())
         .merge(webstorage::routes())
         .merge(studio::routes())
-        .merge(mail::routes().route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            mail::announce_admin_changes,
-        )))
         .merge(extra)
         .route("/api/events", get(events::stream))
         // Package Center apps: their windows, and their APIs (any
@@ -111,7 +106,6 @@ fn public_routes() -> Router<AppState> {
             get(crate::apphost::proxy::web_files),
         )
         .merge(studio::public_routes())
-        .merge(mail::public_routes())
 }
 
 /// Shared helper: JSON 501 for features not yet available on this host.

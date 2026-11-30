@@ -43,7 +43,6 @@ pub const APP_IDS: &[&str] = &[
     "terminal",
     "studio",
     "agent",
-    "mail",
 ];
 
 /// The "Applications" folder on the desktop: lists every installed app the
@@ -218,7 +217,6 @@ pub fn app_label(app_id: &str) -> String {
         "terminal" => "Terminal",
         "studio" => "Sandbox Studio",
         "agent" => "AI Agent",
-        "mail" => "Mail",
         _ => {
             return package_app(app_id)
                 .map(|app| app.name)
@@ -245,7 +243,6 @@ pub fn app_description(app_id: &str) -> String {
         "studio" => {
             "Run, preview and deploy web or desktop apps to /app/<name>, or package them as Astermon apps."
         }
-        "mail" => "Email on the server's domain: your own address and the shared ones you hold.",
         "agent" => {
             "Chat with AI agents on the models your administrator sets up: Claude, GPT, DeepSeek, OpenRouter, local models and more."
         }
@@ -269,7 +266,7 @@ pub fn app_always_allowed(app_id: &str) -> bool {
 fn app_default_allowed(app_id: &str) -> bool {
     matches!(
         app_id,
-        "files" | "monitor" | "logs" | "controlpanel" | "mail"
+        "files" | "monitor" | "logs" | "controlpanel"
     ) || package_app(app_id).is_some_and(|app| app.window_only)
 }
 
@@ -1110,10 +1107,9 @@ pub fn event_app(kind: &str, data: &serde_json::Value) -> Option<&'static str> {
         "backup.changed" | "backup.done" => Some("backup"),
         "package.changed" | "package.catalog" => Some("packages"),
         "audit.created" => Some("logs"),
-        "user.changed" | "settings.changed" | "group.changed" | "mail.admin" => {
+        "user.changed" | "settings.changed" | "group.changed" => {
             Some("controlpanel")
         }
-        "mail.changed" => Some("mail"),
         "studio.changed" | "studio.logs" => Some("studio"),
         "terminal.changed" => Some("terminal"),
         "ai.delta" | "ai.message" | "ai.conversation" | "ai.config" => Some("agent"),
@@ -1333,14 +1329,6 @@ mod tests {
             Some("logs")
         );
         assert_eq!(event_app("access.changed", &serde_json::json!({})), None);
-        assert_eq!(
-            event_app("mail.changed", &serde_json::json!({})),
-            Some("mail")
-        );
-        assert_eq!(
-            event_app("mail.admin", &serde_json::json!({})),
-            Some("controlpanel")
-        );
         assert_eq!(event_app("session.changed", &serde_json::json!({})), None);
         for (kind, app) in [
             ("studio.changed", "studio"),
@@ -1386,7 +1374,7 @@ mod tests {
     #[test]
     fn app_defaults_only_expected_apps_are_open() {
         for app in APP_IDS {
-            let expected = matches!(*app, "files" | "monitor" | "logs" | "controlpanel" | "mail");
+            let expected = matches!(*app, "files" | "monitor" | "logs" | "controlpanel");
             assert_eq!(app_default_allowed(app), expected, "default for {app}");
         }
         assert!(app_always_allowed("controlpanel"));

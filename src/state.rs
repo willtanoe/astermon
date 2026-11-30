@@ -35,8 +35,6 @@ pub struct AppState {
     pub apps: crate::apphost::AppHost,
     /// Sandbox Studio preview & /app/<slug> runner.
     pub studio: crate::studio::StudioManager,
-    /// Mail's queue, fetcher and SMTP server.
-    pub mail: crate::mail::Runtime,
     pub started_at: i64,
     pub login_ip_limiter: Arc<RateLimiter>,
     pub login_user_limiter: Arc<RateLimiter>,
@@ -109,10 +107,7 @@ impl AppState {
             started_at: now_ms(),
             login_ip_limiter: Arc::new(RateLimiter::new(10, Duration::from_secs(300))),
             login_user_limiter: Arc::new(RateLimiter::new(10, Duration::from_secs(900))),
-            mail: crate::mail::Runtime::default(),
         };
-        // Mail: the delivery queue, the fetcher and (when on) the SMTP server.
-        crate::mail::start(&state);
         Ok(state)
     }
 

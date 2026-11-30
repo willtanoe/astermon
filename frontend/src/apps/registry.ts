@@ -8,7 +8,6 @@ import { controlPanelApp } from "./controlpanel";
 import { filesApp } from "./files";
 import { launcherApp } from "./launcher";
 import { logsApp } from "./logs";
-import { mailApp } from "./mail";
 import { monitorApp } from "./monitor";
 import { packagesApp } from "./packages";
 import { studioApp } from "./studio";
@@ -17,7 +16,6 @@ import { terminalApp } from "./terminal";
 export const APPS: AppDefinition[] = [
   launcherApp,
   filesApp,
-  mailApp,
   applicationsApp,
   monitorApp,
   backupApp,

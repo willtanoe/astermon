@@ -65,8 +65,6 @@ const KNOWN_EVENTS = [
   "ai.message",
   "ai.conversation",
   "ai.config",
-  "mail.changed",
-  "mail.admin",
   "system.update",
   "session.changed",
 ];
