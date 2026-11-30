@@ -90,26 +90,6 @@ enum Command {
     /// Internal: privileged administrative worker (Docker operations)
     #[command(hide = true)]
     Worker,
-    /// The Terminal app: administrators' shells on this server
-    Terminal {
-        #[command(subcommand)]
-        cmd: TerminalCommand,
-    },
-}
-
-#[derive(Subcommand, Debug)]
-enum TerminalCommand {
-    /// Turn the Terminal app on: install and start astermon-terminal.service,
-    /// which gives administrators root shells in the browser (needs root)
-    Enable,
-    /// Turn it off: stop and remove astermon-terminal.service; open shells end
-    /// (needs root)
-    Disable,
-    /// Show whether the Terminal app is on
-    Status,
-    /// Internal: the root helper run by astermon-terminal.service
-    #[command(hide = true)]
-    Helper,
 }
 
 #[derive(Subcommand, Debug)]
@@ -445,7 +425,6 @@ async fn run(
                     cmd: PackagesCommand::Path { cmd },
                 } => packages_path(&cfg, cmd),
                 Command::Worker => astermon::worker::run(cfg).await,
-                Command::Terminal { cmd } => terminal_command(&cfg, cmd).await,
                 Command::Serve { .. }
                 | Command::Version
                 | Command::Package { .. }
@@ -453,40 +432,6 @@ async fn run(
             }
         }
     }
-}
-
-async fn terminal_command(
-    cfg: &Config,
-    cmd: TerminalCommand,
-) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    use astermon::terminal::{helper, unit};
-    let done = match cmd {
-        TerminalCommand::Helper => return helper::run().await,
-        TerminalCommand::Status => {
-            return Ok(match unit::describe().await {
-                Ok(line) => {
-                    println!("terminal: {line}");
-                    ExitCode::SUCCESS
-                }
-                Err(line) => {
-                    println!("terminal: {line}");
-                    ExitCode::from(3)
-                }
-            });
-        }
-        TerminalCommand::Enable => unit::enable(cfg).await?,
-        TerminalCommand::Disable => unit::disable()?,
-    };
-    for line in done {
-        println!("{line}");
-    }
-    match unit::describe().await {
-        Ok(line) => println!(
-            "terminal: {line}\nAdministrators can now open root shells in Astermon: Start → Terminal."
-        ),
-        Err(line) => println!("terminal: {line}"),
-    }
-    Ok(ExitCode::SUCCESS)
 }
 
 fn package_command(cmd: PackageCommand) -> Result<ExitCode, Box<dyn std::error::Error>> {
@@ -1085,12 +1030,6 @@ async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 println!("FAIL: {} ({e})", cfg.bind);
             }
         }
-    }
-
-    // Terminal app (optional, off until `sudo astermon terminal enable`).
-    print!("[    ] terminal ... ");
-    match astermon::terminal::unit::describe().await {
-        Ok(line) | Err(line) => println!("{line}"),
     }
 
     // Docker (optional). The web service intentionally has no Docker socket

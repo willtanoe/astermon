@@ -13,17 +13,17 @@ test("SDK v1 keeps every export package apps were built against", () => {
 });
 
 test("a Package Center app takes the place of a built-in app with its id", () => {
-  const builtIn = findApp("terminal");
+  const builtIn = findApp("monitor");
   assert.ok(builtIn && !builtIn.packageVersion);
-  const packaged = { id: "terminal", name: "Terminal", icon: "package", description: "", packageVersion: "1.0.0", mount() {} };
+  const packaged = { id: "monitor", name: "Resource Monitor", icon: "package", description: "", packageVersion: "1.0.0", mount() {} };
   const before = permissionsSignature(null, true);
   assert.equal(setPackageApps([packaged]), true);
   assert.equal(setPackageApps([{ ...packaged }]), false, "same versions: unchanged");
-  assert.equal(findApp("terminal")?.packageVersion, "1.0.0");
-  assert.equal(allApps().filter((app) => app.id === "terminal").length, 1);
+  assert.equal(findApp("monitor")?.packageVersion, "1.0.0");
+  assert.equal(allApps().filter((app) => app.id === "monitor").length, 1);
   assert.notEqual(permissionsSignature(null, true), before, "an update shows in the signature");
   assert.equal(setPackageApps([]), true);
-  assert.equal(findApp("terminal"), builtIn);
+  assert.equal(findApp("monitor"), builtIn);
 });
 
 test("AI Agent comes from App Center only", () => {

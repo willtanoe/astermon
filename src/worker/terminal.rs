@@ -40,7 +40,7 @@ use crate::docker::{
         validate_container_id, validate_request, ValidatedAction, WorkerRequest, WorkerResponse,
     },
 };
-use crate::pty::{open_pty, read_fd, set_nonblocking, set_window_size, spawn_on_pty, write_fd};
+use super::pty::{open_pty, read_fd, set_nonblocking, set_window_size, spawn_on_pty, write_fd};
 
 /// Bytes read from the terminal at a time.
 const READ_CHUNK: usize = 16 * 1024;

@@ -636,62 +636,6 @@ async fn setup_is_disabled_after_first_admin() {
 }
 
 #[tokio::test]
-async fn terminal_is_for_administrators_and_off_until_enabled() {
-    // No helper at this address: the Terminal reads as off.
-    std::env::set_var(
-        "ASTERMON_TERMINAL_SOCKET",
-        "/nonexistent/astermon-terminal-test.sock",
-    );
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let alice = server.login("alice", USER_PASSWORD).await;
-
-    for (method, path) in [
-        ("GET", "/api/terminal"),
-        ("GET", "/api/terminal/ws"),
-        ("DELETE", "/api/terminal/sessions/0123456789abcdef"),
-    ] {
-        let (status, _, _) = server.request(method, path, None, alice.headers()).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} for a user");
-        let (status, _, _) = server.request(method, path, None, HeaderMap::new()).await;
-        assert_eq!(
-            status,
-            StatusCode::UNAUTHORIZED,
-            "{method} {path} signed out"
-        );
-    }
-
-    let (status, _, body) = server
-        .request("GET", "/api/terminal", None, admin.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["available"], false);
-    assert_eq!(body["reason"], "off");
-    assert_eq!(body["enableCommand"], "sudo astermon terminal enable");
-    // (Cross-site WebSockets: `api::terminal::same_origin`, unit tested.)
-
-    // An administrator grants Terminal to alice: non-admin sandbox is removed, so she gets FORBIDDEN.
-    let alice_id = server.user_id("alice").await;
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{alice_id}/access-rules"),
-            Some(json!({"folderRules": [], "appRules": [{"appId": "terminal", "rule": "allow"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let (status, _, _) = server
-        .request("GET", "/api/terminal", None, alice.headers())
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-}
-
-#[tokio::test]
 async fn metrics_is_not_public() {
     let server = TestServer::start().await;
     server
@@ -2440,7 +2384,7 @@ async fn effective_access_matches_api_decisions_for_every_account() {
     assert_eq!(page["folders"][0]["level"], "write");
     assert_eq!(
         page["apps"].as_array().unwrap().len(),
-        8,
+        7,
         "apps always complete"
     );
     let (_, _, none_only) = server
@@ -3698,51 +3642,6 @@ async fn window_sessions_show_one_window_and_end() {
         .unwrap();
     let (status, _) = call("POST", format!("/v1/users/{id}/window-sessions")).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-}
-
-#[tokio::test]
-async fn host_api_4_keeps_commands_by_run_id() {
-    let server = TestServer::start().await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    let id = server.user_id("alice").await;
-    let host = astermon::apphost::host_api::routes().with_state(server.state.clone());
-    let call = |method: &str, uri: &str, body: Value| {
-        let host = host.clone();
-        let request = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(body.to_string()))
-            .expect("request");
-        async move {
-            let response = host.oneshot(request).await.expect("response");
-            let status = response.status();
-            let bytes = response
-                .into_body()
-                .collect()
-                .await
-                .expect("body")
-                .to_bytes();
-            (
-                status,
-                serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
-            )
-        }
-    };
-    // Run ids are checked before the helper is asked.
-    for (path, body) in [
-        (
-            "/v1/terminal/run",
-            json!({"userId": id, "command": "true", "timeoutSecs": 5, "runId": "a b"}),
-        ),
-        (
-            "/v1/terminal/run-result",
-            json!({"userId": id, "runId": "x".repeat(65), "waitSecs": 0}),
-        ),
-    ] {
-        let (status, answer) = call("POST", path, body).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {answer}");
-    }
 }
 
 /// A group's shared workspace: one switch gives its members a shared folder

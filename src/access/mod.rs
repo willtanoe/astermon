@@ -39,7 +39,6 @@ pub const APP_IDS: &[&str] = &[
     "packages",
     "logs",
     "controlpanel",
-    "terminal",
     "agent",
 ];
 
@@ -211,7 +210,6 @@ pub fn app_label(app_id: &str) -> String {
         "packages" => "App Center",
         "logs" => "Activity Logs",
         "controlpanel" => "Control Panel",
-        "terminal" => "Terminal",
         "agent" => "AI Agent",
         _ => {
             return package_app(app_id)
@@ -232,9 +230,6 @@ pub fn app_description(app_id: &str) -> String {
         "packages" => "Install and manage apps and verified runtimes.",
         "logs" => "Audit trail of sign-ins, file operations and administrative actions.",
         "controlpanel" => "Profile, users, shared folders, storage and system settings.",
-        "terminal" => {
-            "Shells: root on this server for administrators."
-        }
         "agent" => {
             "Chat with AI agents on the models your administrator sets up: Claude, GPT, DeepSeek, OpenRouter, local models and more."
         }
@@ -272,7 +267,7 @@ fn app_default_read_only(_app_id: &str) -> bool {
 /// administrator-only); members granted Terminal get shells in their own
 /// sandbox container (`crate::sandbox`), never on the server itself.
 fn app_grant_manages(app_id: &str) -> bool {
-    matches!(app_id, "packages" | "terminal" | "agent") || package_app(app_id).is_some()
+    matches!(app_id, "packages" | "agent") || package_app(app_id).is_some()
 }
 
 /// Whether an explicit group allow is read-only for this application.
@@ -1099,7 +1094,6 @@ pub fn event_app(kind: &str, data: &serde_json::Value) -> Option<&'static str> {
         "package.changed" | "package.catalog" => Some("packages"),
         "audit.created" => Some("logs"),
         "user.changed" | "settings.changed" | "group.changed" => Some("controlpanel"),
-        "terminal.changed" => Some("terminal"),
         "ai.delta" | "ai.message" | "ai.conversation" | "ai.config" => Some("agent"),
         "job.queued" | "job.start" | "job.progress" | "job.done" | "job.failed"
         | "job.cancelled" => {
@@ -1234,8 +1228,8 @@ mod tests {
         );
         assert_eq!(merge_app("files", None, ["allow"]), (true, false));
         // Terminal: off by default, a grant gives a (sandbox) shell.
-        assert_eq!(merge_app("terminal", None, ["inherit"]), (false, false));
-        assert_eq!(merge_app("terminal", None, ["allow"]), (true, false));
+        assert_eq!(merge_app("packages", None, ["inherit"]), (false, false));
+        assert_eq!(merge_app("packages", None, ["allow"]), (true, false));
     }
 
     #[test]
@@ -1316,10 +1310,6 @@ mod tests {
         );
         assert_eq!(event_app("access.changed", &serde_json::json!({})), None);
         assert_eq!(event_app("session.changed", &serde_json::json!({})), None);
-        assert_eq!(
-            event_app("terminal.changed", &serde_json::json!({})),
-            Some("terminal")
-        );
     }
 
     #[test]

@@ -39,8 +39,6 @@ pub fn app_for_path(path: &str) -> Option<&'static str> {
         || path.starts_with("/api/docker/")
     {
         Some("applications")
-    } else if path == "/api/terminal" || path.starts_with("/api/terminal/") {
-        Some("terminal")
     } else if path == "/api/ai" || path.starts_with("/api/ai/") {
         Some("agent")
     } else {

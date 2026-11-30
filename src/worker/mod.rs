@@ -47,6 +47,7 @@ use tokio::{
 };
 
 mod events;
+mod pty;
 mod terminal;
 
 use crate::{

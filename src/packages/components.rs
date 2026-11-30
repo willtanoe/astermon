@@ -23,12 +23,7 @@ use crate::{
     error::{AppError, AppResult},
     jobs::{JobContext, JobSpec},
     state::AppState,
-    terminal::{TerminalClient, TerminalError},
 };
-
-/// How long an install may take (a slow mirror and a few hundred MB).
-const INSTALL_LIMIT: Duration = Duration::from_secs(60 * 60);
-const POLL_EVERY: Duration = Duration::from_secs(2);
 
 /// One part of a component: what it is for, its package and how to tell it
 /// is there.
@@ -283,132 +278,16 @@ pub async fn install(state: &AppState, user: &AuthUser, id: &str) -> AppResult<S
     Ok(job_id)
 }
 
-/// The root script that starts apt in its own unit.
-fn start_script(unit: &str, packages: &[&str]) -> String {
-    let list = packages.join(" ");
-    // Package names come from the fixed list above (letters, digits, '-').
-    let inner = format!(
-        "apt-get update -q || true; exec apt-get install -y -q --no-install-recommends \
-         -o DPkg::Lock::Timeout=600 {list}"
-    );
-    format!(
-        "exec systemd-run --quiet --collect --service-type=exec --unit={unit} \
-         --description='Astermon: install a server component' --setenv=DEBIAN_FRONTEND=noninteractive \
-         --property=TimeoutStopSec=600 -- /bin/sh -c '{inner}'"
-    )
-}
-
 async fn run_install(
-    ctx: &JobContext,
-    user: &AuthUser,
-    id: &str,
-    name: &str,
-    packages: &[&str],
+    _ctx: &JobContext,
+    _user: &AuthUser,
+    _id: &str,
+    _name: &str,
+    _packages: &[&str],
 ) -> Result<Value, AppError> {
-    if packages.iter().any(|p| {
-        p.is_empty()
-            || !p
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    }) {
-        return Err(AppError::internal("an unusual package name"));
-    }
-    let client = TerminalClient::default();
-    let account = user.username.to_ascii_lowercase();
-    let unit = format!("astermon-component-{id}");
-    ctx.progress(0, 0, &format!("Starting apt for {}", packages.join(", ")))
-        .await;
-    let started = client
-        .run(user.id, &account, &start_script(&unit, packages), 30)
-        .await
-        .map_err(helper_error)?;
-    if started.exit_code != Some(0) {
-        let said = last_line(&started.stderr)
-            .or_else(|| last_line(&started.stdout))
-            .unwrap_or_default();
-        return Err(AppError::unavailable(format!(
-            "apt could not be started: {said}"
-        )));
-    }
-    let deadline = tokio::time::Instant::now() + INSTALL_LIMIT;
-    let watch = format!(
-        "systemctl show -p ActiveState --value {unit}; \
-         journalctl -u {unit} -n 1 -o cat --no-pager 2>/dev/null | tail -n 1"
-    );
-    loop {
-        tokio::time::sleep(POLL_EVERY).await;
-        let seen = client
-            .run(user.id, &account, &watch, 30)
-            .await
-            .map_err(helper_error)?;
-        let mut lines = seen.stdout.lines();
-        let active = lines.next().unwrap_or("").trim().to_string();
-        let last = lines.next().unwrap_or("").trim().to_string();
-        if !matches!(
-            active.as_str(),
-            "activating" | "active" | "deactivating" | "reloading"
-        ) {
-            // Done: the unit is collected whether apt succeeded or not, so
-            // what is installed now decides.
-            break;
-        }
-        if !last.is_empty() {
-            ctx.progress(0, 0, &last).await;
-        }
-        if tokio::time::Instant::now() > deadline {
-            return Err(AppError::unavailable(format!(
-                "{name} is still installing after an hour; `journalctl -u {unit}` shows how far it got"
-            )));
-        }
-    }
-    let component = COMPONENTS
-        .iter()
-        .find(|c| c.id == id)
-        .expect("a listed component");
-    let left = missing_packages(component, headless_build(component));
-    if !left.is_empty() {
-        let tail = client
-            .run(
-                user.id,
-                &account,
-                &format!("journalctl -u {unit} -n 15 -o cat --no-pager 2>/dev/null"),
-                30,
-            )
-            .await
-            .map(|o| o.stdout)
-            .unwrap_or_default();
-        let said = tail
-            .lines()
-            .rev()
-            .map(str::trim)
-            .find(|l| l.starts_with("E:"))
-            .or_else(|| tail.lines().rev().map(str::trim).find(|l| !l.is_empty()))
-            .unwrap_or("apt stopped")
-            .to_string();
-        return Err(AppError::unavailable(format!(
-            "{name} was not installed ({} missing): {said}",
-            left.join(", ")
-        )));
-    }
-    ctx.progress(1, 1, &format!("{name} is installed")).await;
-    Ok(json!({ "component": id, "installed": packages }))
-}
-
-fn helper_error(error: TerminalError) -> AppError {
-    match error {
-        TerminalError::Off => AppError::unavailable(
-            "Installing server components needs Terminal turned on (sudo astermon terminal enable)",
-        ),
-        other => AppError::unavailable(format!("the terminal helper could not run apt: {other}")),
-    }
-}
-
-fn last_line(text: &str) -> Option<String> {
-    text.lines()
-        .rev()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .map(str::to_string)
+    Err(AppError::unavailable(
+        "Installing server components via the root terminal helper has been removed",
+    ))
 }
 
 #[cfg(test)]
@@ -428,23 +307,6 @@ mod tests {
                 }
             }
         }
-        let script = start_script(
-            "astermon-component-libreoffice",
-            &["libreoffice-calc", "libreoffice-impress"],
-        );
-        assert!(script.starts_with("exec systemd-run "), "{script}");
-        assert!(
-            script.contains("--unit=astermon-component-libreoffice"),
-            "{script}"
-        );
-        assert!(
-            script.contains("--no-install-recommends -o DPkg::Lock::Timeout=600 libreoffice-calc libreoffice-impress'"),
-            "{script}"
-        );
-        assert!(
-            script.contains("--setenv=DEBIAN_FRONTEND=noninteractive"),
-            "{script}"
-        );
     }
 
     #[test]
