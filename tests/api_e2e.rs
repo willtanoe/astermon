@@ -1772,7 +1772,7 @@ async fn migration_0004_applies_additively_and_preserves_legacy_access() {
     let access = astermon::access::folder_access_by_name(&pool, &user, "Legacy Share")
         .await
         .expect("folder access");
-    assert_eq!(access.level, Some(astermon::storage::Perm::Write));
+    assert_eq!(access.level, Some(astermon::access::Perm::Write));
     assert_eq!(access.fallback.as_deref(), Some("legacy-acl"));
 
     // Invalid legacy share names are hidden, admins still bypass.
@@ -1788,7 +1788,7 @@ async fn migration_0004_applies_additively_and_preserves_legacy_access() {
     let admin_access = astermon::access::folder_access_by_name(&pool, &admin, "Legacy Share")
         .await
         .expect("admin access");
-    assert_eq!(admin_access.level, Some(astermon::storage::Perm::Admin));
+    assert_eq!(admin_access.level, Some(astermon::access::Perm::Admin));
     pool.close().await;
 }
 

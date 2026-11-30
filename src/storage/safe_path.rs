@@ -29,42 +29,8 @@ pub const MAX_NAME_BYTES: usize = 255;
 /// Maximum length of a logical path in bytes.
 pub const MAX_LOGICAL_PATH_BYTES: usize = 4096;
 
-/// Permission level on a resolved object.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Perm {
-    Read,
-    Write,
-    Admin,
-}
-
-impl Perm {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Read => "read",
-            Self::Write => "write",
-            Self::Admin => "admin",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "read" => Some(Self::Read),
-            "write" => Some(Self::Write),
-            "admin" => Some(Self::Admin),
-            _ => None,
-        }
-    }
-
-    /// Reading is permitted at every level (a caller that can resolve a share
-    /// at all can read it).
-    pub fn allows_read(self) -> bool {
-        true
-    }
-
-    pub fn allows_write(self) -> bool {
-        self >= Self::Write
-    }
-}
+pub use crate::access::Perm;
+pub use crate::fs_safe::{open_read_no_follow, open_read_no_follow_async};
 
 /// What kind of namespace a path resolves into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -331,49 +297,6 @@ pub fn verify_no_symlinks(root: &Path, physical: &Path) -> AppResult<bool> {
 /// [`verify_same_inode`] check after opening). A symlink planted between path
 /// validation and the `open` call therefore fails with `ELOOP` instead of
 /// leaking a file from outside the storage root.
-///
-/// Anything but a regular file is refused (`InvalidInput`). Terminal
-/// sandboxes can create FIFOs in a home folder; `O_NONBLOCK` keeps opening one
-/// from waiting for a writer forever (it has no effect on regular files).
-pub fn open_read_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        // The value differs per platform (x86_64 Linux 0o400000, aarch64
-        // Linux 0o100000, macOS 0x100): take it from libc.
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    let file = options.open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
-    }
-    Ok(file)
-}
-
-/// Async variant of [`open_read_no_follow`] returning a `tokio` file.
-pub async fn open_read_no_follow_async(path: &Path) -> AppResult<tokio::fs::File> {
-    let path = path.to_path_buf();
-    let opened = tokio::task::spawn_blocking(move || open_read_no_follow(&path))
-        .await
-        .map_err(AppError::from)?;
-    match opened {
-        Ok(file) => Ok(tokio::fs::File::from_std(file)),
-        Err(error) if is_symlink_refusal(&error) => {
-            // ELOOP: the final component is a symlink.
-            Err(AppError::Forbidden("symbolic links are not supported"))
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {
-            Err(AppError::bad_request("only regular files can be opened"))
-        }
-        Err(error) => Err(error.into()),
-    }
-}
-
 /// `open` with `O_NOFOLLOW` refused a symlink (`ELOOP`, on Linux and macOS).
 fn is_symlink_refusal(error: &std::io::Error) -> bool {
     #[cfg(unix)]

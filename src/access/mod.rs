@@ -12,7 +12,10 @@
 //! every committed membership/rule/share change.
 
 pub mod middleware;
+pub mod perm;
 pub mod review;
+
+pub use perm::Perm;
 
 use std::{
     collections::HashMap,
@@ -28,7 +31,6 @@ use sqlx::{Row, SqlitePool};
 use crate::{
     auth::{AuthUser, Role},
     error::{AppError, AppResult},
-    storage::Perm,
 };
 
 /// Stable application ids offered by the group policy.

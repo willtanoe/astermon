@@ -14,6 +14,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod events;
+pub mod fs_safe;
 pub mod jobs;
 pub mod monitor;
 pub mod notifications;

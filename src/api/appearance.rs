@@ -263,7 +263,7 @@ pub async fn serve_wallpaper(
         insert_etag_headers(response.headers_mut(), &etag);
         return Ok(response);
     }
-    let file = crate::storage::safe_path::open_read_no_follow_async(&upload.path).await?;
+    let file = crate::fs_safe::open_read_no_follow_async(&upload.path).await?;
     let meta = file.metadata().await?;
     if !meta.is_file() {
         return Err(AppError::NotFound("wallpaper not found"));
