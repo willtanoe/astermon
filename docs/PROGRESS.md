@@ -51,7 +51,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **D1**: Eval harness (`evals/`) — *done* (`evals/run_evals.mjs`, `tests/ops_evals.rs`)
 - [x] **D2**: 12 v1 scenarios — *done* (`evals/scenarios.json`)
 - [x] **D3**: CI safety gate & quality score/trend tracking — *done* (`evals/trend.jsonl`, `.github/workflows/ci.yml`)
-- [ ] **D4**: Threat verification (`T1`–`T10`) — *todo*
+- [x] **D4**: Threat verification (`T1`–`T10`) — *done* (`tests/ops_threats.rs`)
 - [ ] **D5**: Hardening (rate limits, `systemd-analyze security`, backup/restore + `ops_audit verify` drill, external audit anchor, `cargo deny` & `npm audit` in CI) — *todo*
 - [ ] **D6**: Operator runbook & architecture README — *todo*
 
