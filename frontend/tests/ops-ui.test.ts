@@ -1,12 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
+  decideApproval,
   formatArgsSummary,
   formatCountdown,
   isTerminalRunStatus,
+  listOpsAudit,
   shortHash,
 } from "../src/apps/ops/api";
+import { enableApprovalPushAlerts, urlBase64ToUint8Array } from "../src/apps/ops/push";
 import { findApp, isAppAllowed } from "../src/apps/registry";
+import type { ApiClient } from "../src/core/api";
 import type { Permissions } from "../src/core/types";
 
 test("Ops UI formatting helpers handle hashes, countdowns, args, and terminal states", () => {
@@ -41,6 +47,88 @@ test("Ops Hub apps are registered and respect permission gating", () => {
   assert.equal(isAppAllowed("approvals", deniedPerms, false), true);
   assert.equal(isAppAllowed("fleet", deniedPerms, false), false);
   assert.equal(isAppAllowed("audit", deniedPerms, false), true);
-  // Admin always sees allowed installed apps
   assert.equal(isAppAllowed("agent", deniedPerms, true), true);
+});
+
+test("Ops API client builds audit query filters and approval decision payloads", async () => {
+  const calls: Array<{ method: string; url: string; body?: unknown }> = [];
+  const fakeApi = {
+    async get<T>(url: string): Promise<T> {
+      calls.push({ method: "GET", url });
+      return { items: [] } as unknown as T;
+    },
+    async post<T>(url: string, body?: unknown): Promise<T> {
+      calls.push({ method: "POST", url, body });
+      return { status: "consumed" } as unknown as T;
+    },
+  } as unknown as ApiClient;
+
+  await listOpsAudit(fakeApi, { nodeId: "node_1", tool: "service_status", eventType: "tool_read" });
+  assert.equal(calls[0]?.url, "/api/ops/audit?nodeId=node_1&tool=service_status&eventType=tool_read");
+
+  await decideApproval(fakeApi, "apr_1", "approve", "ok", "secret-pw");
+  assert.equal(calls[1]?.url, "/api/ops/approvals/apr_1/decision");
+  assert.deepEqual(calls[1]?.body, { decision: "approve", reason: "ok", password: "secret-pw" });
+});
+
+test("Web Push helper decodes VAPID keys and subscribes via PushManager", async () => {
+  const bytes = urlBase64ToUint8Array("AQIDBA");
+  assert.deepEqual(Array.from(bytes), [1, 2, 3, 4]);
+
+  const posted: Array<{ url: string; body: unknown }> = [];
+  const fakeApi = {
+    async get<T>(): Promise<T> {
+      return { configured: true, publicKey: "AQIDBA" } as unknown as T;
+    },
+    async post<T>(url: string, body?: unknown): Promise<T> {
+      posted.push({ url, body });
+      return {} as T;
+    },
+  } as unknown as ApiClient;
+
+  const origWindow = (globalThis as Record<string, unknown>).window;
+  const origNav = (globalThis as Record<string, unknown>).navigator;
+  const origNotif = (globalThis as Record<string, unknown>).Notification;
+  try {
+    (globalThis as Record<string, unknown>).window = { atob: (s: string) => Buffer.from(s, "base64").toString("binary") };
+    (globalThis as Record<string, unknown>).Notification = { requestPermission: async () => "granted" };
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        serviceWorker: {
+          ready: Promise.resolve({
+            pushManager: {
+              subscribe: async () => ({
+                toJSON: () => ({
+                  endpoint: "https://push.example/123",
+                  keys: { p256dh: "pk", auth: "ak" },
+                }),
+              }),
+            },
+          }),
+        },
+      },
+    });
+
+    const msg = await enableApprovalPushAlerts(fakeApi);
+    assert.match(msg, /Background Web Push alerts enabled/);
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0]?.url, "/api/ops/push/subscribe");
+  } finally {
+    if (origWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = origWindow;
+    if (origNav === undefined) delete (globalThis as Record<string, unknown>).navigator;
+    else Object.defineProperty(globalThis, "navigator", { configurable: true, value: origNav });
+    if (origNotif === undefined) delete (globalThis as Record<string, unknown>).Notification;
+    else (globalThis as Record<string, unknown>).Notification = origNotif;
+  }
+});
+
+test("Ask AI dead UI and ask-ai.ts module are completely removed", () => {
+  const root = path.resolve(process.cwd(), "src");
+  assert.equal(fs.existsSync(path.join(root, "core", "ask-ai.ts")), false);
+  const logsSrc = fs.readFileSync(path.join(root, "apps", "logs", "index.ts"), "utf8");
+  const monSrc = fs.readFileSync(path.join(root, "apps", "monitor", "index.ts"), "utf8");
+  assert.equal(logsSrc.includes("askAi"), false);
+  assert.equal(monSrc.includes("askAi"), false);
 });

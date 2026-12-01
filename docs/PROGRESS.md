@@ -57,3 +57,6 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 
 ### Final
 - [x] **FINAL**: Complete `docs/FINAL-REPORT.md` and push `main` — *done* (`docs/FINAL-REPORT.md`)
+
+### Adversarial Verification Audit
+- [x] **V1**: Explain 98 -> 97 frontend test delta (`ask-ai.test.ts` -3, `ops-ui.test.ts` +2) and restore/add Web Push, API client, and Ask-AI-removal tests — *done* (100 frontend tests)
