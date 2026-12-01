@@ -824,4 +824,28 @@ mod tests {
             );
         }
     }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn host_memory_and_disks_are_non_empty_on_linux() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = Config::from_parts(
+            None,
+            crate::config::FileConfig {
+                data_dir: Some(dir.path().to_path_buf()),
+                ..Default::default()
+            },
+            |_| None,
+        )
+        .unwrap();
+        let mon = Monitor::new(&cfg).unwrap();
+        let snap = mon.sample().await;
+        let mem_total = snap["host"]["memoryTotal"].as_u64().unwrap_or(0);
+        let disks = snap["disks"].as_array().expect("disks array");
+        assert!(mem_total > 0, "expected non-zero memoryTotal on Linux host");
+        assert!(
+            !disks.is_empty(),
+            "expected non-empty disks list on Linux host"
+        );
+    }
 }
