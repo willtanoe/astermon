@@ -35,6 +35,7 @@ pub struct AppState {
     pub node_registry: crate::ops::wss::NodeRegistry,
     pub run_tokens: crate::ops::mcp::RunTokenRegistry,
     pub approval_waiters: crate::ops::mcp::ApprovalWaiters,
+    pub run_engine: crate::ops::run_engine::RunEngine,
 }
 
 impl AppState {
@@ -53,6 +54,7 @@ impl AppState {
         let node_registry = crate::ops::wss::NodeRegistry::new();
         let run_tokens = crate::ops::mcp::RunTokenRegistry::new();
         let approval_waiters = crate::ops::mcp::ApprovalWaiters::new();
+        let run_engine = crate::ops::run_engine::RunEngine::new();
         let events = EventBus::new();
         let jobs = JobManager::new(db.clone(), events.clone(), config.job_concurrency);
         jobs.recover_stale().await?;
@@ -83,6 +85,7 @@ impl AppState {
             node_registry,
             run_tokens,
             approval_waiters,
+            run_engine,
         };
         Ok(state)
     }

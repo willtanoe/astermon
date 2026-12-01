@@ -11,6 +11,7 @@ pub mod nodes;
 pub mod prompt;
 pub mod rbac;
 pub mod redact;
+pub mod run_engine;
 pub mod runs;
 pub mod sidecar;
 pub mod wss;

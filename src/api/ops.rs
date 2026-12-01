@@ -1,10 +1,14 @@
 //! HTTP API handlers for `/api/ops/*`.
 
+use std::{convert::Infallible, time::Duration};
+
 use axum::{
     extract::{Path, Query, State},
+    response::sse::{Event as SseEvent, KeepAlive, Sse},
     routing::{get, post},
     Json, Router,
 };
+use futures::stream::Stream;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -17,6 +21,8 @@ use crate::{
         dispatch::{DispatchContext, DEFAULT_ACTION_TIMEOUT},
         nodes,
         rbac::{has_any_ops_permission, require_node_permission, OpsPerm},
+        run_engine::StartRunRequest,
+        runs::{self, RunStatus},
     },
     state::AppState,
 };
@@ -30,6 +36,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/ops/approvals/{id}/decision", post(decide_approval))
         .route("/api/ops/audit", get(list_audit))
         .route("/api/ops/audit/verify", get(verify_audit))
+        .route("/api/ops/runs", get(list_runs).post(start_run))
+        .route("/api/ops/runs/{id}", get(get_run))
+        .route("/api/ops/runs/{id}/cancel", post(cancel_run))
+        .route("/api/ops/runs/{id}/events", get(run_events_sse))
 }
 
 #[derive(Debug, Deserialize)]
@@ -136,4 +146,120 @@ async fn verify_audit(State(state): State<AppState>, user: AuthUser) -> AppResul
     }
     let res = audit::verify_audit_chain(&state.db).await?;
     Ok(Json(json!(res)))
+}
+
+async fn start_run(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<StartRunRequest>,
+) -> AppResult<Json<Value>> {
+    let run = state.run_engine.start_run(&state, &user, req).await?;
+    Ok(Json(json!({ "run": run })))
+}
+
+async fn list_runs(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    if !has_any_ops_permission(&state.db, &user, OpsPerm::Run).await? {
+        return Err(AppError::Forbidden("missing ops.run permission"));
+    }
+    let items = runs::list_runs_for_user(&state.db, &user).await?;
+    Ok(Json(json!({ "items": items })))
+}
+
+async fn get_run(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<Value>> {
+    let run = runs::get_run_by_id(&state.db, &id)
+        .await?
+        .ok_or(AppError::NotFound("run not found"))?;
+    if run.user_id != user.id {
+        require_node_permission(&state.db, &user, &run.node_id, OpsPerm::Run).await?;
+    }
+    let steps = runs::list_steps(&state.db, &id).await?;
+    Ok(Json(json!({ "run": run, "steps": steps })))
+}
+
+async fn cancel_run(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<Value>> {
+    let run = state.run_engine.cancel_run(&state, &user, &id).await?;
+    Ok(Json(json!({ "run": run })))
+}
+
+async fn run_events_sse(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>> {
+    let run = runs::get_run_by_id(&state.db, &id)
+        .await?
+        .ok_or(AppError::NotFound("run not found"))?;
+    if run.user_id != user.id {
+        require_node_permission(&state.db, &user, &run.node_id, OpsPerm::Run).await?;
+    }
+
+    let steps = runs::list_steps(&state.db, &id).await?;
+    let rx = state.events.subscribe();
+    let shutdown_rx = state.events.shutdown_receiver();
+
+    let stream = async_stream_channel(run, steps, id, rx, shutdown_rx);
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
+}
+
+fn async_stream_channel(
+    run: runs::OpsRun,
+    steps: Vec<runs::OpsStep>,
+    run_id: String,
+    mut rx: tokio::sync::broadcast::Receiver<crate::events::Event>,
+    mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) -> impl Stream<Item = Result<SseEvent, Infallible>> {
+    let (tx, rx_out) = tokio::sync::mpsc::channel::<Result<SseEvent, Infallible>>(64);
+    tokio::spawn(async move {
+        let snap = json!({
+            "type": "snapshot",
+            "run": run,
+            "steps": steps,
+        });
+        if tx
+            .send(Ok(SseEvent::default().event("snapshot").data(snap.to_string())))
+            .await
+            .is_err()
+        {
+            return;
+        }
+        if RunStatus::is_terminal(&run.status) {
+            return;
+        }
+        loop {
+            tokio::select! {
+                _ = shutdown_rx.changed() => {
+                    if *shutdown_rx.borrow() {
+                        break;
+                    }
+                }
+                ev = rx.recv() => {
+                    match ev {
+                        Ok(e) if e.kind == "ops.run" => {
+                            if e.data.get("runId").and_then(|v| v.as_str()) == Some(run_id.as_str()) {
+                                let evt_type = e.data.get("type").and_then(|v| v.as_str()).unwrap_or("update");
+                                if tx.send(Ok(SseEvent::default().event(evt_type).data(e.data.to_string()))).await.is_err() {
+                                    break;
+                                }
+                                if matches!(evt_type, "completed" | "failed" | "cancelled" | "timed_out") {
+                                    break;
+                                }
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            }
+        }
+    });
+    tokio_stream::wrappers::ReceiverStream::new(rx_out)
 }
