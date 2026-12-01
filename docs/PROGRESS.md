@@ -40,7 +40,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 
 ### Stage C: UI
 - [x] **C1**: Ops Agent window (`agent`: node picker, prompt box, live SSE view, cancel, history, reconnect/resume) — *done* (`frontend/src/apps/agent/index.ts`, `frontend/src/apps/ops/api.ts`)
-- [ ] **C2**: Approvals window (pending list, readable args, risk level, countdown, `action_hash` prefix, approve/deny, re-auth dialog, decided/expired) — *todo*
+- [x] **C2**: Approvals window (pending list, readable args, risk level, countdown, `action_hash` prefix, approve/deny, re-auth dialog, decided/expired) — *done* (`frontend/src/apps/approvals/index.ts`)
 - [ ] **C3**: Fleet window (nodes, enrollment token create/copy/expiry, revoke confirmation) — *todo*
 - [ ] **C4**: Audit window (filterable table, detail drawer, Verify chain button) — *todo*
 - [ ] **C5**: Pending-approvals shell badge, Web Push permission flow, remove leftover "Ask AI" dead UI — *todo*
