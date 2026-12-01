@@ -29,7 +29,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **A8**: Test-only mock WSS node and Stage A end-to-end tests — *done* (`tests/ops_stage_a_e2e.rs`)
 
 ### Stage B: Agent Runtime
-- [ ] **B1**: Migrations `ops_runs`, `ops_steps`, `push_subscriptions` and models — *todo*
+- [x] **B1**: Migrations `ops_runs`, `ops_steps`, `push_subscriptions` and models — *done* (`migrations/0031_ops_runtime.sql`, `src/ops/runs.rs`)
 - [ ] **B2**: Localhost MCP server `astermon-tools` with per-session tokens `(user, run)`, Stage A pipeline, untrusted output wrapping — *todo*
 - [ ] **B3**: Local LLM proxy on `127.0.0.1` (streaming pass-through, token budget, redaction, usage, audit, valid run token required) — *todo*
 - [ ] **B4**: Sidecar supervisor & hardened systemd unit template + CI tool visibility & version pin test — *todo*

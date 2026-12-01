@@ -8,4 +8,5 @@ pub mod hub_keys;
 pub mod nodes;
 pub mod rbac;
 pub mod redact;
+pub mod runs;
 pub mod wss;
