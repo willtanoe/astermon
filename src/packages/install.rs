@@ -1257,7 +1257,8 @@ mod tests {
             "shipped\n"
         );
         assert_eq!(
-            fs::read_to_string(home.join(".cache/astermon-sdk/demo-1.0.0/bin/cache/stamp")).unwrap(),
+            fs::read_to_string(home.join(".cache/astermon-sdk/demo-1.0.0/bin/cache/stamp"))
+                .unwrap(),
             "run\n"
         );
         // The prefix is writable by its owner after install; make the
@@ -1521,7 +1522,8 @@ mod tests {
         fs::write(&program, "#!/bin/sh\necho \"demo 1.0.0\"\n").unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
         fs::create_dir_all(layout.bin_dir()).unwrap();
-        std::os::unix::fs::symlink(&program, layout.bin_dir().join("astermon-test-interp")).unwrap();
+        std::os::unix::fs::symlink(&program, layout.bin_dir().join("astermon-test-interp"))
+            .unwrap();
         // The tool: a wrapper that runs on that interpreter.
         let root = dir.path().join("tool");
         fs::create_dir_all(root.join("bin")).unwrap();
@@ -1850,7 +1852,10 @@ mod tests {
                 stdout.contains("demo ok") && stdout.contains("--version"),
                 "{stdout}"
             );
-            assert!(stdout.contains(".cache/astermon-sdk/demo-1.0.0"), "{stdout}");
+            assert!(
+                stdout.contains(".cache/astermon-sdk/demo-1.0.0"),
+                "{stdout}"
+            );
         }
         let user = home.join(".cache/astermon-sdk/demo-1.0.0");
         assert_eq!(
@@ -1892,7 +1897,11 @@ mod tests {
         // the old prefix still exists) rebuilds the mirror.
         lock(&sdk, true);
         fs::write(sdk.join("bin/cache/engine.realm"), "reinstalled\n").unwrap();
-        fs::rename(sdk.join(".astermon-mirror"), dir.path().join("old-launchers")).unwrap();
+        fs::rename(
+            sdk.join(".astermon-mirror"),
+            dir.path().join("old-launchers"),
+        )
+        .unwrap();
         write_mirror_launchers(&sdk, std::slice::from_ref(&exe), &mirror).unwrap();
         lock(&sdk, false);
         fs::write(user.join("bin/cache/engine.realm"), "stale\n").unwrap();
@@ -2079,7 +2088,9 @@ mod tests {
         assert!(installed.checks.is_empty());
         activate(&layout, &m, None).unwrap();
         let current = layout.current_link("ai-agent");
-        assert!(current.join("ui/app.js").is_file() && current.join("bin/astermon-ai-agent").is_file());
+        assert!(
+            current.join("ui/app.js").is_file() && current.join("bin/astermon-ai-agent").is_file()
+        );
         assert!(
             fs::read_dir(layout.bin_dir()).unwrap().next().is_none(),
             "no commands"

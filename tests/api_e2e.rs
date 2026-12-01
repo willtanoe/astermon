@@ -138,36 +138,6 @@ impl TestServer {
             user_id,
         }
     }
-
-    /// Send a raw request body (uploads/downloads) through the real router.
-    async fn request_raw(
-        &self,
-        method: &str,
-        path: &str,
-        body: Vec<u8>,
-        content_type: &str,
-        headers: HeaderMap,
-    ) -> (StatusCode, Vec<u8>) {
-        let mut builder = Request::builder()
-            .method(method)
-            .uri(path)
-            .header(header::CONTENT_TYPE, content_type)
-            .header(header::CONTENT_LENGTH, body.len());
-        for (key, value) in headers.iter() {
-            builder = builder.header(key, value);
-        }
-        let request = builder.body(Body::from(body)).expect("request");
-        let response = self.app.clone().oneshot(request).await.expect("response");
-        let status = response.status();
-        let bytes = response
-            .into_body()
-            .collect()
-            .await
-            .expect("body")
-            .to_bytes()
-            .to_vec();
-        (status, bytes)
-    }
 }
 
 struct Session {
@@ -1818,12 +1788,7 @@ async fn forced_password_change_is_enforced_server_side() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(me["user"]["mustChangePassword"], true);
     let (status, _, body) = server
-        .request(
-            "GET",
-            "/api/monitor/snapshot",
-            None,
-            gwen.headers(),
-        )
+        .request("GET", "/api/monitor/snapshot", None, gwen.headers())
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert!(body["error"]["message"]
@@ -1841,19 +1806,11 @@ async fn forced_password_change_is_enforced_server_side() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let (status, _, _) = server
-        .request(
-            "GET",
-            "/api/monitor/snapshot",
-            None,
-            gwen.headers(),
-        )
+        .request("GET", "/api/monitor/snapshot", None, gwen.headers())
         .await;
     assert_eq!(status, StatusCode::OK, "access restored after the change");
 }
 
-/// F8 + live revocation: monitor samples delivered over SSE carry container
-/// inventory only for accounts allowed to use Applications, and a grant or
-/// revocation applies to the next sample on an already-open stream.
 // ---------------------------------------------------------------------------
 // Desktop reliability: shared-folder updates across accounts
 // ---------------------------------------------------------------------------

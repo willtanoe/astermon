@@ -87,7 +87,8 @@ pub async fn run(
     let sums_url = format!("{DOWNLOAD_BASE}/{tag}/SHA256SUMS");
     let binary_url = format!("{DOWNLOAD_BASE}/{tag}/{asset_name}");
 
-    let work = std::env::temp_dir().join(format!("astermon-update-{version}-{}", std::process::id()));
+    let work =
+        std::env::temp_dir().join(format!("astermon-update-{version}-{}", std::process::id()));
     fs::create_dir_all(&work)?;
     let _cleanup = TempCleanup(work.clone());
 

@@ -278,7 +278,11 @@ mod tests {
         assert_eq!(mode(&layout.package_dir("go")), 0o755);
         assert_eq!(mode(&version), 0o755);
         assert_eq!(mode(&layout.catalog_dir()), 0o750, "catalog stays private");
-        assert_eq!(mode(&data.join("astermon.db")), 0o640, "files are untouched");
+        assert_eq!(
+            mode(&data.join("astermon.db")),
+            0o640,
+            "files are untouched"
+        );
 
         share(&data, &layout, false).unwrap();
         assert_eq!(

@@ -575,4 +575,3 @@ async fn window_session_close(
     .rows_affected();
     Ok(Json(json!({ "closed": closed > 0 })))
 }
-

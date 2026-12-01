@@ -9556,7 +9556,10 @@ hash = "41920025e43c858e777177468698a88fc270bcceb6ba61059aac1dfee4da1d37"
         let mut cfg = ai_agent_config();
         // Older catalogs' config: Astermon's repository.
         let package = package_config(&cfg, "ai-agent").unwrap().clone();
-        assert_eq!(app_repos("ai-agent", &package).unwrap(), ["willtanoe/astermon"]);
+        assert_eq!(
+            app_repos("ai-agent", &package).unwrap(),
+            ["willtanoe/astermon"]
+        );
         let entry = cfg
             .packages
             .entries

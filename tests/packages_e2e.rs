@@ -66,7 +66,11 @@ async fn packages_and_apphost_routes_are_unregistered() {
         .find(|s| !s.is_empty())
         .expect("session cookie");
 
-    for path in ["/api/packages", "/api/appfiles", "/api/appweb/key/index.html"] {
+    for path in [
+        "/api/packages",
+        "/api/appfiles",
+        "/api/appweb/key/index.html",
+    ] {
         let req = Request::builder()
             .method("GET")
             .uri(path)

@@ -518,7 +518,10 @@ mod tests {
         assert!(!dir.path().join(PATH_UNIT).exists());
         assert_eq!(
             *calls.borrow(),
-            ["disable --now astermon-packages-links.path", "daemon-reload"]
+            [
+                "disable --now astermon-packages-links.path",
+                "daemon-reload"
+            ]
         );
 
         // A unit file Astermon did not write is never replaced, and nothing is

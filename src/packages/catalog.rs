@@ -554,7 +554,9 @@ pub(crate) mod tests {
         let legacy_cat = parse(&legacy_bytes).unwrap();
         assert_eq!(legacy_cat.packages[0].versions.len(), 1);
         assert_eq!(
-            legacy_cat.packages[0].versions[0].min_astermon_version.as_deref(),
+            legacy_cat.packages[0].versions[0]
+                .min_astermon_version
+                .as_deref(),
             Some("0.5.0")
         );
 

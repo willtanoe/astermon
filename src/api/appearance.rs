@@ -240,10 +240,7 @@ mod tests {
         assert_eq!(body["uploads"], json!([]));
         // Desktop defaults: no widgets chosen yet, the three standard pins.
         assert_eq!(body["widgetsCustomized"], false);
-        assert_eq!(
-            body["taskbarPins"],
-            json!(["monitor", "controlpanel"])
-        );
+        assert_eq!(body["taskbarPins"], json!(["monitor", "controlpanel"]));
         assert_eq!(body["limits"]["maxBytes"], appearance::MAX_UPLOAD_BYTES);
         assert_eq!(
             body["limits"]["maxUploads"],

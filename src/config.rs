@@ -228,7 +228,8 @@ impl Config {
             ));
         }
 
-        let log_level = get_str(file.log_level, "ASTERMON_LOG_LEVEL").unwrap_or_else(|| "info".into());
+        let log_level =
+            get_str(file.log_level, "ASTERMON_LOG_LEVEL").unwrap_or_else(|| "info".into());
 
         let db_max_connections =
             parse_env_num(&env, "ASTERMON_DB_MAX_CONNECTIONS", file.db_max_connections)?
@@ -246,8 +247,9 @@ impl Config {
                     .is_some_and(|u| u.starts_with("https://"))
             });
 
-        let job_concurrency = parse_env_num(&env, "ASTERMON_JOB_CONCURRENCY", file.job_concurrency)?
-            .unwrap_or(DEFAULT_JOB_CONCURRENCY);
+        let job_concurrency =
+            parse_env_num(&env, "ASTERMON_JOB_CONCURRENCY", file.job_concurrency)?
+                .unwrap_or(DEFAULT_JOB_CONCURRENCY);
         if !(1..=8).contains(&job_concurrency) {
             return Err(ConfigError::Invalid(
                 "job_concurrency must be between 1 and 8".into(),
@@ -257,9 +259,12 @@ impl Config {
         // Safe default: the first-run web setup requires an operator-generated
         // token unless an operator explicitly opts out. This prevents the first
         // visitor of a public deployment from taking over the installation.
-        let setup_token_required =
-            parse_env_bool(&env, "ASTERMON_SETUP_TOKEN_REQUIRED", file.setup_token_required)?
-                .unwrap_or(true);
+        let setup_token_required = parse_env_bool(
+            &env,
+            "ASTERMON_SETUP_TOKEN_REQUIRED",
+            file.setup_token_required,
+        )?
+        .unwrap_or(true);
 
         let trust_forwarded_headers = parse_env_bool(
             &env,
@@ -268,8 +273,9 @@ impl Config {
         )?
         .unwrap_or(!trusted_proxies.is_empty());
 
-        let packages_catalog_url = get_str(file.packages_catalog_url, "ASTERMON_PACKAGES_CATALOG_URL")
-            .unwrap_or_else(|| crate::packages::catalog::OFFICIAL_CATALOG_URL.to_string());
+        let packages_catalog_url =
+            get_str(file.packages_catalog_url, "ASTERMON_PACKAGES_CATALOG_URL")
+                .unwrap_or_else(|| crate::packages::catalog::OFFICIAL_CATALOG_URL.to_string());
         if !(packages_catalog_url.starts_with("https://")
             || packages_catalog_url.starts_with("file:///"))
         {
@@ -305,17 +311,21 @@ impl Config {
         }
         let packages_github_token =
             get_str(file.packages_github_token, "ASTERMON_PACKAGES_GITHUB_TOKEN");
-        let packages_shell_path =
-            parse_env_bool(&env, "ASTERMON_PACKAGES_SHELL_PATH", file.packages_shell_path)?
-                .unwrap_or(false);
-        let packages_system_wide =
-            parse_env_bool(&env, "ASTERMON_PACKAGES_SYSTEM_WIDE", file.packages_system_wide)?
-                .unwrap_or(false);
+        let packages_shell_path = parse_env_bool(
+            &env,
+            "ASTERMON_PACKAGES_SHELL_PATH",
+            file.packages_shell_path,
+        )?
+        .unwrap_or(false);
+        let packages_system_wide = parse_env_bool(
+            &env,
+            "ASTERMON_PACKAGES_SYSTEM_WIDE",
+            file.packages_system_wide,
+        )?
+        .unwrap_or(false);
 
         if data_dir.as_os_str().is_empty() {
-            return Err(ConfigError::Invalid(
-                "data_dir must not be empty".into(),
-            ));
+            return Err(ConfigError::Invalid("data_dir must not be empty".into()));
         }
 
         Ok(Self {
@@ -361,11 +371,7 @@ impl Config {
     /// Create all directories with restrictive permissions where possible.
     pub fn ensure_dirs(&self) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
-        for dir in [
-            self.data_dir.clone(),
-            self.backup_dir(),
-            self.apps_dir(),
-        ] {
+        for dir in [self.data_dir.clone(), self.backup_dir(), self.apps_dir()] {
             std::fs::create_dir_all(&dir)?;
         }
         // Data dir contains secrets: 0750. With the Package Center shell PATH,
@@ -614,7 +620,10 @@ mod tests {
         };
         let cfg = Config::from_parts(None, FileConfig::default(), env).unwrap();
         assert!(cfg.secure_cookies);
-        assert_eq!(cfg.public_url.as_deref(), Some("https://astermon.example.com"));
+        assert_eq!(
+            cfg.public_url.as_deref(),
+            Some("https://astermon.example.com")
+        );
     }
 
     #[test]

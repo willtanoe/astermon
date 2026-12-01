@@ -34,13 +34,7 @@ use crate::{
 };
 
 /// Stable application ids offered by the group policy.
-pub const APP_IDS: &[&str] = &[
-    "monitor",
-    "packages",
-    "logs",
-    "controlpanel",
-    "agent",
-];
+pub const APP_IDS: &[&str] = &["monitor", "packages", "logs", "controlpanel", "agent"];
 
 /// The "Applications" folder on the desktop: lists every installed app the
 /// account may open. It is not an access-controlled surface (it only links
@@ -1334,7 +1328,7 @@ mod tests {
 
     #[test]
     fn app_defaults_only_expected_apps_are_open() {
-        assert_eq!(app_default_allowed("controlpanel"), true);
+        assert!(app_default_allowed("controlpanel"));
         for app in APP_IDS {
             let expected = matches!(*app, "monitor" | "logs" | "controlpanel");
             assert_eq!(app_default_allowed(app), expected, "default for {app}");
