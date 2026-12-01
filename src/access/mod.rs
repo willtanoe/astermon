@@ -34,12 +34,7 @@ use crate::{
 };
 
 /// Stable application ids offered by the group policy.
-pub const APP_IDS: &[&str] = &[
-    "monitor",
-    "logs",
-    "controlpanel",
-    "agent",
-];
+pub const APP_IDS: &[&str] = &["monitor", "logs", "controlpanel", "agent"];
 
 /// The "Applications" folder on the desktop: lists every installed app the
 /// account may open. It is not an access-controlled surface (it only links

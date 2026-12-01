@@ -1758,12 +1758,7 @@ async fn forced_password_change_is_enforced_server_side() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(me["user"]["mustChangePassword"], true);
     let (status, _, body) = server
-        .request(
-            "GET",
-            "/api/monitor/snapshot",
-            None,
-            gwen.headers(),
-        )
+        .request("GET", "/api/monitor/snapshot", None, gwen.headers())
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert!(body["error"]["message"]
@@ -1781,12 +1776,7 @@ async fn forced_password_change_is_enforced_server_side() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let (status, _, _) = server
-        .request(
-            "GET",
-            "/api/monitor/snapshot",
-            None,
-            gwen.headers(),
-        )
+        .request("GET", "/api/monitor/snapshot", None, gwen.headers())
         .await;
     assert_eq!(status, StatusCode::OK, "access restored after the change");
 }

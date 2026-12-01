@@ -329,7 +329,12 @@ async fn status(cfg: Config, as_json: bool) -> Result<ExitCode, Box<dyn std::err
             }))?
         );
     } else {
-        println!("{} {} ({})", astermon::NAME, VERSION, env!("ASTERMON_GIT_SHA"));
+        println!(
+            "{} {} ({})",
+            astermon::NAME,
+            VERSION,
+            env!("ASTERMON_GIT_SHA")
+        );
         println!("bind:        {addr}");
         if let Some(url) = &cfg.public_url {
             println!("public url:  {url}");

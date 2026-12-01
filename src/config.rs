@@ -206,7 +206,8 @@ impl Config {
             ));
         }
 
-        let log_level = get_str(file.log_level, "ASTERMON_LOG_LEVEL").unwrap_or_else(|| "info".into());
+        let log_level =
+            get_str(file.log_level, "ASTERMON_LOG_LEVEL").unwrap_or_else(|| "info".into());
 
         let db_max_connections =
             parse_env_num(&env, "ASTERMON_DB_MAX_CONNECTIONS", file.db_max_connections)?
@@ -224,8 +225,9 @@ impl Config {
                     .is_some_and(|u| u.starts_with("https://"))
             });
 
-        let job_concurrency = parse_env_num(&env, "ASTERMON_JOB_CONCURRENCY", file.job_concurrency)?
-            .unwrap_or(DEFAULT_JOB_CONCURRENCY);
+        let job_concurrency =
+            parse_env_num(&env, "ASTERMON_JOB_CONCURRENCY", file.job_concurrency)?
+                .unwrap_or(DEFAULT_JOB_CONCURRENCY);
         if !(1..=8).contains(&job_concurrency) {
             return Err(ConfigError::Invalid(
                 "job_concurrency must be between 1 and 8".into(),
@@ -235,9 +237,12 @@ impl Config {
         // Safe default: the first-run web setup requires an operator-generated
         // token unless an operator explicitly opts out. This prevents the first
         // visitor of a public deployment from taking over the installation.
-        let setup_token_required =
-            parse_env_bool(&env, "ASTERMON_SETUP_TOKEN_REQUIRED", file.setup_token_required)?
-                .unwrap_or(true);
+        let setup_token_required = parse_env_bool(
+            &env,
+            "ASTERMON_SETUP_TOKEN_REQUIRED",
+            file.setup_token_required,
+        )?
+        .unwrap_or(true);
 
         let trust_forwarded_headers = parse_env_bool(
             &env,
@@ -247,9 +252,7 @@ impl Config {
         .unwrap_or(!trusted_proxies.is_empty());
 
         if data_dir.as_os_str().is_empty() {
-            return Err(ConfigError::Invalid(
-                "data_dir must not be empty".into(),
-            ));
+            return Err(ConfigError::Invalid("data_dir must not be empty".into()));
         }
 
         Ok(Self {
@@ -272,6 +275,9 @@ impl Config {
     pub fn db_path(&self) -> PathBuf {
         self.data_dir.join("astermon.db")
     }
+    pub fn backup_dir(&self) -> PathBuf {
+        self.data_dir.join("backups")
+    }
     pub fn apps_dir(&self) -> PathBuf {
         self.data_dir.join("apps")
     }
@@ -282,7 +288,7 @@ impl Config {
     /// Create all directories with restrictive permissions where possible.
     pub fn ensure_dirs(&self) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
-        for dir in [self.data_dir.clone(), self.apps_dir()] {
+        for dir in [self.data_dir.clone(), self.backup_dir(), self.apps_dir()] {
             std::fs::create_dir_all(&dir)?;
         }
         let _ = std::fs::set_permissions(&self.data_dir, std::fs::Permissions::from_mode(0o750));
@@ -480,7 +486,10 @@ mod tests {
         };
         let cfg = Config::from_parts(None, FileConfig::default(), env).unwrap();
         assert!(cfg.secure_cookies);
-        assert_eq!(cfg.public_url.as_deref(), Some("https://astermon.example.com"));
+        assert_eq!(
+            cfg.public_url.as_deref(),
+            Some("https://astermon.example.com")
+        );
     }
 
     #[test]
