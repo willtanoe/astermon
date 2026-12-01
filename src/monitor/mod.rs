@@ -30,7 +30,6 @@ pub const HISTORY_CAPACITY: usize = 720;
 pub const DEFAULT_HISTORY_POINTS: usize = 120;
 /// A sample is "fresh" while it is younger than this many intervals.
 const FRESH_INTERVAL_MULTIPLIER: u32 = 3;
-const CONTAINER_STATS_INTERVAL: Duration = Duration::from_secs(15);
 /// Maximum disks reported in one snapshot.
 const MAX_DISKS: usize = 64;
 
@@ -147,10 +146,6 @@ struct Inner {
     history: SampleHistory,
     latest: Option<Value>,
     last_sample_at: Option<Instant>,
-    containers: Vec<Value>,
-    containers_available: bool,
-    containers_reason: Option<String>,
-    last_containers_at: Option<Instant>,
 }
 
 /// Process-wide resource sampler.
@@ -171,10 +166,6 @@ impl Monitor {
                 history: SampleHistory::new(HISTORY_CAPACITY),
                 latest: None,
                 last_sample_at: None,
-                containers: Vec::new(),
-                containers_available: false,
-                containers_reason: None,
-                last_containers_at: None,
             }),
         }))
     }
@@ -200,17 +191,6 @@ impl Monitor {
     /// Latest snapshot, if the sampler has produced one.
     pub fn latest(&self) -> Option<Value> {
         self.lock().latest.clone()
-    }
-
-    /// Container samples from the latest snapshot (empty when Docker is
-    /// disabled or the worker is unavailable).
-    pub fn containers(&self) -> Value {
-        let inner = self.lock();
-        json!({
-            "available": inner.containers_available,
-            "reason": inner.containers_reason,
-            "containers": inner.containers,
-        })
     }
 
     /// Return the history for one metric as a chart-friendly series.
@@ -250,44 +230,9 @@ impl Monitor {
             collect_host(&mut inner)
         };
 
-        // Phase 2: container stats (may await the worker; never while holding
-        // the lock). `docker stats` can take seconds while the daemon is busy, so
-        // it is collected at most every CONTAINER_STATS_INTERVAL; other samples
-        // reuse the last values instead of queueing more worker requests.
-        let (containers, docker_ok, docker_reason) = {
-            let due = {
-                let inner = self.lock();
-                inner
-                    .last_containers_at
-                    .map(|at| at.elapsed() >= CONTAINER_STATS_INTERVAL)
-                    .unwrap_or(true)
-            };
-            if due {
-                let result = self.collect_containers().await;
-                self.lock().last_containers_at = Some(Instant::now());
-                result
-            } else {
-                let inner = self.lock();
-                (
-                    inner.containers.clone(),
-                    inner.containers_available,
-                    inner.containers_reason.clone(),
-                )
-            }
-        };
-
-        // Phase 3: compose the snapshot and store it.
+        // Compose the snapshot and store it.
         let mut inner = self.lock();
-        inner.containers = containers.clone();
-        inner.containers_available = docker_ok;
-        inner.containers_reason = docker_reason.clone();
-        let snapshot = build_snapshot(
-            &host,
-            &containers,
-            docker_ok,
-            docker_reason,
-            self.interval_secs,
-        );
+        let snapshot = build_snapshot(&host, self.interval_secs);
         inner.latest = Some(snapshot.clone());
         inner.last_sample_at = Some(Instant::now());
         let point = SamplePoint {
@@ -306,14 +251,6 @@ impl Monitor {
         };
         inner.history.push(point);
         snapshot
-    }
-
-    async fn collect_containers(&self) -> (Vec<Value>, bool, Option<String>) {
-        (
-            Vec::new(),
-            false,
-            Some("Docker integration has been removed".to_string()),
-        )
     }
 }
 
@@ -524,57 +461,7 @@ pub fn is_hidden_disk(mount: &str, filesystem: &str) -> bool {
     })
 }
 
-/// Remove container inventory from a monitor snapshot for accounts that are
-/// neither administrators nor allowed to use Applications.
-///
-/// The process-wide sampler publishes one shared snapshot; the SSE handler and
-/// the REST handlers call this per authenticated user so only authorized
-/// accounts see host-wide container names/ids. Disks are filtered at sampling
-/// time for everyone (see [`is_hidden_disk`]).
-pub fn redact_for(user_can_see_containers: bool, snapshot: &Value) -> Value {
-    if user_can_see_containers {
-        return snapshot.clone();
-    }
-    let Some(object) = snapshot.as_object() else {
-        return snapshot.clone();
-    };
-    let mut out = object.clone();
-    out.insert("containers".to_string(), Value::Array(Vec::new()));
-    out.insert("containersRestricted".to_string(), Value::Bool(true));
-    // The docker component detail can contain worker socket paths / daemon
-    // errors; keep only the availability category for restricted accounts.
-    if let Some(components) = out.get_mut("components").and_then(Value::as_array_mut) {
-        for component in components.iter_mut() {
-            let Some(component) = component.as_object_mut() else {
-                continue;
-            };
-            if component.get("id").and_then(Value::as_str) != Some("docker") {
-                continue;
-            }
-            let status = component
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown")
-                .to_string();
-            component.insert(
-                "detail".to_string(),
-                Value::String(match status.as_str() {
-                    "ok" => "available".to_string(),
-                    _ => "unavailable".to_string(),
-                }),
-            );
-        }
-    }
-    Value::Object(out)
-}
-
-fn build_snapshot(
-    host: &HostSample,
-    containers: &[Value],
-    docker_ok: bool,
-    docker_reason: Option<String>,
-    interval_secs: u64,
-) -> Value {
+fn build_snapshot(host: &HostSample, interval_secs: u64) -> Value {
     let ts = now_ms();
     if host.unavailable {
         return json!({
@@ -585,8 +472,7 @@ fn build_snapshot(
             "host": Value::Null,
             "disks": [],
             "network": Value::Null,
-            "containers": [],
-            "components": component_health(host, false, docker_ok, docker_reason),
+            "components": component_health(host, false),
         });
     }
     json!({
@@ -615,17 +501,11 @@ fn build_snapshot(
             "rxTotal": host.rx_total,
             "txTotal": host.tx_total,
         },
-        "containers": containers,
-        "components": component_health(host, true, docker_ok, docker_reason),
+        "components": component_health(host, true),
     })
 }
 
-fn component_health(
-    host: &HostSample,
-    host_ok: bool,
-    _docker_ok: bool,
-    _docker_reason: Option<String>,
-) -> Vec<Value> {
+fn component_health(host: &HostSample, host_ok: bool) -> Vec<Value> {
     let failure = |id: &str| {
         host.failures
             .iter()
@@ -774,10 +654,6 @@ mod tests {
                 history,
                 latest: None,
                 last_sample_at: None,
-                containers: Vec::new(),
-                containers_available: false,
-                containers_reason: None,
-                last_containers_at: None,
             }),
         }
     }
@@ -884,7 +760,7 @@ mod tests {
         assert!(snapshot["host"]["memoryTotal"].as_u64().unwrap() > 0);
         assert!(snapshot["disks"].is_array());
         assert!(snapshot["network"]["rxTotal"].as_u64().is_some());
-        assert!(snapshot["containers"].as_array().unwrap().is_empty());
+        assert!(snapshot.get("containers").is_none());
         assert!(monitor.is_fresh());
         assert!(monitor.latest().is_some());
 
@@ -894,10 +770,6 @@ mod tests {
         assert_eq!(second["unavailable"], false);
         let history = monitor.history("cpu", 10).await.unwrap();
         assert_eq!(history["points"].as_array().unwrap().len(), 2);
-        // Containers unavailable without Docker: empty, with a reason.
-        let containers = monitor.containers();
-        assert_eq!(containers["available"], false);
-        assert!(containers["containers"].as_array().unwrap().is_empty());
     }
 
     #[test]
@@ -907,7 +779,7 @@ mod tests {
             reason: Some("cannot read /proc".into()),
             ..HostSample::default()
         };
-        let snapshot = build_snapshot(&unreachable, &[], false, Some("disabled".into()), 5);
+        let snapshot = build_snapshot(&unreachable, 5);
         assert_eq!(snapshot["unavailable"], true);
         assert_eq!(snapshot["reason"], "cannot read /proc");
         assert!(snapshot["host"].is_null());
@@ -951,40 +823,5 @@ mod tests {
                 "should be visible: {mount:?} {filesystem:?}"
             );
         }
-    }
-
-    #[test]
-    fn redact_for_hides_container_inventory_for_restricted_accounts() {
-        let snapshot = json!({
-            "ts": 1,
-            "containers": [
-                {"id": "0123456789ab", "name": "other-project-db-1"},
-            ],
-            "components": [
-                {"id": "docker", "name": "Docker", "status": "disabled",
-                 "detail": "socket /run/astermon/worker.sock is missing"},
-            ],
-            "host": {"cpuCores": 4},
-        });
-        let restricted = redact_for(false, &snapshot);
-        assert_eq!(restricted["containers"], json!([]));
-        assert_eq!(restricted["containersRestricted"], json!(true));
-        assert_eq!(
-            restricted["components"][0]["detail"], "unavailable",
-            "worker socket paths must not leak to restricted accounts"
-        );
-        assert_eq!(restricted["host"]["cpuCores"], 4, "host metrics stay");
-
-        let admin = redact_for(true, &snapshot);
-        assert_eq!(admin["containers"][0]["name"], "other-project-db-1");
-        assert!(admin.get("containersRestricted").is_none());
-        assert!(admin["components"][0]["detail"]
-            .as_str()
-            .unwrap()
-            .contains("/run/astermon"));
-
-        // Degenerate inputs never panic.
-        assert_eq!(redact_for(false, &json!(null)), json!(null));
-        assert_eq!(redact_for(true, &json!("text")), json!("text"));
     }
 }

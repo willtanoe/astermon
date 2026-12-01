@@ -611,7 +611,6 @@ async fn metrics_is_not_public() {
     for path in [
         "/api/monitor/snapshot",
         "/api/monitor/history",
-        "/api/monitor/containers",
         "/api/events",
         "/api/system/components",
     ] {

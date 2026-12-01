@@ -1,5 +1,4 @@
-//! Resource monitor API: latest snapshot, bounded history series and container
-//! resource samples.
+//! Resource monitor API: latest snapshot and bounded history series.
 //!
 //! These endpoints are available to every authenticated user (the dashboard is
 //! read-only monitoring data); no administrative role is required.
@@ -23,28 +22,12 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/monitor/snapshot", get(snapshot))
         .route("/api/monitor/history", get(history))
-        .route("/api/monitor/containers", get(containers))
 }
 
 #[derive(Debug, Deserialize)]
 pub struct HistoryQuery {
     pub metric: Option<String>,
     pub points: Option<String>,
-}
-
-/// May this account see host-wide container inventory?
-///
-/// Only administrators and accounts allowed to use Applications may see
-/// container names/ids; everyone else still gets host metrics (the monitor
-/// itself stays available by default).
-pub async fn can_see_containers(state: &AppState, user: &AuthUser) -> bool {
-    if user.is_admin() {
-        return true;
-    }
-    crate::access::app_access(&state.db, user, "applications")
-        .await
-        .map(|access| access.allowed)
-        .unwrap_or(false)
 }
 
 /// Validate the requested history metric. Kept separate so it can be unit
@@ -62,13 +45,12 @@ pub fn parse_metric(metric: Option<&str>) -> AppResult<&'static str> {
 
 /// GET /api/monitor/snapshot — latest sample, sampling on demand if the
 /// maintenance timer has not produced one yet.
-pub async fn snapshot(State(state): State<AppState>, user: AuthUser) -> Json<Value> {
-    let can_see_containers = can_see_containers(&state, &user).await;
+pub async fn snapshot(State(state): State<AppState>, _user: AuthUser) -> Json<Value> {
     let snapshot = match state.monitor.latest() {
         Some(snapshot) => snapshot,
         None => state.monitor.sample().await,
     };
-    Json(crate::monitor::redact_for(can_see_containers, &snapshot))
+    Json(snapshot)
 }
 
 /// GET /api/monitor/history?metric=cpu|mem|net&points=120
@@ -91,37 +73,11 @@ pub async fn history(
     Ok(Json(series))
 }
 
-/// GET /api/monitor/containers — container resource samples. Returns an empty
-/// list (with a reason) when Docker is disabled or the worker is unavailable.
-pub async fn containers(State(state): State<AppState>, user: AuthUser) -> Json<Value> {
-    let can_see_containers = can_see_containers(&state, &user).await;
-    let mut body = state.monitor.containers();
-    if let Some(snapshot) = state.monitor.latest() {
-        if let Some(object) = body.as_object_mut() {
-            object.insert("ts".to_string(), snapshot["ts"].clone());
-            object.insert(
-                "docker".to_string(),
-                snapshot["components"]
-                    .as_array()
-                    .and_then(|components| {
-                        components
-                            .iter()
-                            .find(|component| component["id"] == "docker")
-                            .cloned()
-                    })
-                    .unwrap_or(Value::Null),
-            );
-        }
-    }
-    Json(crate::monitor::redact_for(can_see_containers, &body))
-}
-
 /// Small endpoint summary used by tests and documentation tooling.
 pub fn endpoint_list() -> Value {
     json!([
         "GET /api/monitor/snapshot",
-        "GET /api/monitor/history?metric=cpu|mem|net&points=120",
-        "GET /api/monitor/containers"
+        "GET /api/monitor/history?metric=cpu|mem|net&points=120"
     ])
 }
 
@@ -183,7 +139,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn snapshot_history_and_containers_respond() {
+    async fn snapshot_and_history_respond() {
         let dir = tempfile::tempdir().unwrap();
         let state = AppState::new(test_config(dir.path())).await.unwrap();
 
@@ -195,17 +151,13 @@ mod tests {
         assert!(body["host"].is_object());
         assert!(body["host"]["cpuCores"].as_u64().unwrap() >= 1);
         assert_eq!(body["unavailable"], false);
-        // Administrators keep the full container inventory payload.
-        assert!(body.get("containersRestricted").is_none(), "{body}");
+        assert!(body.get("containers").is_none(), "{body}");
 
-        // A regular account (no Applications grant) gets host metrics only.
         let response = snapshot(State(state.clone()), normal_user())
             .await
             .into_response();
         let body = body_json(response).await;
         assert!(body["host"].is_object());
-        assert_eq!(body["containers"], json!([]));
-        assert_eq!(body["containersRestricted"], json!(true));
 
         let response = history(
             State(state.clone()),
@@ -234,23 +186,5 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
-
-        let response = containers(State(state.clone()), admin())
-            .await
-            .into_response();
-        assert_eq!(response.status(), axum::http::StatusCode::OK);
-        let body = body_json(response).await;
-        assert_eq!(body["available"], false);
-        assert!(body["containers"].as_array().unwrap().is_empty());
-        assert!(body["reason"].as_str().is_some());
-        assert!(body.get("containersRestricted").is_none(), "{body}");
-
-        // Restricted accounts get an empty inventory plus the marker.
-        let response = containers(State(state.clone()), normal_user())
-            .await
-            .into_response();
-        let body = body_json(response).await;
-        assert_eq!(body["containers"], json!([]));
-        assert_eq!(body["containersRestricted"], json!(true));
     }
 }

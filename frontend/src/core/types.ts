@@ -283,12 +283,6 @@ export interface MonitorNetwork {
   txTotal: number;
 }
 
-export interface ContainerMetric {
-  name: string;
-  cpuPercent: number;
-  memoryBytes: number;
-}
-
 export interface ComponentHealth {
   id: string;
   name: string;
@@ -303,7 +297,6 @@ export interface MonitorSnapshot {
   host?: MonitorHost;
   disks?: MonitorDisk[];
   network?: MonitorNetwork;
-  containers?: ContainerMetric[];
   components?: ComponentHealth[];
   intervalSecs?: number;
 }
