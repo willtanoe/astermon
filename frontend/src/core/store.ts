@@ -16,19 +16,14 @@ export interface AppState {
   siteName: string;
   version: string;
   loginMessage: string;
-  maxUploadBytes: number;
   theme: Theme;
   themePreference: ThemePreference;
   sessionExpiresAt: number;
 }
 
 const DEFAULT_FEATURES: Features = {
-  docker: false,
-  apps: false,
-  backup: false,
   monitor: true,
   activityLogs: true,
-  fileStation: true,
 };
 
 const THEME_KEY = "astermon.theme";
@@ -51,7 +46,6 @@ export class Store {
       siteName: "Astermon",
       version: "",
       loginMessage: "",
-      maxUploadBytes: 10 * 1024 * 1024 * 1024,
       theme: resolveTheme(preference),
       themePreference: preference,
       sessionExpiresAt: 0,

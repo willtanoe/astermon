@@ -34,7 +34,6 @@ impl TestServer {
             None,
             FileConfig {
                 data_dir: Some(dir.path().join("data")),
-                storage_dir: Some(dir.path().join("storage")),
                 public_url: Some("https://astermon.test".into()),
                 secure_cookies: Some(false),
                 setup_token_required: Some(true),
@@ -138,36 +137,6 @@ impl TestServer {
             csrf,
             user_id,
         }
-    }
-
-    /// Send a raw request body (uploads/downloads) through the real router.
-    async fn request_raw(
-        &self,
-        method: &str,
-        path: &str,
-        body: Vec<u8>,
-        content_type: &str,
-        headers: HeaderMap,
-    ) -> (StatusCode, Vec<u8>) {
-        let mut builder = Request::builder()
-            .method(method)
-            .uri(path)
-            .header(header::CONTENT_TYPE, content_type)
-            .header(header::CONTENT_LENGTH, body.len());
-        for (key, value) in headers.iter() {
-            builder = builder.header(key, value);
-        }
-        let request = builder.body(Body::from(body)).expect("request");
-        let response = self.app.clone().oneshot(request).await.expect("response");
-        let status = response.status();
-        let bytes = response
-            .into_body()
-            .collect()
-            .await
-            .expect("body")
-            .to_bytes()
-            .to_vec();
-        (status, bytes)
     }
 }
 
@@ -295,9 +264,9 @@ async fn login_sets_cookie_and_requires_csrf_for_mutations() {
     // Mutating without the CSRF header is rejected.
     let (status, _, _) = server
         .request(
-            "POST",
-            "/api/files/mkdir",
-            Some(json!({"path": "/demo"})),
+            "PUT",
+            "/api/appearance",
+            Some(json!({"theme": "dark"})),
             session.headers(),
         )
         .await;
@@ -308,9 +277,9 @@ async fn login_sets_cookie_and_requires_csrf_for_mutations() {
     wrong.insert("x-csrf-token", "deadbeef".parse().expect("header"));
     let (status, _, _) = server
         .request(
-            "POST",
-            "/api/files/mkdir",
-            Some(json!({"path": "/demo"})),
+            "PUT",
+            "/api/appearance",
+            Some(json!({"theme": "dark"})),
             wrong,
         )
         .await;
@@ -326,7 +295,7 @@ async fn unauthenticated_api_requests_are_rejected() {
         ("GET", "/api/logs"),
         ("GET", "/api/settings"),
         ("GET", "/api/system/info"),
-        ("GET", "/api/files"),
+        ("GET", "/api/monitor/snapshot"),
     ] {
         let (status, _, _) = server.request(method, path, None, HeaderMap::new()).await;
         assert_eq!(
@@ -433,7 +402,6 @@ async fn role_enforcement_and_user_management() {
     for (method, path, body) in [
         ("GET", "/api/users", None),
         ("GET", "/api/settings", None),
-        ("GET", "/api/backups", None),
         ("GET", "/api/system/info", None),
     ] {
         let (status, _, _) = server.request(method, path, body, alice.headers()).await;
@@ -469,7 +437,6 @@ async fn role_enforcement_and_user_management() {
     let bob_id = body["id"].as_i64().expect("bob id");
     assert_eq!(body["username"], "bob");
     assert_eq!(body["quotaBytes"], 1024 * 1024 * 100);
-    assert!(server.state.config.home_for("bob").is_dir());
 
     // Duplicate usernames are rejected.
     let (status, _, _) = server
@@ -603,7 +570,6 @@ async fn system_info_and_components_report_real_data() {
     assert!(body["host"]["hostname"]
         .as_str()
         .is_some_and(|h| !h.is_empty()));
-    assert!(body["storage"]["available"].as_bool().is_some());
 
     let (status, _, body) = server
         .request("GET", "/api/system/components", None, admin.headers())
@@ -613,87 +579,6 @@ async fn system_info_and_components_report_real_data() {
     assert!(components
         .iter()
         .any(|c| c["id"] == "database" && c["status"] == "ok"));
-}
-
-#[tokio::test]
-async fn backup_roundtrip_through_api() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/backups",
-            Some(json!({"scope": ["db", "config"], "note": "e2e test"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "backup start failed: {body}");
-    let job_id = body["jobId"].as_str().expect("job id").to_string();
-
-    // Wait for the background job.
-    let mut job = Value::Null;
-    for _ in 0..100 {
-        let (_, _, value) = server
-            .request("GET", &format!("/api/jobs/{job_id}"), None, admin.headers())
-            .await;
-        job = value;
-        match job["status"].as_str() {
-            Some("done") => break,
-            Some("failed") | Some("cancelled") => panic!("backup job failed: {job}"),
-            _ => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
-        }
-    }
-    assert_eq!(job["status"], "done", "backup job did not finish: {job}");
-
-    let (status, _, list) = server
-        .request("GET", "/api/backups", None, admin.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{list}");
-    let items = list["items"].as_array().expect("items");
-    assert_eq!(items.len(), 1, "backup not listed: {list}");
-    let backup_id = items[0]["id"].as_str().expect("backup id").to_string();
-    assert!(items[0]["sha256"].as_str().is_some_and(|s| s.len() == 64));
-
-    let (status, _, verify) = server
-        .request(
-            "POST",
-            &format!("/api/backups/{backup_id}/verify"),
-            Some(json!({})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{verify}");
-    assert_eq!(verify["ok"], true, "verification failed: {verify}");
-
-    let (status, _, guide) = server
-        .request(
-            "GET",
-            &format!("/api/backups/restore-guide?backupId={backup_id}"),
-            None,
-            admin.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(guide["steps"].as_array().is_some_and(|s| s.len() >= 4));
-
-    // Delete removes the row.
-    let (status, _, _) = server
-        .request(
-            "DELETE",
-            &format!("/api/backups/{backup_id}"),
-            None,
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let (_, _, list) = server
-        .request("GET", "/api/backups", None, admin.headers())
-        .await;
-    assert_eq!(list["items"].as_array().map(Vec::len), Some(0));
 }
 
 #[tokio::test]
@@ -715,67 +600,6 @@ async fn setup_is_disabled_after_first_admin() {
         )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-}
-
-#[tokio::test]
-async fn terminal_is_for_administrators_and_off_until_enabled() {
-    // No helper at this address: the Terminal reads as off.
-    std::env::set_var(
-        "ASTERMON_TERMINAL_SOCKET",
-        "/nonexistent/astermon-terminal-test.sock",
-    );
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let alice = server.login("alice", USER_PASSWORD).await;
-
-    for (method, path) in [
-        ("GET", "/api/terminal"),
-        ("GET", "/api/terminal/ws"),
-        ("DELETE", "/api/terminal/sessions/0123456789abcdef"),
-    ] {
-        let (status, _, _) = server.request(method, path, None, alice.headers()).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} for a user");
-        let (status, _, _) = server.request(method, path, None, HeaderMap::new()).await;
-        assert_eq!(
-            status,
-            StatusCode::UNAUTHORIZED,
-            "{method} {path} signed out"
-        );
-    }
-
-    let (status, _, body) = server
-        .request("GET", "/api/terminal", None, admin.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["available"], false);
-    assert_eq!(body["reason"], "off");
-    assert_eq!(body["enableCommand"], "sudo astermon terminal enable");
-    // (Cross-site WebSockets: `api::terminal::same_origin`, unit tested.)
-
-    // An administrator grants Terminal to alice: she gets a sandbox, which
-    // needs Docker (not running here).
-    let alice_id = server.user_id("alice").await;
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{alice_id}/access-rules"),
-            Some(json!({"folderRules": [], "appRules": [{"appId": "terminal", "rule": "allow"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let (status, _, body) = server
-        .request("GET", "/api/terminal", None, alice.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["mode"], "sandbox");
-    assert_eq!(body["available"], false);
-    assert_eq!(body["reason"], "docker");
-    assert_eq!(body.get("enableCommand"), None);
 }
 
 #[tokio::test]
@@ -1208,19 +1032,6 @@ async fn drain_events(
 // User groups & access policy
 // ---------------------------------------------------------------------------
 
-async fn create_share(server: &TestServer, admin: &Session, name: &str) -> Value {
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/shares",
-            Some(json!({"name": name, "description": format!("{name} share")})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "create share {name}: {body}");
-    body
-}
-
 #[tokio::test]
 async fn groups_crud_membership_events_and_delete_retention() {
     use astermon::events::EventScope;
@@ -1236,7 +1047,6 @@ async fn groups_crud_membership_events_and_delete_retention() {
     let admin = server.login("admin", ADMIN_PASSWORD).await;
     let alice = server.login("alice", USER_PASSWORD).await;
     let bob = server.login("bob", "Bob-Password-123!").await;
-    let _projects = create_share(&server, &admin, "Projects").await;
 
     let mut rx = server.state.events.subscribe();
     let (status, _, body) = server
@@ -1247,8 +1057,7 @@ async fn groups_crud_membership_events_and_delete_retention() {
                 "name": "Project Editors",
                 "description": "Writes into Projects",
                 "members": [alice.user_id, bob.user_id],
-                "folderRules": [{"shareName": "Projects", "rule": "write"}],
-                "appRules": [{"appId": "files", "rule": "allow"}]
+                "appRules": [{"appId": "logs", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -1256,11 +1065,9 @@ async fn groups_crud_membership_events_and_delete_retention() {
     assert_eq!(status, StatusCode::OK, "create group: {body}");
     let group_id = body["id"].as_i64().expect("group id");
     assert_eq!(body["memberCount"], 2);
-    assert_eq!(body["folderRuleCount"], 1);
+    assert_eq!(body["folderRuleCount"], 0);
     assert_eq!(body["appRuleCount"], 1);
     assert_eq!(body["members"][0]["username"], "alice");
-    assert_eq!(body["folderRules"][0]["shareName"], "Projects");
-    assert_eq!(body["folderRules"][0]["rule"], "write");
 
     let events = drain_events(&mut rx, std::time::Duration::from_millis(400)).await;
     let group_event = events
@@ -1304,8 +1111,7 @@ async fn groups_crud_membership_events_and_delete_retention() {
                 "name": "Editorial",
                 "description": "Renamed group",
                 "members": [alice.user_id],
-                "folderRules": [{"shareName": "Projects", "rule": "read"}],
-                "appRules": [{"appId": "files", "rule": "allow"}]
+                "appRules": [{"appId": "logs", "rule": "none"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -1314,7 +1120,6 @@ async fn groups_crud_membership_events_and_delete_retention() {
     assert_eq!(renamed["id"], group_id, "group id is stable across rename");
     assert_eq!(renamed["name"], "Editorial");
     assert_eq!(renamed["members"].as_array().unwrap().len(), 1);
-    assert_eq!(renamed["folderRules"].as_array().unwrap().len(), 1);
 
     // Membership endpoints.
     let (status, _, memberships) = server
@@ -1355,22 +1160,20 @@ async fn groups_crud_membership_events_and_delete_retention() {
             "PUT",
             &format!("/api/users/{}/access-rules", bob.user_id),
             Some(json!({
-                "folderRules": [{"shareName": "Projects", "rule": "none"}],
-                "appRules": [{"appId": "backup", "rule": "allow"}]
+                "appRules": [{"appId": "packages", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "direct rules: {direct}");
-    assert_eq!(direct["folderRules"][0]["rule"], "none");
-    assert_eq!(direct["appRules"][0]["appId"], "backup");
+    assert_eq!(direct["appRules"][0]["appId"], "packages");
 
     // Invalid policy input is rejected.
     let (status, _, _) = server
         .request(
             "PUT",
             &format!("/api/groups/{group_id}"),
-            Some(json!({"name": "Broken", "folderRules": [{"shareName": "Projects", "rule": "read-write"}]})),
+            Some(json!({"name": "Broken", "appRules": [{"appId": "logs", "rule": "read-write"}]})),
             admin.headers_with_csrf(),
         )
         .await;
@@ -1385,7 +1188,7 @@ async fn groups_crud_membership_events_and_delete_retention() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    // Delete reports the impact and keeps users/shares/files.
+    // Delete reports the impact and keeps users.
     let (status, _, deleted) = server
         .request(
             "DELETE",
@@ -1397,7 +1200,6 @@ async fn groups_crud_membership_events_and_delete_retention() {
     assert_eq!(status, StatusCode::OK, "delete group: {deleted}");
     assert_eq!(deleted["deleted"], true);
     assert_eq!(deleted["affectedUsers"], 1);
-    assert_eq!(deleted["affectedFolderRules"], 1);
     assert_eq!(deleted["affectedAppRules"], 1);
     let (status, _, _) = server
         .request(
@@ -1413,22 +1215,6 @@ async fn groups_crud_membership_events_and_delete_retention() {
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(users["total"], 3, "users are retained after group deletion");
-    let (status, _, shares) = server
-        .request("GET", "/api/shares", None, admin.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(shares.as_array().unwrap().len(), 1);
-    assert!(server
-        .state
-        .config
-        .shared_dir()
-        .join(
-            shares[0]["path"]
-                .as_str()
-                .unwrap()
-                .trim_start_matches("/shared/")
-        )
-        .is_dir());
 
     // Audit trail.
     let actions: Vec<String> = sqlx::query_scalar(
@@ -1477,24 +1263,7 @@ async fn effective_access_precedence_and_legacy_fallback() {
     let admin = server.login("admin", ADMIN_PASSWORD).await;
     let _alice = server.login("alice", USER_PASSWORD).await;
 
-    let _projects = create_share(&server, &admin, "Projects").await;
-    let finance = create_share(&server, &admin, "Finance").await;
-    let _archive = create_share(&server, &admin, "Archive").await;
-    let finance_id = finance["id"].as_str().unwrap().to_string();
-
-    // Legacy ACL: alice is a read member of Finance (pre-groups behaviour).
-    let (status, _, _) = server
-        .request(
-            "PATCH",
-            &format!("/api/shares/{finance_id}"),
-            Some(json!({"members": [{"userId": _alice.user_id, "perms": "read"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-
     let alice_id = _alice.user_id;
-    // Viewers: read Projects + explicit deny on Finance. Editors: write Projects.
     let (status, _, viewers) = server
         .request(
             "POST",
@@ -1502,10 +1271,7 @@ async fn effective_access_precedence_and_legacy_fallback() {
             Some(json!({
                 "name": "Project Viewers",
                 "members": [alice_id],
-                "folderRules": [
-                    {"shareName": "Projects", "rule": "read"},
-                    {"shareName": "Finance", "rule": "none"}
-                ]
+                "appRules": [{"appId": "monitor", "rule": "none"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -1518,8 +1284,10 @@ async fn effective_access_precedence_and_legacy_fallback() {
             Some(json!({
                 "name": "Project Editors",
                 "members": [alice_id],
-                "folderRules": [{"shareName": "Projects", "rule": "write"}],
-                "appRules": [{"appId": "applications", "rule": "allow"}]
+                "appRules": [
+                    {"appId": "packages", "rule": "allow"},
+                    {"appId": "monitor", "rule": "allow"}
+                ]
             })),
             admin.headers_with_csrf(),
         )
@@ -1527,76 +1295,6 @@ async fn effective_access_precedence_and_legacy_fallback() {
     assert_eq!(status, StatusCode::OK, "{editors}");
 
     let body = effective_access_for(&server, &admin, alice_id).await;
-    let folders = body["folders"].as_array().unwrap();
-    let find = |name: &str| {
-        folders
-            .iter()
-            .find(|folder| folder["shareName"] == name)
-            .unwrap_or_else(|| panic!("missing folder {name}: {folders:?}"))
-    };
-    // Strongest grant wins: group read + group write => write.
-    let projects_row = find("Projects");
-    assert_eq!(projects_row["level"], "write", "{projects_row}");
-    let sources = projects_row["sources"].as_array().unwrap();
-    assert!(sources.iter().any(|source| source["kind"] == "group"
-        && source["groupName"] == "Project Editors"
-        && source["rule"] == "write"));
-    // Explicit No Access from a group beats the legacy read membership.
-    let finance_row = find("Finance");
-    assert_eq!(finance_row["level"], "none", "{finance_row}");
-    assert!(finance_row["sources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|source| source["rule"] == "none" && source["groupName"] == "Project Viewers"));
-    // No rules and no legacy membership on Archive: nothing grants access.
-    let archive_row = find("Archive");
-    assert_eq!(archive_row["level"], "none");
-    assert_eq!(archive_row["fallback"], "none");
-
-    // Direct explicit deny beats a stronger group grant.
-    let (status, _, _) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{alice_id}/access-rules"),
-            Some(json!({"folderRules": [{"shareName": "Projects", "rule": "none"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let body = effective_access_for(&server, &admin, alice_id).await;
-    let projects_row = body["folders"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|folder| folder["shareName"] == "Projects")
-        .unwrap();
-    assert_eq!(projects_row["level"], "none");
-    assert!(projects_row["sources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|source| source["kind"] == "direct" && source["rule"] == "none"));
-
-    // A direct read grant does not downgrade a stronger group write grant.
-    let (status, _, _) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{alice_id}/access-rules"),
-            Some(json!({"folderRules": [{"shareName": "Projects", "rule": "read"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let body = effective_access_for(&server, &admin, alice_id).await;
-    let projects_row = body["folders"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|folder| folder["shareName"] == "Projects")
-        .unwrap();
-    assert_eq!(projects_row["level"], "write");
-
     // Application defaults and group grants.
     let apps = body["apps"].as_array().unwrap();
     let app = |id: &str| {
@@ -1604,28 +1302,28 @@ async fn effective_access_precedence_and_legacy_fallback() {
             .find(|entry| entry["appId"] == id)
             .unwrap_or_else(|| panic!("missing app {id}: {apps:?}"))
     };
-    assert_eq!(app("files")["allowed"], true);
-    assert_eq!(app("applications")["allowed"], true);
-    assert_eq!(app("applications")["readOnly"], true);
-    assert_eq!(app("backup")["allowed"], false);
+    assert_eq!(app("monitor")["allowed"], false);
+    assert_eq!(app("packages")["allowed"], true);
+    assert_eq!(app("packages")["readOnly"], false);
+    assert_eq!(app("agent")["allowed"], false);
 
     // A direct application denial overrides the group allow.
     let (status, _, _) = server
         .request(
             "PUT",
             &format!("/api/users/{alice_id}/access-rules"),
-            Some(json!({"appRules": [{"appId": "applications", "rule": "none"}]})),
+            Some(json!({"appRules": [{"appId": "packages", "rule": "none"}]})),
             admin.headers_with_csrf(),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
     let body = effective_access_for(&server, &admin, alice_id).await;
     let apps = body["apps"].as_array().unwrap();
-    let applications = apps
+    let packages = apps
         .iter()
-        .find(|entry| entry["appId"] == "applications")
+        .find(|entry| entry["appId"] == "packages")
         .unwrap();
-    assert_eq!(applications["allowed"], false);
+    assert_eq!(packages["allowed"], false);
 }
 
 /// 0021: sign-ins to one plan (same kind, address and owner) become
@@ -1915,7 +1613,7 @@ async fn migration_0004_applies_additively_and_preserves_legacy_access() {
     let access = astermon::access::folder_access_by_name(&pool, &user, "Legacy Share")
         .await
         .expect("folder access");
-    assert_eq!(access.level, Some(astermon::storage::Perm::Write));
+    assert_eq!(access.level, Some(astermon::access::Perm::Write));
     assert_eq!(access.fallback.as_deref(), Some("legacy-acl"));
 
     // Invalid legacy share names are hidden, admins still bypass.
@@ -1931,678 +1629,8 @@ async fn migration_0004_applies_additively_and_preserves_legacy_access() {
     let admin_access = astermon::access::folder_access_by_name(&pool, &admin, "Legacy Share")
         .await
         .expect("admin access");
-    assert_eq!(admin_access.level, Some(astermon::storage::Perm::Admin));
+    assert_eq!(admin_access.level, Some(astermon::access::Perm::Admin));
     pool.close().await;
-}
-
-#[tokio::test]
-async fn group_folder_and_app_permissions_are_enforced() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    server
-        .create_user("bob", "Bob-Password-123!", Role::User)
-        .await;
-    server
-        .create_user("carol", "Carol-Password-123!", Role::User)
-        .await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let alice = server.login("alice", USER_PASSWORD).await;
-    let bob = server.login("bob", "Bob-Password-123!").await;
-    let carol = server.login("carol", "Carol-Password-123!").await;
-
-    create_share(&server, &admin, "Projects").await;
-    create_share(&server, &admin, "Finance").await;
-
-    // Project Editors: write on Projects, read on Finance (alice).
-    let (status, _, editors) = server
-        .request(
-            "POST",
-            "/api/groups",
-            Some(json!({
-                "name": "Project Editors",
-                "members": [alice.user_id],
-                "folderRules": [
-                    {"shareName": "Projects", "rule": "write"},
-                    {"shareName": "Finance", "rule": "read"}
-                ]
-            })),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{editors}");
-    // Project Viewers: read on Projects (bob).
-    let (status, _, viewers) = server
-        .request(
-            "POST",
-            "/api/groups",
-            Some(json!({
-                "name": "Project Viewers",
-                "members": [bob.user_id],
-                "folderRules": [{"shareName": "Projects", "rule": "read"}]
-            })),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{viewers}");
-    let viewers_id = viewers["id"].as_i64().expect("viewers id");
-    // Analytics Readers: read-only Applications + Backup Center (alice).
-    let (status, _, analytics) = server
-        .request(
-            "POST",
-            "/api/groups",
-            Some(json!({
-                "name": "Analytics Readers",
-                "members": [alice.user_id],
-                "appRules": [
-                    {"appId": "applications", "rule": "allow"},
-                    {"appId": "backup", "rule": "allow"}
-                ]
-            })),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{analytics}");
-
-    // Editor can upload into Projects.
-    let (status, bytes) = server
-        .request_raw(
-            "POST",
-            "/api/files/upload?dir=%2Fshared%2FProjects&name=notes.txt",
-            b"group-policy-content".to_vec(),
-            "text/plain",
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "editor upload: {}",
-        String::from_utf8_lossy(&bytes)
-    );
-
-    // Viewer can list, search, preview/download.
-    let (status, _, listing) = server
-        .request(
-            "GET",
-            "/api/files?path=%2Fshared%2FProjects&page=1&perPage=50",
-            None,
-            bob.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "viewer listing: {listing}");
-    assert!(
-        listing["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|entry| entry["name"] == "notes.txt"),
-        "viewer sees the uploaded file: {listing}"
-    );
-    let (status, download) = server
-        .request_raw(
-            "GET",
-            "/api/files/download?path=%2Fshared%2FProjects%2Fnotes.txt",
-            Vec::new(),
-            "application/octet-stream",
-            bob.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(download, b"group-policy-content");
-    let (status, _, search) = server
-        .request(
-            "GET",
-            "/api/files/search?path=%2Fshared%2FProjects&q=notes",
-            None,
-            bob.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "viewer search: {search}");
-
-    // Viewer cannot mutate.
-    for (method, path, body) in [
-        (
-            "POST",
-            "/api/files/rename",
-            json!({"path": "/shared/Projects/notes.txt", "newName": "renamed.txt"}),
-        ),
-        (
-            "POST",
-            "/api/files/mkdir",
-            json!({"path": "/shared/Projects/new"}),
-        ),
-        (
-            "POST",
-            "/api/files/delete",
-            json!({"paths": ["/shared/Projects/notes.txt"]}),
-        ),
-    ] {
-        let (status, _, denied) = server
-            .request(method, path, Some(body), bob.headers_with_csrf())
-            .await;
-        assert_eq!(
-            status,
-            StatusCode::FORBIDDEN,
-            "viewer must not mutate via {path}: {denied}"
-        );
-    }
-    let (status, _) = server
-        .request_raw(
-            "POST",
-            "/api/files/upload?dir=%2Fshared%2FProjects&name=blocked.txt",
-            b"x".to_vec(),
-            "text/plain",
-            bob.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "viewer upload denied");
-
-    // Copy requires write on the destination (viewer only reads both sides).
-    let (status, _, copy) = server
-        .request(
-            "POST",
-            "/api/files/copy",
-            Some(json!({"paths": ["/shared/Projects/notes.txt"], "destDir": "/shared/Finance"})),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert!(
-        status == StatusCode::FORBIDDEN,
-        "editor has read Finance but no write: {status} {copy}"
-    );
-    // Move requires write on both ends.
-    let (status, _, mv) = server
-        .request(
-            "POST",
-            "/api/files/move",
-            Some(json!({"paths": ["/shared/Projects/notes.txt"], "destDir": "/shared/Finance"})),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert!(
-        status == StatusCode::FORBIDDEN,
-        "move needs write on both sides: {status} {mv}"
-    );
-
-    // Carol has no rules: Projects is hidden (roots + direct path 404).
-    let (status, _, roots) = server
-        .request("GET", "/api/files/roots", None, carol.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(
-        !roots
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|root| root["path"] == "/shared/Projects"),
-        "hidden share must not be listed: {roots}"
-    );
-    let (status, _, _) = server
-        .request(
-            "GET",
-            "/api/files?path=%2Fshared%2FProjects&page=1&perPage=50",
-            None,
-            carol.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "hidden share returns 404");
-
-    // Removing the membership revokes access immediately in the signed-in session.
-    let (status, _, _) = server
-        .request(
-            "PUT",
-            &format!("/api/groups/{viewers_id}"),
-            Some(json!({"name": "Project Viewers", "members": []})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let (status, _, _) = server
-        .request(
-            "GET",
-            "/api/files?path=%2Fshared%2FProjects&page=1&perPage=50",
-            None,
-            bob.headers(),
-        )
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::NOT_FOUND,
-        "revoked membership applies immediately"
-    );
-
-    // Group app grants: read-only Application/Backup access.
-    let (status, _, apps) = server
-        .request("GET", "/api/apps?page=1&perPage=10", None, alice.headers())
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "read-only application grant lists apps: {apps}"
-    );
-    let (status, _, apps_denied) = server
-        .request("GET", "/api/apps?page=1&perPage=10", None, bob.headers())
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::FORBIDDEN,
-        "default application access denied: {apps_denied}"
-    );
-    let (status, _, backups) = server
-        .request(
-            "GET",
-            "/api/backups?page=1&perPage=10",
-            None,
-            alice.headers(),
-        )
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "read-only backup grant lists backups: {backups}"
-    );
-    let (status, _, denied) = server
-        .request(
-            "POST",
-            "/api/apps",
-            Some(json!({"name": "probe", "compose": "services: {web: {image: nginx}}"})),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::FORBIDDEN,
-        "read-only group cannot deploy: {denied}"
-    );
-
-    // Direct app denial blocks the API surface even though the default allows it.
-    let (status, _, _) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{}/access-rules", bob.user_id),
-            Some(json!({"appRules": [{"appId": "files", "rule": "none"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let (status, _, _) = server
-        .request("GET", "/api/files/roots", None, bob.headers())
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::FORBIDDEN,
-        "denied File Station blocks the API"
-    );
-
-    // SSE filtering: a denied app receives no events for that app.
-    let (status, _, _) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{}/access-rules", carol.user_id),
-            Some(json!({"appRules": [{"appId": "monitor", "rule": "none"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let request = Request::builder()
-        .method("GET")
-        .uri("/api/events")
-        .header(
-            header::COOKIE,
-            carol.cookie.parse::<axum::http::HeaderValue>().unwrap(),
-        )
-        .body(Body::empty())
-        .unwrap();
-    let response = server.app.clone().oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let seen = tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        collect_sse(response.into_body(), std::time::Duration::from_millis(1200)),
-    )
-    .await
-    .expect("sse timeout");
-    assert!(seen.contains("event: hello"), "expected hello: {seen}");
-    assert!(
-        !seen.contains("event: monitor"),
-        "denied app must not receive monitor events: {seen}"
-    );
-
-    // Allowing the app again re-enables deliveries.
-    let (status, _, _) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{}/access-rules", carol.user_id),
-            Some(json!({"appRules": []})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let request = Request::builder()
-        .method("GET")
-        .uri("/api/events")
-        .header(
-            header::COOKIE,
-            carol.cookie.parse::<axum::http::HeaderValue>().unwrap(),
-        )
-        .body(Body::empty())
-        .unwrap();
-    let response = server.app.clone().oneshot(request).await.unwrap();
-    let seen = tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        collect_sse(response.into_body(), std::time::Duration::from_millis(1200)),
-    )
-    .await
-    .expect("sse timeout");
-    assert!(
-        seen.contains("event: monitor"),
-        "restored app receives monitor events: {seen}"
-    );
-}
-
-// ---------------------------------------------------------------------------
-// Audit hardening regressions (v0.2.0 → v0.3.0)
-// ---------------------------------------------------------------------------
-
-async fn sse_frames_for(server: &TestServer, session: &Session, window_ms: u64) -> String {
-    let request = Request::builder()
-        .method("GET")
-        .uri("/api/events")
-        .header(
-            header::COOKIE,
-            session.cookie.parse::<axum::http::HeaderValue>().unwrap(),
-        )
-        .body(Body::empty())
-        .unwrap();
-    let response = server.app.clone().oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    collect_sse(
-        response.into_body(),
-        std::time::Duration::from_millis(window_ms),
-    )
-    .await
-}
-
-async fn upload_status(
-    server: &TestServer,
-    session: &Session,
-    dir: &str,
-    name: &str,
-) -> StatusCode {
-    let path = format!(
-        "/api/files/upload?dir={}&name={}",
-        urlencode(dir),
-        urlencode(name)
-    );
-    let (status, _) = server
-        .request_raw(
-            "POST",
-            &path,
-            b"fictional content".to_vec(),
-            "text/plain",
-            session.headers_with_csrf(),
-        )
-        .await;
-    status
-}
-
-fn urlencode(value: &str) -> String {
-    value
-        .bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
-/// Effective Access (admin view) must agree with what the API actually lets
-/// each fictional account do: hidden ⇔ 404, read ⇔ list 200 + upload 403,
-/// write ⇔ list 200 + upload 200 — for every (account, folder) pair, including
-/// direct-deny conflicts, legacy ACL rows and a demoted share creator (F6).
-#[tokio::test]
-async fn effective_access_matches_api_decisions_for_every_account() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    for name in ["ada", "ben", "cara", "dina", "erin"] {
-        server.create_user(name, USER_PASSWORD, Role::User).await;
-    }
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let mut sessions = Vec::new();
-    for name in ["ada", "ben", "cara", "dina", "erin"] {
-        sessions.push((name, server.login(name, USER_PASSWORD).await));
-    }
-    let id = |name: &str| {
-        sessions
-            .iter()
-            .find(|(n, _)| *n == name)
-            .map(|(_, s)| s.user_id)
-            .unwrap()
-    };
-
-    let projects = create_share(&server, &admin, "Projects").await;
-    let finance = create_share(&server, &admin, "Finance").await;
-    let _archive = create_share(&server, &admin, "Archive").await;
-    let finance_id = finance["id"].as_str().unwrap().to_string();
-    let projects_id = projects["id"].as_str().unwrap().to_string();
-
-    // Legacy ACL: erin is a write member of Finance (no group rules apply).
-    let (status, _, body) = server
-        .request(
-            "PATCH",
-            &format!("/api/shares/{finance_id}"),
-            Some(json!({"members": [{"userId": id("erin"), "perms": "write"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-
-    for (name, members, folder_rules) in [
-        (
-            "Project Editors",
-            vec![id("ada"), id("dina")],
-            json!([{"shareId": projects_id, "rule": "write"}, {"shareName": "Finance", "rule": "read"}]),
-        ),
-        (
-            "Project Viewers",
-            vec![id("ben")],
-            json!([{"shareName": "Projects", "rule": "read"}, {"shareName": "Finance", "rule": "none"}]),
-        ),
-    ] {
-        let (status, _, body) = server
-            .request(
-                "POST",
-                "/api/groups",
-                Some(json!({"name": name, "members": members, "folderRules": folder_rules})),
-                admin.headers_with_csrf(),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert!(
-            body["folderRules"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|rule| rule["shareId"].is_string() && rule["shareName"].is_string()),
-            "rules return stable ids and current names: {body}"
-        );
-    }
-    // Dina: direct No Access on Projects overrides her group write grant.
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{}/access-rules", id("dina")),
-            Some(
-                json!({"folderRules": [{"shareName": "Projects", "rule": "none"}], "appRules": []}),
-            ),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-
-    let mut checked = 0;
-    for (name, session) in &sessions {
-        let review = effective_access_for(&server, &admin, session.user_id).await;
-        assert_eq!(review["foldersAll"], 3, "{review}");
-        for folder in review["folders"].as_array().unwrap() {
-            let share = folder["shareName"].as_str().unwrap();
-            let level = folder["level"].as_str().unwrap();
-            let dir = format!("/shared/{share}");
-            let (list_status, _, _) = server
-                .request(
-                    "GET",
-                    &format!("/api/files?path={}&page=1&perPage=10", urlencode(&dir)),
-                    None,
-                    session.headers(),
-                )
-                .await;
-            let upload = upload_status(&server, session, &dir, &format!("{name}.txt")).await;
-            match level {
-                "none" => {
-                    assert_eq!(list_status, StatusCode::NOT_FOUND, "{name} {share}");
-                    assert_eq!(upload, StatusCode::NOT_FOUND, "{name} {share}");
-                }
-                "read" => {
-                    assert_eq!(list_status, StatusCode::OK, "{name} {share}");
-                    assert_eq!(upload, StatusCode::FORBIDDEN, "{name} {share}");
-                }
-                "write" | "admin" => {
-                    assert_eq!(list_status, StatusCode::OK, "{name} {share}");
-                    assert_eq!(upload, StatusCode::OK, "{name} {share}");
-                }
-                other => panic!("unexpected level {other}"),
-            }
-            checked += 1;
-        }
-    }
-    assert_eq!(checked, 15, "5 accounts × 3 folders cross-checked");
-
-    // Spot-check the expected decisions and the conflict explanation.
-    let dina = effective_access_for(&server, &admin, id("dina")).await;
-    let dina_projects = dina["folders"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|f| f["shareName"] == "Projects")
-        .unwrap()
-        .clone();
-    assert_eq!(dina_projects["level"], "none");
-    assert_eq!(dina_projects["conflict"]["deniedBy"][0]["kind"], "direct");
-    assert_eq!(
-        dina_projects["conflict"]["overriddenGrants"][0]["groupName"],
-        "Project Editors"
-    );
-    let erin = effective_access_for(&server, &admin, id("erin")).await;
-    let erin_finance = erin["folders"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|f| f["shareName"] == "Finance")
-        .unwrap()
-        .clone();
-    assert_eq!(erin_finance["level"], "write");
-    assert_eq!(erin_finance["fallback"], "legacy-acl");
-
-    // Search, level filter and pagination use the same evaluator.
-    let (status, _, page) = server
-        .request(
-            "GET",
-            &format!(
-                "/api/users/{}/effective-access?q=proj&level=all&page=1&perPage=1",
-                id("ada")
-            ),
-            None,
-            admin.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{page}");
-    assert_eq!(page["foldersTotal"], 1);
-    assert_eq!(page["folders"][0]["shareName"], "Projects");
-    assert_eq!(page["folders"][0]["level"], "write");
-    assert_eq!(
-        page["apps"].as_array().unwrap().len(),
-        11,
-        "apps always complete (Mail is the eleventh)"
-    );
-    let (_, _, none_only) = server
-        .request(
-            "GET",
-            &format!(
-                "/api/users/{}/effective-access?level=none&perPage=2",
-                id("ben")
-            ),
-            None,
-            admin.headers(),
-        )
-        .await;
-    assert_eq!(
-        none_only["foldersTotal"], 2,
-        "Finance + Archive: {none_only}"
-    );
-    assert_eq!(none_only["levelCounts"]["read"], 1);
-
-    // The caller's own view never lists hidden folders.
-    let ben = &sessions.iter().find(|(n, _)| *n == "ben").unwrap().1;
-    let (status, _, mine) = server
-        .request("GET", "/api/access/me", None, ben.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{mine}");
-    let names: Vec<&str> = mine["folders"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| f["shareName"].as_str().unwrap())
-        .collect();
-    assert_eq!(names, vec!["Projects"]);
-}
-
-/// F6: a former administrator who created a shared folder must not keep an
-/// implicit owner grant after demotion (v0.1.8 never had one).
-#[tokio::test]
-async fn demoted_share_creator_has_no_implicit_access() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server
-        .create_user("frank", USER_PASSWORD, Role::Admin)
-        .await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let frank = server.login("frank", USER_PASSWORD).await;
-    let _share = create_share(&server, &frank, "Frank Projects").await;
-
-    let (status, _, body) = server
-        .request(
-            "PATCH",
-            &format!("/api/users/{}", frank.user_id),
-            Some(json!({"role": "user"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let frank = server.login("frank", USER_PASSWORD).await;
-    let (status, _, _) = server
-        .request(
-            "GET",
-            "/api/files?path=%2Fshared%2FFrank%20Projects&page=1&perPage=10",
-            None,
-            frank.headers(),
-        )
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::NOT_FOUND,
-        "demoted creator keeps no access"
-    );
-    let review = effective_access_for(&server, &admin, frank.user_id).await;
-    assert_eq!(review["folders"][0]["level"], "none", "{review}");
-    assert_ne!(review["folders"][0]["fallback"], "owner");
 }
 
 /// F12/F13 support endpoints: searchable member pages (incl. deactivated
@@ -2626,7 +1654,6 @@ async fn group_members_page_and_deletion_impact() {
                 .id,
         );
     }
-    create_share(&server, &admin, "Projects").await;
     let (status, _, group) = server
         .request(
             "POST",
@@ -2634,8 +1661,7 @@ async fn group_members_page_and_deletion_impact() {
             Some(json!({
                 "name": "Project Editors",
                 "members": ids,
-                "folderRules": [{"shareName": "Projects", "rule": "write"}],
-                "appRules": [{"appId": "backup", "rule": "allow"}]
+                "appRules": [{"appId": "packages", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -2717,17 +1743,13 @@ async fn group_members_page_and_deletion_impact() {
         .await;
     assert_eq!(status, StatusCode::OK, "{impact}");
     assert_eq!(impact["members"], 30);
-    assert_eq!(impact["folderRules"], 1);
+    assert_eq!(impact["folderRules"], 0);
     assert_eq!(impact["appRules"], 1);
     let first = &impact["users"][0];
     let changes = first["changes"].as_array().unwrap();
-    assert!(changes.iter().any(|c| c["kind"] == "folder"
-        && c["resource"] == "Projects"
-        && c["before"] == "write"
-        && c["after"] == "none"));
     assert!(changes.iter().any(|c| c["kind"] == "app"
-        && c["resourceId"] == "backup"
-        && c["before"] == "read-only"
+        && c["resourceId"] == "packages"
+        && c["before"] == "allowed"
         && c["after"] == "none"));
     // The preview never changes anything.
     let still: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM group_members WHERE group_id = ?")
@@ -2766,12 +1788,7 @@ async fn forced_password_change_is_enforced_server_side() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(me["user"]["mustChangePassword"], true);
     let (status, _, body) = server
-        .request(
-            "GET",
-            "/api/files?path=%2F&page=1&perPage=5",
-            None,
-            gwen.headers(),
-        )
+        .request("GET", "/api/monitor/snapshot", None, gwen.headers())
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert!(body["error"]["message"]
@@ -2789,116 +1806,9 @@ async fn forced_password_change_is_enforced_server_side() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let (status, _, _) = server
-        .request(
-            "GET",
-            "/api/files?path=%2F&page=1&perPage=5",
-            None,
-            gwen.headers(),
-        )
+        .request("GET", "/api/monitor/snapshot", None, gwen.headers())
         .await;
     assert_eq!(status, StatusCode::OK, "access restored after the change");
-}
-
-/// F8 + live revocation: monitor samples delivered over SSE carry container
-/// inventory only for accounts allowed to use Applications, and a grant or
-/// revocation applies to the next sample on an already-open stream.
-#[tokio::test]
-async fn sse_monitor_container_inventory_follows_current_access() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server.create_user("hana", USER_PASSWORD, Role::User).await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let hana = server.login("hana", USER_PASSWORD).await;
-    let sample = json!({
-        "ts": 1,
-        "containers": [{"id": "c0ffee", "name": "fictional-db", "cpuPercent": 1.0}],
-        "components": []
-    });
-
-    // Open Hana's stream and read it frame by frame, waiting for specific
-    // frames instead of sleeping (deterministic under a loaded test runner).
-    let request = Request::builder()
-        .method("GET")
-        .uri("/api/events")
-        .header(
-            header::COOKIE,
-            hana.cookie.parse::<axum::http::HeaderValue>().unwrap(),
-        )
-        .body(Body::empty())
-        .unwrap();
-    let response = server.app.clone().oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let mut body = response.into_body();
-    let mut buffer = String::new();
-    async fn next_frame_matching(
-        body: &mut Body,
-        buffer: &mut String,
-        predicate: impl Fn(&str) -> bool,
-    ) -> String {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            while let Some(end) = buffer.find("\n\n") {
-                let frame = buffer[..end].to_string();
-                buffer.drain(..end + 2);
-                if predicate(&frame) {
-                    return frame;
-                }
-            }
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            assert!(!remaining.is_zero(), "timed out waiting for an SSE frame");
-            match tokio::time::timeout(remaining, body.frame()).await {
-                Ok(Some(Ok(frame))) => {
-                    if let Ok(data) = frame.into_data() {
-                        buffer.push_str(&String::from_utf8_lossy(&data));
-                    }
-                }
-                other => panic!("SSE stream ended early: {:?}", other.is_ok()),
-            }
-        }
-    }
-    let is_sample = |frame: &str| {
-        frame.contains("event: monitor")
-            && (frame.contains("\"ts\":1}") || frame.contains("\"ts\":1,"))
-    };
-    // The hello frame proves the subscription exists before publishing.
-    next_frame_matching(&mut body, &mut buffer, |f| f.contains("event: hello")).await;
-
-    // Restricted: no inventory.
-    server.state.events.publish("monitor", sample.clone());
-    let restricted = next_frame_matching(&mut body, &mut buffer, is_sample).await;
-    assert!(
-        !restricted.contains("fictional-db"),
-        "restricted sample leaked inventory: {restricted}"
-    );
-    assert!(restricted.contains("containersRestricted"));
-
-    // Grant Applications while the stream is open; the next sample includes it.
-    let (status, _, response_body) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{}/access-rules", hana.user_id),
-            Some(json!({"folderRules": [], "appRules": [{"appId": "applications", "rule": "allow"}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{response_body}");
-    next_frame_matching(&mut body, &mut buffer, |f| {
-        f.contains("event: access.changed")
-    })
-    .await;
-    server.state.events.publish("monitor", sample.clone());
-    let granted = next_frame_matching(&mut body, &mut buffer, is_sample).await;
-    assert!(
-        granted.contains("fictional-db"),
-        "grant applies to the next sample: {granted}"
-    );
-    drop(body);
-
-    // Admin streams are never redacted.
-    let admin_frames = sse_frames_for(&server, &admin, 300).await;
-    assert!(!admin_frames.contains("containersRestricted"));
 }
 
 // ---------------------------------------------------------------------------
@@ -2920,155 +1830,6 @@ async fn open_sse(server: &TestServer, session: &Session) -> Body {
     let response = server.app.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     response.into_body()
-}
-
-/// `file.changed` frames (parsed JSON payloads) found in raw SSE text.
-fn file_changed_frames(raw: &str) -> Vec<Value> {
-    raw.split("\n\n")
-        .filter(|frame| frame.lines().any(|line| line == "event: file.changed"))
-        .filter_map(|frame| {
-            let data: String = frame
-                .lines()
-                .filter_map(|line| line.strip_prefix("data: "))
-                .collect();
-            serde_json::from_str(&data).ok()
-        })
-        .collect()
-}
-
-async fn chunked_upload(server: &TestServer, session: &Session, dir: &str, name: &str) -> Value {
-    let data = b"fictional chunked minutes".to_vec();
-    let (status, _, init) = server
-        .request(
-            "POST",
-            "/api/files/upload/init",
-            Some(json!({"dir": dir, "name": name, "size": data.len()})),
-            session.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "init: {init}");
-    let upload_id = init["uploadId"].as_str().expect("upload id").to_string();
-    let (status, body) = server
-        .request_raw(
-            "POST",
-            &format!("/api/files/upload/chunk?uploadId={upload_id}&offset=0"),
-            data,
-            "application/octet-stream",
-            session.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
-    let (status, _, entry) = server
-        .request(
-            "POST",
-            &format!("/api/files/upload/complete?uploadId={upload_id}"),
-            None,
-            session.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "complete: {entry}");
-    entry
-}
-
-/// The reported workflow: a regular account with write access uploads into
-/// `Projects`; an administrator who can open the folder under the existing
-/// policy (admin bypass, no membership) must receive the update on the open
-/// stream — for plain and chunked uploads — while an account without access
-/// receives nothing, and the payload carries no audience list or the actor's
-/// permission flags.
-#[tokio::test]
-async fn shared_folder_uploads_reach_authorized_admins_over_sse() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server.create_user("ada", USER_PASSWORD, Role::User).await;
-    server.create_user("ben", USER_PASSWORD, Role::User).await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let ada = server.login("ada", USER_PASSWORD).await;
-    let ben = server.login("ben", USER_PASSWORD).await;
-    let share = create_share(&server, &admin, "Projects").await;
-    let share_id = share["id"].as_str().expect("share id").to_string();
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{}/access-rules", ada.user_id),
-            Some(json!({"folderRules": [{"shareId": share_id, "shareName": "Projects", "rule": "write"}], "appRules": []})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-
-    let admin_stream = open_sse(&server, &admin).await;
-    let ben_stream = open_sse(&server, &ben).await;
-    let ada_stream = open_sse(&server, &ada).await;
-
-    assert_eq!(
-        upload_status(&server, &ada, "/shared/Projects", "plain-notes.txt").await,
-        StatusCode::OK
-    );
-    let entry = chunked_upload(&server, &ada, "/shared/Projects", "chunked-notes.txt").await;
-    assert_eq!(entry["path"], "/shared/Projects/chunked-notes.txt");
-
-    let window = std::time::Duration::from_millis(700);
-    let (admin_raw, ben_raw, ada_raw) = tokio::join!(
-        collect_sse(admin_stream, window),
-        collect_sse(ben_stream, window),
-        collect_sse(ada_stream, window),
-    );
-    for (who, raw) in [("admin", &admin_raw), ("ada", &ada_raw)] {
-        let frames = file_changed_frames(raw);
-        for name in ["plain-notes.txt", "chunked-notes.txt"] {
-            let path = format!("/shared/Projects/{name}");
-            let frame = frames
-                .iter()
-                .find(|frame| frame["path"] == path.as_str() && frame["source"] == "api")
-                .unwrap_or_else(|| panic!("{who} did not receive {path}: {raw}"));
-            assert_eq!(frame["paths"], json!(["/shared/Projects"]));
-            assert_eq!(frame["shareId"], share_id.as_str());
-            assert_eq!(frame["userId"], ada.user_id);
-            assert!(
-                frame.get("userIds").is_none(),
-                "audience list leaked: {frame}"
-            );
-            assert!(
-                frame["entry"].get("writable").is_none(),
-                "actor flags leaked: {frame}"
-            );
-        }
-    }
-    assert!(
-        file_changed_frames(&ben_raw).is_empty() && !ben_raw.contains("Projects"),
-        "an account without access must not receive folder updates: {ben_raw}"
-    );
-
-    // A revocation applies to the very next event on an already-open stream.
-    let ada_stream = open_sse(&server, &ada).await;
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            &format!("/api/users/{}/access-rules", ada.user_id),
-            Some(json!({"folderRules": [{"shareId": share_id, "rule": "none"}], "appRules": []})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let admin_stream = open_sse(&server, &admin).await;
-    assert_eq!(
-        upload_status(&server, &admin, "/shared/Projects", "after-revoke.txt").await,
-        StatusCode::OK
-    );
-    let (admin_raw, ada_raw) = tokio::join!(
-        collect_sse(admin_stream, window),
-        collect_sse(ada_stream, window)
-    );
-    assert!(file_changed_frames(&admin_raw)
-        .iter()
-        .any(|frame| frame["path"] == "/shared/Projects/after-revoke.txt"));
-    assert!(
-        !ada_raw.contains("after-revoke.txt"),
-        "a revoked account must not receive later folder updates: {ada_raw}"
-    );
 }
 
 /// A stream opened after the server began shutting down ends immediately,
@@ -3098,17 +1859,13 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
         .create_user("admin", ADMIN_PASSWORD, Role::Admin)
         .await;
     let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let projects = create_share(&server, &admin, "Projects").await;
-    let _finance = create_share(&server, &admin, "Finance").await;
-    let projects_id = projects["id"].as_str().expect("share id").to_string();
     let (status, _, group) = server
         .request(
             "POST",
             "/api/groups",
             Some(json!({
                 "name": "Designers",
-                "folderRules": [{"shareName": "Projects", "rule": "read"}],
-                "appRules": [{"appId": "backup", "rule": "allow"}]
+                "appRules": [{"appId": "packages", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -3131,20 +1888,12 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
     for (case, extra) in [
         ("unknown group", json!({"groupIds": [group_id, 987_654]})),
         (
-            "unknown share",
-            json!({"folderRules": [{"shareName": "Missing", "rule": "read"}]}),
-        ),
-        (
-            "bad folder rule",
-            json!({"folderRules": [{"shareId": projects_id, "rule": "everything"}]}),
-        ),
-        (
             "unknown application",
             json!({"appRules": [{"appId": "rootshell", "rule": "allow"}]}),
         ),
         (
             "bad application rule",
-            json!({"appRules": [{"appId": "files", "rule": "write"}]}),
+            json!({"appRules": [{"appId": "monitor", "rule": "write"}]}),
         ),
     ] {
         let mut body = json!({"username": "erin", "password": "Erin-Password-123!"});
@@ -3156,7 +1905,6 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{case}: {response}");
         assert_eq!(user_count(&server).await, before, "{case} created a user");
-        assert!(!server.state.config.home_for("erin").exists(), "{case}");
     }
 
     let (status, _, created) = server
@@ -3171,13 +1919,9 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
                 "quotaBytes": 5 * 1024 * 1024 * 1024_i64,
                 "mustChangePassword": true,
                 "groupIds": [group_id, group_id],
-                "folderRules": [
-                    {"shareId": projects_id, "rule": "write"},
-                    {"shareName": "Finance", "rule": "none"}
-                ],
                 "appRules": [
                     {"appId": "monitor", "rule": "none"},
-                    {"appId": "files", "rule": "inherit"}
+                    {"appId": "logs", "rule": "inherit"}
                 ]
             })),
             admin.headers_with_csrf(),
@@ -3208,14 +1952,6 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
         )
         .await;
     assert_eq!(
-        rules["folderRules"],
-        json!([
-            {"shareId": rules["folderRules"][0]["shareId"], "shareName": "Finance", "rule": "none"},
-            {"shareId": projects_id, "shareName": "Projects", "rule": "write"}
-        ]),
-        "{rules}"
-    );
-    assert_eq!(
         rules["appRules"],
         json!([{"appId": "monitor", "rule": "none"}]),
         "inherit rules are not stored: {rules}"
@@ -3223,17 +1959,6 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
 
     // The new account's effective access combines the group and its own rules.
     let access = effective_access_for(&server, &admin, erin_id).await;
-    let folder = |name: &str| {
-        access["folders"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["shareName"] == name)
-            .cloned()
-            .unwrap_or_else(|| panic!("missing {name}: {access}"))
-    };
-    assert_eq!(folder("Projects")["level"], "write");
-    assert_eq!(folder("Finance")["level"], "none");
     let app = |id: &str| {
         access["apps"]
             .as_array()
@@ -3244,12 +1969,12 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
             .unwrap_or_else(|| panic!("missing app {id}: {access}"))
     };
     assert_eq!(app("monitor")["allowed"], false);
-    assert_eq!(app("backup")["allowed"], true, "granted by the group");
+    assert_eq!(app("packages")["allowed"], true, "granted by the group");
 
     // The forced password change applies at the first sign-in.
     let erin = server.login("erin", "Erin-Password-123!").await;
     let (status, _, _) = server
-        .request("GET", "/api/shares", None, erin.headers())
+        .request("GET", "/api/monitor/snapshot", None, erin.headers())
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "password change comes first");
 
@@ -3262,7 +1987,6 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
     .unwrap();
     assert!(detail.contains("mustChangePassword=true"), "{detail}");
     assert!(detail.contains("groups=[Designers]"), "{detail}");
-    assert!(detail.contains("Projects=write"), "{detail}");
     assert!(detail.contains("app:monitor=none"), "{detail}");
 
     // An account can be created disabled; it cannot sign in until enabled.
@@ -3551,7 +2275,7 @@ async fn access_decisions_are_not_shared_between_servers() {
     }
     let id = granted.user_id("alice").await;
     assert_eq!(id, other.user_id("alice").await, "same account id on both");
-    sqlx::query("INSERT INTO user_app_rules (user_id, app_id, rule) VALUES (?, 'backup', 'allow')")
+    sqlx::query("INSERT INTO user_app_rules (user_id, app_id, rule) VALUES (?, 'logs', 'none')")
         .bind(id)
         .execute(&granted.state.db)
         .await
@@ -3559,127 +2283,16 @@ async fn access_decisions_are_not_shared_between_servers() {
     astermon::access::bump_generation();
 
     let alice = granted.login("alice", USER_PASSWORD).await;
-    let (status, _, body) = granted
-        .request("GET", "/api/backups", None, alice.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    // The decision above is cached; the other server's alice has no grant.
-    let alice = other.login("alice", USER_PASSWORD).await;
-    let (status, _, _) = other
-        .request("GET", "/api/backups", None, alice.headers())
+    let (status, _, _) = granted
+        .request("GET", "/api/logs", None, alice.headers())
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-}
-
-#[tokio::test]
-async fn host_api_reads_and_writes_files_as_they_are() {
-    let server = TestServer::start().await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    let id = server.user_id("alice").await;
-    let host = astermon::apphost::host_api::routes().with_state(server.state.clone());
-    let call = |method: &str, uri: String, body: Body| {
-        let host = host.clone();
-        let request = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(body)
-            .expect("request");
-        async move {
-            let response = host.oneshot(request).await.expect("response");
-            let status = response.status();
-            let bytes = response
-                .into_body()
-                .collect()
-                .await
-                .expect("body")
-                .to_bytes();
-            (status, bytes.to_vec())
-        }
-    };
-    // Bytes that are not text, written and read back as they are.
-    let bytes: Vec<u8> = (0..=255u8).cycle().take(70_000).collect();
-    let (status, answer) = call(
-        "PUT",
-        format!("/v1/files/bytes?userId={id}&path=%2Fdocs%2Fa.bin"),
-        Body::from(bytes.clone()),
-    )
-    .await;
-    assert_eq!(
-        status,
-        StatusCode::NOT_FOUND,
-        "{}",
-        String::from_utf8_lossy(&answer)
-    );
-    let (status, _) = call(
-        "POST",
-        "/v1/files/mkdir".into(),
-        Body::from(json!({"userId": id, "path": "/docs"}).to_string()),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let (status, answer) = call(
-        "PUT",
-        format!("/v1/files/bytes?userId={id}&path=%2Fdocs%2Fa.bin"),
-        Body::from(bytes.clone()),
-    )
-    .await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "{}",
-        String::from_utf8_lossy(&answer)
-    );
-    let written: Value = serde_json::from_slice(&answer).unwrap();
-    assert_eq!(written["existed"], false);
-    assert_eq!(written["entry"]["path"], "/docs/a.bin");
-    let (status, read) = call(
-        "POST",
-        "/v1/files/bytes".into(),
-        Body::from(json!({"userId": id, "path": "/docs/a.bin"}).to_string()),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(read, bytes);
-    let (status, answer) = call(
-        "PUT",
-        format!("/v1/files/bytes?userId={id}&path=%2Fdocs%2Fa.bin"),
-        Body::from(vec![1u8, 2, 3]),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        serde_json::from_slice::<Value>(&answer).unwrap()["existed"],
-        true
-    );
-    let (_, read) = call(
-        "POST",
-        "/v1/files/bytes".into(),
-        Body::from(json!({"userId": id, "path": "/docs/a.bin"}).to_string()),
-    )
-    .await;
-    assert_eq!(read, vec![1u8, 2, 3]);
-    // Outside the account's files: refused.
-    let (status, _) = call(
-        "POST",
-        "/v1/files/bytes".into(),
-        Body::from(json!({"userId": id, "path": "/../etc/passwd"}).to_string()),
-    )
-    .await;
-    assert!(status.is_client_error(), "{status}");
-
-    assert_eq!(
-        astermon::apphost::host_api::local_url("0.0.0.0:8720".parse().unwrap()),
-        "http://127.0.0.1:8720"
-    );
-    assert_eq!(
-        astermon::apphost::host_api::local_url("[::]:9000".parse().unwrap()),
-        "http://[::1]:9000"
-    );
-    assert_eq!(
-        astermon::apphost::host_api::local_url("127.0.0.1:18748".parse().unwrap()),
-        "http://127.0.0.1:18748"
-    );
+    // The decision above is cached; the other server's alice has no denial.
+    let alice = other.login("alice", USER_PASSWORD).await;
+    let (status, _, body) = other
+        .request("GET", "/api/logs", None, alice.headers())
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 #[tokio::test]
@@ -3745,9 +2358,9 @@ async fn window_sessions_show_one_window_and_end() {
     changing.insert(header::ORIGIN, local.parse().unwrap());
     let (status, _, body) = server
         .request(
-            "POST",
-            "/api/files/mkdir",
-            Some(json!({"path": "/from-window"})),
+            "PUT",
+            "/api/appearance",
+            Some(json!({"theme": "dark"})),
             changing,
         )
         .await;
@@ -3787,1521 +2400,9 @@ async fn window_sessions_show_one_window_and_end() {
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
-#[tokio::test]
-async fn host_api_4_keeps_commands_by_run_id() {
-    let server = TestServer::start().await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    let id = server.user_id("alice").await;
-    let host = astermon::apphost::host_api::routes().with_state(server.state.clone());
-    let call = |method: &str, uri: &str, body: Value| {
-        let host = host.clone();
-        let request = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(body.to_string()))
-            .expect("request");
-        async move {
-            let response = host.oneshot(request).await.expect("response");
-            let status = response.status();
-            let bytes = response
-                .into_body()
-                .collect()
-                .await
-                .expect("body")
-                .to_bytes();
-            (
-                status,
-                serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
-            )
-        }
-    };
-    // Run ids are checked before the helper is asked.
-    for (path, body) in [
-        (
-            "/v1/terminal/run",
-            json!({"userId": id, "command": "true", "timeoutSecs": 5, "runId": "a b"}),
-        ),
-        (
-            "/v1/sandbox/run",
-            json!({"userId": id, "command": "true", "timeoutSecs": 5, "runId": ""}),
-        ),
-        (
-            "/v1/terminal/run-result",
-            json!({"userId": id, "runId": "x".repeat(65), "waitSecs": 0}),
-        ),
-        (
-            "/v1/sandbox/run-result",
-            json!({"userId": id, "runId": "a/b", "waitSecs": 0}),
-        ),
-    ] {
-        let (status, answer) = call("POST", path, body).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {answer}");
-    }
-}
-
-/// A group's shared workspace: one switch gives its members a shared folder
-/// they read and write, first in File Station, told to apps through the
-/// host API; turning it off keeps the folder and its files.
-#[tokio::test]
-async fn group_shared_workspace_gives_members_one_folder() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    server
-        .create_user("bob", "Bob-Password-123!", Role::User)
-        .await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let alice = server.login("alice", USER_PASSWORD).await;
-    let bob = server.login("bob", "Bob-Password-123!").await;
-    let _other = create_share(&server, &admin, "Archive").await;
-    let roots = |session: &Session| {
-        let headers = session.headers();
-        let server = &server;
-        async move {
-            let (status, _, body) = server
-                .request("GET", "/api/files/roots", None, headers)
-                .await;
-            assert_eq!(status, StatusCode::OK, "{body}");
-            body.as_array().cloned().unwrap()
-        }
-    };
-
-    // On when the group is made: the folder is made, members write in it.
-    let (status, _, group) = server
-        .request(
-            "POST",
-            "/api/groups",
-            Some(json!({"name": "DEVELOPER", "members": [alice.user_id], "sharedWorkspace": true})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{group}");
-    let group_id = group["id"].as_i64().unwrap();
-    assert_eq!(group["workspace"]["path"], "/shared/DEVELOPER");
-    assert_eq!(group["workspace"]["shareName"], "DEVELOPER");
-    let share_id = group["workspace"]["shareId"].as_str().unwrap().to_string();
-    assert_eq!(group["folderRules"][0]["shareName"], "DEVELOPER");
-    assert_eq!(group["folderRules"][0]["rule"], "write");
-    let mine = roots(&alice).await;
-    assert_eq!(
-        mine[0]["name"], "DEVELOPER",
-        "first in File Station: {mine:?}"
-    );
-    assert_eq!(mine[0]["group"], "DEVELOPER");
-    assert_eq!(mine[0]["perms"], "write");
-    assert_eq!(mine[1]["kind"], "home");
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/files/mkdir",
-            Some(json!({"path": "/shared/DEVELOPER/src"})),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "a member writes there: {body}");
-    assert!(
-        !roots(&bob).await.iter().any(|r| r["name"] == "DEVELOPER"),
-        "others see none of it"
-    );
-    let host = astermon::apphost::host_api::routes().with_state(server.state.clone());
-    let answer = {
-        let request = Request::builder()
-            .method("GET")
-            .uri("/v1/groups")
-            .body(Body::empty())
-            .unwrap();
-        let response = host.clone().oneshot(request).await.unwrap();
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        serde_json::from_slice::<Value>(&bytes).unwrap()
-    };
-    assert_eq!(
-        answer["groups"][0]["workspace"], "/shared/DEVELOPER",
-        "{answer}"
-    );
-
-    // Its folder stays Read & Write for members whatever the rules say.
-    let (status, _, group) = server
-        .request(
-            "PUT",
-            &format!("/api/groups/{group_id}"),
-            Some(json!({"name": "DEVELOPER", "members": [alice.user_id], "folderRules": []})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{group}");
-    assert_eq!(group["workspace"]["shareId"], share_id.as_str());
-    assert_eq!(group["folderRules"][0]["rule"], "write");
-
-    // Off: the space closes, the folder and its files stay.
-    let (status, _, group) = server
-        .request(
-            "PUT",
-            &format!("/api/groups/{group_id}"),
-            Some(json!({"name": "DEVELOPER", "members": [alice.user_id], "folderRules": [{"shareName": "DEVELOPER", "rule": "write"}], "sharedWorkspace": false})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{group}");
-    assert_eq!(group["workspace"], Value::Null);
-    let mine = roots(&alice).await;
-    assert_eq!(mine[0]["kind"], "home");
-    assert!(mine
-        .iter()
-        .any(|r| r["name"] == "DEVELOPER" && r.get("group").is_none()));
-    let (status, _, body) = server
-        .request(
-            "GET",
-            "/api/files/stat?path=%2Fshared%2FDEVELOPER%2Fsrc",
-            None,
-            alice.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "its files stay: {body}");
-
-    // On again: the same folder.
-    let (_, _, group) = server
-        .request(
-            "PUT",
-            &format!("/api/groups/{group_id}"),
-            Some(json!({"name": "DEVELOPER", "members": [alice.user_id], "sharedWorkspace": true})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(group["workspace"]["shareId"], share_id.as_str());
-
-    // A group named like a shared folder takes that folder.
-    let (status, _, group) = server
-        .request(
-            "POST",
-            "/api/groups",
-            Some(json!({"name": "archive", "members": [bob.user_id], "sharedWorkspace": true})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{group}");
-    assert_eq!(group["workspace"]["shareName"], "Archive");
-    // A name no folder can have is refused before anything is saved.
-    let (status, _, _) = server
-        .request(
-            "POST",
-            "/api/groups",
-            Some(json!({"name": "..", "sharedWorkspace": true})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (_, _, list) = server
-        .request("GET", "/api/groups?perPage=50", None, admin.headers())
-        .await;
-    assert_eq!(list["total"], 2, "{list}");
-}
-
 /// Control Panel → Update: administrators see this version and the latest
 /// release (looked up in the background); installing goes through the root
 /// terminal helper, and without one Astermon says how to update by hand.
-#[tokio::test]
-async fn update_center_shows_releases_and_needs_the_root_helper() {
-    // No helper at this address (as in the Terminal test).
-    std::env::set_var(
-        "ASTERMON_TERMINAL_SOCKET",
-        "/nonexistent/astermon-terminal-test.sock",
-    );
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let alice = server.login("alice", USER_PASSWORD).await;
-
-    let (status, _, _) = server
-        .request("GET", "/api/system/update", None, alice.headers())
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    let (status, _, body) = server
-        .request("GET", "/api/system/update", None, admin.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["current"], astermon::VERSION);
-    assert_eq!(body["available"], false);
-    assert_eq!(body["latest"], Value::Null);
-    assert_eq!(body["helper"]["on"], false);
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/system/update/install",
-            None,
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-
-    // What the background look found (just now: Check now answers from it).
-    let latest = json!({
-        "release": {"version": "99.0.0", "name": "Astermon 99.0.0", "notes": "## Added\n- Mail",
-                    "url": "https://github.com/willtanoe/astermon/releases/tag/v99.0.0",
-                    "publishedAt": "2026-11-30T10:00:00Z"},
-        "checkedAt": astermon::state::now_ms(),
-        "error": null
-    });
-    astermon::db::set_setting(&server.state.db, "update.latest", &latest.to_string())
-        .await
-        .unwrap();
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/system/update/check",
-            None,
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["available"], true);
-    assert_eq!(body["latest"]["version"], "99.0.0");
-    assert_eq!(body["latest"]["notes"], "## Added\n- Mail");
-    assert_eq!(body["running"], Value::Null);
-
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/system/update/install",
-            None,
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
-    assert!(
-        body["error"]["message"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("sudo astermon update"),
-        "{body}"
-    );
-    let (_, _, body) = server
-        .request("GET", "/api/system/update", None, admin.headers())
-        .await;
-    assert_eq!(body["running"], Value::Null, "nothing started");
-    let (status, _, _) = server
-        .request(
-            "POST",
-            "/api/system/update/install",
-            None,
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-}
-
-/// A signed post from the Cloudflare Email Worker.
-async fn post_inbound(
-    server: &TestServer,
-    secret: &str,
-    from: &str,
-    to: &str,
-    raw: &[u8],
-) -> (StatusCode, Value) {
-    let time = (astermon::db::now_ms() / 1000).to_string();
-    let signature = astermon::mail::inbound::sign(secret, &time, from, to, raw);
-    let mut headers = HeaderMap::new();
-    headers.insert("x-astermon-mail-from", from.parse().unwrap());
-    headers.insert("x-astermon-mail-to", to.parse().unwrap());
-    headers.insert("x-astermon-mail-time", time.parse().unwrap());
-    headers.insert("x-astermon-mail-signature", signature.parse().unwrap());
-    let (status, bytes) = server
-        .request_raw(
-            "POST",
-            "/api/mail/inbound",
-            raw.to_vec(),
-            "message/rfc822",
-            headers,
-        )
-        .await;
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
-}
-
-#[tokio::test]
-async fn mail_keeps_personal_and_shared_addresses() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    server.create_user("bob", USER_PASSWORD, Role::User).await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let alice = server.login("alice", USER_PASSWORD).await;
-    let bob = server.login("bob", USER_PASSWORD).await;
-
-    // Before a domain: no addresses; the settings are administrators'.
-    let (status, _, body) = server
-        .request("GET", "/api/mail", None, alice.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["domain"], Value::Null);
-    assert_eq!(body["addresses"], json!([]));
-    let (status, _, _) = server
-        .request("GET", "/api/mail/admin", None, alice.headers())
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            "/api/mail/admin/domain",
-            Some(json!({"domain": "Lufria.Tech"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["domain"], "lufria.tech");
-    let made: Vec<&str> = body["addresses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|a| a["address"].as_str().unwrap())
-        .collect();
-    for address in ["admin@lufria.tech", "alice@lufria.tech", "bob@lufria.tech"] {
-        assert!(made.contains(&address), "{made:?}");
-    }
-
-    // dev@ for the DEV group (alice is in it).
-    let group: i64 = sqlx::query_scalar(
-        "INSERT INTO groups (name, description, created_at, updated_at) VALUES ('DEV', '', 0, 0) RETURNING id",
-    )
-    .fetch_one(&server.state.db)
-    .await
-    .unwrap();
-    sqlx::query("INSERT INTO group_members (group_id, user_id, added_at) VALUES (?, ?, 0)")
-        .bind(group)
-        .bind(alice.user_id)
-        .execute(&server.state.db)
-        .await
-        .unwrap();
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/admin/addresses",
-            Some(json!({"localPart": "dev", "displayName": "Dev Team",
-                        "members": [{"kind": "group", "id": group}]})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/admin/addresses",
-            Some(json!({"localPart": "alice"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-
-    let (_, _, body) = server
-        .request("GET", "/api/mail", None, alice.headers())
-        .await;
-    let held: Vec<(String, i64)> = body["addresses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|a| {
-            (
-                a["address"].as_str().unwrap().to_string(),
-                a["id"].as_i64().unwrap(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        held.iter().map(|(a, _)| a.as_str()).collect::<Vec<_>>(),
-        vec!["alice@lufria.tech", "dev@lufria.tech"]
-    );
-    let alice_box = held[0].1;
-    let dev_box = held[1].1;
-    let (_, _, body) = server
-        .request("GET", "/api/mail", None, bob.headers())
-        .await;
-    assert_eq!(body["addresses"].as_array().unwrap().len(), 1);
-    let bob_box = body["addresses"][0]["id"].as_i64().unwrap();
-
-    // Receiving: off until a secret is made; signed posts only.
-    let raw = "Message-ID: <abc@example.com>\r\n\
-From: \"Sari W\" <sari@example.com>\r\n\
-To: dev@lufria.tech\r\n\
-Subject: Server plan\r\n\
-Date: Sat, 28 Nov 2026 10:00:00 +0700\r\n\
-MIME-Version: 1.0\r\n\
-Content-Type: multipart/mixed; boundary=\"b1\"\r\n\
-\r\n\
---b1\r\n\
-Content-Type: text/html; charset=utf-8\r\n\
-\r\n\
-<p>The plan is <b>ready</b>.</p><script>alert(1)</script><img src=\"https://tracker.example/p.png\">\r\n\
---b1\r\n\
-Content-Type: application/pdf; name=\"plan.pdf\"\r\n\
-Content-Disposition: attachment; filename=\"plan.pdf\"\r\n\
-Content-Transfer-Encoding: base64\r\n\
-\r\n\
-JVBERi0xLjQK\r\n\
---b1--\r\n";
-    let (status, _) = post_inbound(
-        &server,
-        "nothing yet",
-        "sari@example.com",
-        "dev@lufria.tech",
-        raw.as_bytes(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/admin/inbound/secret",
-            None,
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let secret = body["secret"].as_str().unwrap().to_string();
-    let (status, _) = post_inbound(
-        &server,
-        "wrong",
-        "sari@example.com",
-        "dev@lufria.tech",
-        raw.as_bytes(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (status, _) = post_inbound(
-        &server,
-        &secret,
-        "sari@example.com",
-        "nobody@lufria.tech",
-        raw.as_bytes(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, body) = post_inbound(
-        &server,
-        &secret,
-        "sari@example.com",
-        "Dev+alerts@lufria.tech",
-        raw.as_bytes(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let first = body["id"].as_i64().unwrap();
-    // The Worker posting again keeps one copy.
-    let (status, body) = post_inbound(
-        &server,
-        &secret,
-        "sari@example.com",
-        "dev@lufria.tech",
-        raw.as_bytes(),
-    )
-    .await;
-    assert_eq!((status, body["id"].as_i64()), (StatusCode::OK, Some(first)));
-
-    let (status, _, body) = server
-        .request(
-            "GET",
-            "/api/mail/threads?box=all&folder=inbox",
-            None,
-            alice.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["total"], 1, "{body}");
-    let listed = &body["threads"][0];
-    assert_eq!(listed["subject"], "Server plan");
-    assert_eq!(listed["unread"], 1);
-    assert_eq!(listed["hasAttachments"], true);
-    assert_eq!(listed["participants"][0]["name"], "Sari W");
-    let thread = listed["threadId"].as_i64().unwrap();
-    let (_, _, body) = server
-        .request(
-            "GET",
-            "/api/mail/threads?box=all&folder=inbox",
-            None,
-            bob.headers(),
-        )
-        .await;
-    assert_eq!(body["total"], 0);
-    let (_, _, body) = server
-        .request("GET", "/api/notifications?limit=5", None, alice.headers())
-        .await;
-    let items = body["items"].as_array().cloned().unwrap_or_default();
-    assert!(
-        items
-            .iter()
-            .any(|n| n["appId"] == "mail" && n["title"] == "Sari W"),
-        "{body}"
-    );
-
-    // Reading it.
-    let (status, _, body) = server
-        .request(
-            "GET",
-            &format!("/api/mail/threads/{thread}?folder=inbox"),
-            None,
-            alice.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["messages"][0]["hasHtml"], true);
-    assert_eq!(body["messages"][0]["attachments"][0]["name"], "plan.pdf");
-    let index = body["messages"][0]["attachments"][0]["index"]
-        .as_i64()
-        .unwrap();
-    let (status, _, _) = server
-        .request(
-            "GET",
-            &format!("/api/mail/threads/{thread}?folder=inbox"),
-            None,
-            bob.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    let (_, _, body) = server
-        .request("GET", "/api/mail", None, alice.headers())
-        .await;
-    assert_eq!(body["addresses"][1]["counts"].get("inbox"), None, "{body}");
-    let (status, headers, page) = server
-        .request(
-            "GET",
-            &format!("/api/mail/messages/{first}/html"),
-            None,
-            alice.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let policy = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
-    assert!(
-        policy.contains("script-src 'none'") && policy.contains("img-src data:;"),
-        "{policy}"
-    );
-    assert!(!policy.contains("allow-scripts"));
-    assert_eq!(headers["x-astermon-remote-images"], "1");
-    assert!(page.as_str().unwrap().contains("The plan is <b>ready</b>"));
-    let (_, headers, _) = server
-        .request(
-            "GET",
-            &format!("/api/mail/messages/{first}/html?images=1"),
-            None,
-            alice.headers(),
-        )
-        .await;
-    assert!(headers[header::CONTENT_SECURITY_POLICY]
-        .to_str()
-        .unwrap()
-        .contains("img-src data: https: http:"));
-    let (status, bytes) = server
-        .request_raw(
-            "GET",
-            &format!("/api/mail/messages/{first}/attachments/{index}"),
-            Vec::new(),
-            "text/plain",
-            alice.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(bytes, b"%PDF-1.4\n");
-
-    // Mail to other domains waits for sending to be set up; the server's
-    // own addresses get theirs right away.
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/send",
-            Some(json!({"from": dev_box, "to": ["sari@example.com"], "subject": "Re: Server plan", "text": "Thanks", "replyTo": first})),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    assert!(body.to_string().contains("Control Panel"), "{body}");
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/send",
-            Some(json!({"from": bob_box, "to": ["bob@lufria.tech"], "subject": "x", "text": "x"})),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    let (status, bytes) = server
-        .request_raw(
-            "POST",
-            "/api/mail/uploads?name=notes.txt",
-            b"hello".to_vec(),
-            "text/plain",
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let upload: Value = serde_json::from_slice(&bytes).unwrap();
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/send",
-            Some(json!({"from": dev_box, "to": ["Bob <bob@lufria.tech>"], "subject": "Re: Server plan",
-                        "text": "Looks good", "html": "<p>Looks <b>good</b></p>", "replyTo": first,
-                        "attachments": [upload]})),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(
-        body["threadId"], thread,
-        "the answer joins the conversation"
-    );
-    let (_, _, body) = server
-        .request(
-            "GET",
-            &format!("/api/mail/threads/{thread}?folder=inbox"),
-            None,
-            alice.headers(),
-        )
-        .await;
-    let messages = body["messages"].as_array().unwrap();
-    assert_eq!(messages.len(), 2);
-    assert_eq!(messages[1]["direction"], "out");
-    assert_eq!(messages[1]["status"], "sent");
-    assert_eq!(messages[1]["from"]["name"], "Dev Team");
-    assert_eq!(messages[1]["sentBy"]["me"], true);
-    assert_eq!(messages[1]["attachments"][0]["name"], "notes.txt");
-    let (_, _, body) = server
-        .request(
-            "GET",
-            "/api/mail/threads?box=all&folder=inbox",
-            None,
-            bob.headers(),
-        )
-        .await;
-    assert_eq!(body["total"], 1, "{body}");
-    let bob_thread = body["threads"][0]["threadId"].as_i64().unwrap();
-    let (_, _, body) = server
-        .request(
-            "GET",
-            &format!("/api/mail/threads/{bob_thread}?folder=inbox"),
-            None,
-            bob.headers(),
-        )
-        .await;
-    let to_bob = body["messages"][0]["id"].as_i64().unwrap();
-    assert_eq!(body["messages"][0]["from"]["address"], "dev@lufria.tech");
-
-    // Bob answers; it lands in dev@'s conversation.
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/send",
-            Some(json!({"from": bob_box, "to": ["dev@lufria.tech"], "subject": "Re: Server plan", "text": "Great", "replyTo": to_bob})),
-            bob.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let (_, _, body) = server
-        .request(
-            "GET",
-            &format!("/api/mail/threads/{thread}?folder=inbox"),
-            None,
-            alice.headers(),
-        )
-        .await;
-    assert_eq!(body["messages"].as_array().unwrap().len(), 3, "{body}");
-    assert_eq!(body["messages"][2]["from"]["address"], "bob@lufria.tech");
-
-    // Search.
-    for (query, total) in [
-        ("from:sari", 1),
-        ("plan", 1),
-        ("has:attachment", 1),
-        ("nothing-here", 0),
-    ] {
-        let (_, _, body) = server
-            .request(
-                "GET",
-                &format!("/api/mail/threads?box={dev_box}&folder=all&q={query}"),
-                None,
-                alice.headers(),
-            )
-            .await;
-        assert_eq!(body["total"], total, "{query}: {body}");
-    }
-
-    // Archive, Trash, delete for good.
-    let act = |action: &str, folder: &str| json!({"threadIds": [thread], "folder": folder, "action": action});
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/messages/action",
-            Some(act("archive", "inbox")),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let (_, _, body) = server
-        .request(
-            "GET",
-            &format!("/api/mail/threads?box={dev_box}&folder=inbox"),
-            None,
-            alice.headers(),
-        )
-        .await;
-    assert_eq!(body["total"], 0);
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/messages/action",
-            Some(act("delete", "all")),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    server
-        .request(
-            "POST",
-            "/api/mail/messages/action",
-            Some(act("trash", "all")),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    let (_, _, body) = server
-        .request(
-            "GET",
-            &format!("/api/mail/threads?box={dev_box}&folder=trash"),
-            None,
-            alice.headers(),
-        )
-        .await;
-    assert_eq!(body["total"], 1);
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/messages/action",
-            Some(act("delete", "trash")),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["changed"], 3);
-    let (status, _, _) = server
-        .request(
-            "GET",
-            &format!("/api/mail/messages/{first}/raw"),
-            None,
-            alice.headers(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-
-    // Drafts.
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/drafts",
-            Some(json!({"from": alice_box, "to": ["x@example.com"], "subject": "Later", "text": "half"})),
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let draft = body["id"].as_i64().unwrap();
-    let (_, _, body) = server
-        .request(
-            "GET",
-            "/api/mail/threads?box=all&folder=drafts",
-            None,
-            alice.headers(),
-        )
-        .await;
-    assert_eq!(body["total"], 1);
-    assert_eq!(body["threads"][0]["participants"][0]["name"], "Draft");
-    let (status, _, _) = server
-        .request(
-            "DELETE",
-            &format!("/api/mail/drafts/{draft}"),
-            None,
-            alice.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let (_, _, body) = server
-        .request(
-            "GET",
-            "/api/mail/threads?box=all&folder=drafts",
-            None,
-            alice.headers(),
-        )
-        .await;
-    assert_eq!(body["total"], 0);
-
-    // Turning dev@ off takes it from alice.
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            &format!("/api/mail/admin/addresses/{dev_box}"),
-            Some(json!({"enabled": false})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let (_, _, body) = server
-        .request("GET", "/api/mail", None, alice.headers())
-        .await;
-    assert_eq!(body["addresses"].as_array().unwrap().len(), 1);
-    let (status, _) = post_inbound(
-        &server,
-        &secret,
-        "sari@example.com",
-        "dev@lufria.tech",
-        b"Subject: x\r\n\r\ny",
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-}
-
-/// A small SMTP server: takes one message and hands back what it got.
-async fn fake_smtp() -> (u16, tokio::task::JoinHandle<(Vec<String>, String)>) {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let task = tokio::spawn(async move {
-        let (socket, _) = listener.accept().await.unwrap();
-        let (read, mut write) = socket.into_split();
-        let mut lines = BufReader::new(read).lines();
-        let mut commands = Vec::new();
-        let mut data = String::new();
-        write.write_all(b"220 fake ESMTP\r\n").await.unwrap();
-        while let Ok(Some(line)) = lines.next_line().await {
-            let upper = line.to_ascii_uppercase();
-            commands.push(line.clone());
-            let answer: &[u8] = if upper.starts_with("EHLO") {
-                b"250-fake\r\n250 8BITMIME\r\n"
-            } else if upper.starts_with("DATA") {
-                write.write_all(b"354 go on\r\n").await.unwrap();
-                while let Ok(Some(body)) = lines.next_line().await {
-                    if body == "." {
-                        break;
-                    }
-                    data.push_str(&body);
-                    data.push('\n');
-                }
-                b"250 queued\r\n"
-            } else if upper.starts_with("QUIT") {
-                write.write_all(b"221 bye\r\n").await.unwrap();
-                break;
-            } else {
-                b"250 ok\r\n"
-            };
-            write.write_all(answer).await.unwrap();
-        }
-        (commands, data)
-    });
-    (port, task)
-}
-
-#[tokio::test]
-async fn mail_to_other_domains_goes_out_over_smtp() {
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    server
-        .request(
-            "PUT",
-            "/api/mail/admin/domain",
-            Some(json!({"domain": "lufria.tech"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    let (port, smtp) = fake_smtp().await;
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            "/api/mail/admin/smtp",
-            Some(json!({"host": "127.0.0.1", "port": port, "security": "none"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["smtp"]["port"], port);
-    let (_, _, body) = server
-        .request("GET", "/api/mail", None, admin.headers())
-        .await;
-    assert_eq!(body["sending"], true);
-    let from = body["addresses"][0]["id"].as_i64().unwrap();
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/send",
-            Some(
-                json!({"from": from, "to": ["Sari <sari@example.com>"], "bcc": ["boss@example.com"],
-                        "subject": "Hello from Astermon", "text": "Hi Sari"}),
-            ),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let id = body["id"].as_i64().unwrap();
-    let (commands, data) = tokio::time::timeout(std::time::Duration::from_secs(20), smtp)
-        .await
-        .expect("the message reached the SMTP server")
-        .unwrap();
-    assert!(
-        commands
-            .iter()
-            .any(|c| c.eq_ignore_ascii_case("MAIL FROM:<admin@lufria.tech>")),
-        "{commands:?}"
-    );
-    assert!(
-        commands
-            .iter()
-            .any(|c| c.eq_ignore_ascii_case("RCPT TO:<sari@example.com>")),
-        "{commands:?}"
-    );
-    assert!(
-        commands
-            .iter()
-            .any(|c| c.eq_ignore_ascii_case("RCPT TO:<boss@example.com>")),
-        "{commands:?}"
-    );
-    assert!(data.contains("Subject: Hello from Astermon"), "{data}");
-    assert!(data.contains("Hi Sari"), "{data}");
-    assert!(
-        !data.to_ascii_lowercase().contains("bcc:"),
-        "Bcc stays out of the message: {data}"
-    );
-    // The sent copy says it went.
-    let mut status = String::new();
-    for _ in 0..50 {
-        status = sqlx::query_scalar("SELECT status FROM mail_messages WHERE id = ?")
-            .bind(id)
-            .fetch_one(&server.state.db)
-            .await
-            .unwrap();
-        if status != "sending" {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    assert_eq!(status, "sent");
-}
-
-/// Talk SMTP: the greeting, then one reply per command (a whole multi-line
-/// reply each).
-async fn smtp_talk(port: u16, commands: &[&str]) -> Vec<String> {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-    let stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
-        .await
-        .unwrap();
-    let (read, mut write) = stream.into_split();
-    let mut lines = BufReader::new(read).lines();
-    let mut replies = Vec::new();
-    async fn reply(
-        lines: &mut tokio::io::Lines<BufReader<tokio::net::tcp::OwnedReadHalf>>,
-    ) -> String {
-        let mut text = String::new();
-        loop {
-            let Ok(Some(line)) = lines.next_line().await else {
-                return text;
-            };
-            text.push_str(&line);
-            text.push('\n');
-            if line.as_bytes().get(3) != Some(&b'-') {
-                return text;
-            }
-        }
-    }
-    replies.push(reply(&mut lines).await);
-    for command in commands {
-        write
-            .write_all(format!("{command}\r\n").as_bytes())
-            .await
-            .unwrap();
-        replies.push(reply(&mut lines).await);
-    }
-    replies
-}
-
-/// Control Panel and Mail update live: every change they show is announced
-/// on the event stream to the accounts that see it.
-#[tokio::test]
-async fn control_panel_and_mail_hear_their_changes() {
-    use astermon::events::EventScope;
-    let server = TestServer::start().await;
-    let mut rx = server.state.events.subscribe();
-    let admin = mail_setup(&server).await;
-    let events = drain_events(&mut rx, std::time::Duration::from_millis(400)).await;
-    // The domain: Control Panel (administrators) and every Mail window.
-    let admin_event = events
-        .iter()
-        .find(|e| e.kind == "mail.admin")
-        .expect("mail.admin");
-    assert_eq!(admin_event.scope, EventScope::Admin);
-    let everyone = events
-        .iter()
-        .find(|e| e.kind == "mail.changed" && e.data["reason"] == "settings")
-        .expect("mail.changed for every account");
-    assert_eq!(everyone.scope, EventScope::Broadcast);
-    // Signing in: Profile's session list and Users' last sign-in.
-    let signed_in = events
-        .iter()
-        .find(|e| e.kind == "session.changed" && e.data["userId"] == admin.user_id)
-        .expect("session.changed on sign-in");
-    assert_eq!(signed_in.scope, EventScope::UserAndAdmin(admin.user_id));
-    assert!(events
-        .iter()
-        .any(|e| e.kind == "user.changed" && e.data["event"] == "signed_in"));
-
-    // A queue action or another admin setting announces mail.admin only.
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            "/api/mail/admin/server",
-            Some(json!({"hostname": "mail.lufria.tech", "receive": false, "port": 2525, "bind": "", "certPath": "", "keyPath": ""})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let events = drain_events(&mut rx, std::time::Duration::from_millis(400)).await;
-    assert!(
-        events.iter().any(|e| e.kind == "mail.admin"),
-        "{:?}",
-        events.iter().map(|e| &e.kind).collect::<Vec<_>>()
-    );
-    assert!(!events.iter().any(|e| e.kind == "mail.changed"));
-    // Reading is no change.
-    let (status, _, _) = server
-        .request("GET", "/api/mail/admin", None, admin.headers_with_csrf())
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let events = drain_events(&mut rx, std::time::Duration::from_millis(300)).await;
-    assert!(!events.iter().any(|e| e.kind == "mail.admin"));
-
-    // Signing in and out elsewhere reaches Profile and Users.
-    let dana = server.login("dana", USER_PASSWORD).await;
-    let (status, _, body) = server
-        .request("POST", "/api/auth/logout", None, dana.headers_with_csrf())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let events = drain_events(&mut rx, std::time::Duration::from_millis(400)).await;
-    let dana_sessions = events
-        .iter()
-        .filter(|e| e.kind == "session.changed" && e.data["userId"] == dana.user_id)
-        .count();
-    assert_eq!(dana_sessions, 2, "sign-in and sign-out");
-}
-
-async fn mail_setup(server: &TestServer) -> Session {
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    server.create_user("dana", USER_PASSWORD, Role::User).await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            "/api/mail/admin/domain",
-            Some(json!({"domain": "lufria.tech"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    admin
-}
-
-async fn wait_for_status(server: &TestServer, id: i64, not: &str) -> (String, String) {
-    let mut found = (String::new(), String::new());
-    for _ in 0..200 {
-        found = sqlx::query_as("SELECT status, status_detail FROM mail_messages WHERE id = ?")
-            .bind(id)
-            .fetch_one(&server.state.db)
-            .await
-            .unwrap();
-        if found.0 != not {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    found
-}
-
-#[tokio::test]
-async fn mail_server_takes_mail_for_its_own_addresses_only() {
-    let server = TestServer::start().await;
-    let admin = mail_setup(&server).await;
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            "/api/mail/admin/server",
-            Some(json!({"receive": true, "port": 0, "bind": "127.0.0.1", "hostname": "mail.lufria.tech"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["server"]["status"]["running"], true, "{body}");
-    assert_eq!(body["server"]["status"]["tls"], true, "{body}");
-    let port = body["server"]["status"]["port"].as_u64().unwrap() as u16;
-    assert_ne!(port, 0);
-
-    let message = "From: Sari <sari@sender.invalid>\r\nTo: dana@lufria.tech\r\nSubject: Over SMTP\r\nMessage-ID: <smtp-1@sender.invalid>\r\n\r\nHello Dana\r\n..dot line\r\n.";
-    let replies = smtp_talk(
-        port,
-        &[
-            "EHLO sender.invalid",
-            "MAIL FROM:<sari@sender.invalid> SIZE=200",
-            "RCPT TO:<nobody@lufria.tech>",
-            "RCPT TO:<someone@gmail.com>",
-            "RCPT TO:<Dana@Lufria.tech>",
-            "DATA",
-            message,
-            "QUIT",
-        ],
-    )
-    .await;
-    assert!(
-        replies[0].starts_with("220 mail.lufria.tech"),
-        "{replies:?}"
-    );
-    assert!(
-        replies[1].contains("STARTTLS") && replies[1].contains("SIZE"),
-        "{replies:?}"
-    );
-    assert!(replies[2].starts_with("250"), "{replies:?}");
-    assert!(replies[3].starts_with("550 5.1.1"), "{replies:?}");
-    assert!(
-        replies[4].starts_with("550 5.7.1"),
-        "never a relay: {replies:?}"
-    );
-    assert!(replies[5].starts_with("250"), "{replies:?}");
-    assert!(replies[6].starts_with("354"), "{replies:?}");
-    assert!(replies[7].starts_with("250 2.0.0"), "{replies:?}");
-    assert!(replies[8].starts_with("221"), "{replies:?}");
-
-    // Over STARTTLS too, with the certificate Astermon made for itself.
-    let tls = lettre::transport::smtp::client::TlsParameters::builder("mail.lufria.tech".into())
-        .dangerous_accept_invalid_certs(true)
-        .build_rustls()
-        .unwrap();
-    let mailer =
-        lettre::AsyncSmtpTransport::<lettre::Tokio1Executor>::builder_dangerous("127.0.0.1")
-            .port(port)
-            .tls(lettre::transport::smtp::client::Tls::Required(tls))
-            .build();
-    let email = lettre::Message::builder()
-        .from("Rina <rina@sender.invalid>".parse().unwrap())
-        .to("dana@lufria.tech".parse().unwrap())
-        .subject("Over TLS")
-        .body("Hi again".to_string())
-        .unwrap();
-    use lettre::AsyncTransport;
-    mailer.send(email).await.expect("sent over STARTTLS");
-
-    let rows: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT m.subject, m.folder, m.file FROM mail_messages m
-           JOIN mail_addresses a ON a.id = m.address_id
-         WHERE a.address = 'dana@lufria.tech' ORDER BY m.id",
-    )
-    .fetch_all(&server.state.db)
-    .await
-    .unwrap();
-    assert_eq!(rows.len(), 2, "{rows:?}");
-    assert_eq!(rows[0].0, "Over SMTP");
-    assert_eq!(rows[0].1, "inbox");
-    assert_eq!(rows[1].0, "Over TLS");
-    let raw = std::fs::read_to_string(server.state.config.data_dir.join("mail").join(&rows[0].2))
-        .unwrap();
-    assert!(
-        raw.starts_with("Authentication-Results: mail.lufria.tech"),
-        "{raw}"
-    );
-    assert!(raw.contains("Received: from sender.invalid"), "{raw}");
-    assert!(raw.contains("with ESMTP id"), "{raw}");
-    assert!(
-        raw.contains("\r\n.dot line\r\n"),
-        "dots are unstuffed: {raw}"
-    );
-    let raw = std::fs::read_to_string(server.state.config.data_dir.join("mail").join(&rows[1].2))
-        .unwrap();
-    assert!(raw.contains("with ESMTPS id"), "{raw}");
-
-    // Turning it off stops it.
-    let (_, _, body) = server
-        .request(
-            "PUT",
-            "/api/mail/admin/server",
-            Some(json!({"receive": false, "port": 0})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(body["server"]["status"]["running"], false, "{body}");
-}
-
-#[tokio::test]
-async fn mail_goes_straight_to_other_servers_signed_and_retries_through_a_queue() {
-    let server = TestServer::start().await;
-    let admin = mail_setup(&server).await;
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            "/api/mail/admin/sending",
-            Some(json!({"mode": "direct"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["sending"]["mode"], "direct");
-    let record = body["dkim"]["recordValue"].as_str().unwrap().to_string();
-    assert!(record.starts_with("v=DKIM1; k=rsa; p=MIIB"), "{record}");
-
-    let (port, smtp) = fake_smtp().await;
-    server
-        .state
-        .mail
-        .set_direct_override(Some(("127.0.0.1".into(), port)));
-    let (_, _, body) = server
-        .request("GET", "/api/mail", None, admin.headers())
-        .await;
-    assert_eq!(body["sending"], true);
-    let from = body["addresses"][0]["id"].as_i64().unwrap();
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/send",
-            Some(json!({"from": from, "to": ["sari@example.com"], "subject": "Direct", "text": "Hi"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let id = body["id"].as_i64().unwrap();
-    let (commands, data) = tokio::time::timeout(std::time::Duration::from_secs(20), smtp)
-        .await
-        .expect("the message reached the other server")
-        .unwrap();
-    assert!(
-        commands
-            .iter()
-            .any(|c| c.to_ascii_uppercase().starts_with("EHLO MAIL.LUFRIA.TECH")),
-        "{commands:?}"
-    );
-    assert!(
-        data.starts_with("DKIM-Signature: v=1; a=rsa-sha256;"),
-        "{data}"
-    );
-    assert!(data.contains("d=lufria.tech"), "{data}");
-    assert_eq!(wait_for_status(&server, id, "sending").await.0, "sent");
-
-    // A server that refuses for good: the message fails and says why.
-    let (_, _, body) = server
-        .request(
-            "PUT",
-            "/api/mail/admin/server",
-            Some(json!({"receive": true, "port": 0, "bind": "127.0.0.1"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    let own = body["server"]["status"]["port"].as_u64().unwrap() as u16;
-    server
-        .state
-        .mail
-        .set_direct_override(Some(("127.0.0.1".into(), own)));
-    let (_, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/send",
-            Some(json!({"from": from, "to": ["x@elsewhere.test"], "subject": "Refused", "text": "Hi"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    let id = body["id"].as_i64().unwrap();
-    let (status, detail) = wait_for_status(&server, id, "sending").await;
-    assert_eq!(status, "failed");
-    assert!(detail.contains("Relaying denied"), "{detail}");
-    let (_, _, body) = server
-        .request("GET", "/api/mail/admin", None, admin.headers())
-        .await;
-    assert_eq!(body["sending"]["queue"]["waiting"], 0, "{body}");
-    assert_eq!(
-        body["sending"]["queue"]["items"][0]["status"], "failed",
-        "{body}"
-    );
-}
-
-#[tokio::test]
-async fn mail_services_post_to_a_webhook_with_a_key() {
-    let server = TestServer::start().await;
-    let admin = mail_setup(&server).await;
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/admin/hook/key",
-            None,
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let key = body["key"].as_str().unwrap().to_string();
-    let raw = b"From: Mailgun Test <t@sender.invalid>\r\nTo: dana@lufria.tech\r\nSubject: Via hook\r\nMessage-ID: <hook-1@sender.invalid>\r\n\r\nHi\r\n";
-    let (status, _) = server
-        .request_raw(
-            "POST",
-            "/api/mail/inbound/hook/not-the-key",
-            raw.to_vec(),
-            "message/rfc822",
-            HeaderMap::new(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (status, bytes) = server
-        .request_raw(
-            "POST",
-            &format!("/api/mail/inbound/hook/{key}?to=dana@lufria.tech"),
-            raw.to_vec(),
-            "message/rfc822",
-            HeaderMap::new(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let answer: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(answer["delivered"], 1);
-    // Postmark's JSON, and a recipient the server does not have.
-    let postmark = json!({
-        "OriginalRecipient": "dana@lufria.tech",
-        "RawEmail": "From: p@sender.invalid\r\nTo: dana@lufria.tech\r\nSubject: Postmark\r\n\r\nHi\r\n",
-    });
-    let (_, bytes) = server
-        .request_raw(
-            "POST",
-            &format!("/api/mail/inbound/hook/{key}"),
-            serde_json::to_vec(&postmark).unwrap(),
-            "application/json",
-            HeaderMap::new(),
-        )
-        .await;
-    assert_eq!(
-        serde_json::from_slice::<Value>(&bytes).unwrap()["delivered"],
-        1
-    );
-    let (status, bytes) = server
-        .request_raw(
-            "POST",
-            &format!("/api/mail/inbound/hook/{key}?to=nobody@lufria.tech"),
-            raw.to_vec(),
-            "message/rfc822",
-            HeaderMap::new(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        serde_json::from_slice::<Value>(&bytes).unwrap()["delivered"],
-        0
-    );
-    let subjects: Vec<String> = sqlx::query_scalar(
-        "SELECT m.subject FROM mail_messages m JOIN mail_addresses a ON a.id = m.address_id
-         WHERE a.address = 'dana@lufria.tech' ORDER BY m.id",
-    )
-    .fetch_all(&server.state.db)
-    .await
-    .unwrap();
-    assert_eq!(subjects, vec!["Via hook", "Postmark"]);
-
-    // IMAP mailboxes: a sign-in test that cannot connect says so.
-    let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = closed.local_addr().unwrap().port();
-    drop(closed);
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/admin/fetch/test",
-            Some(json!({"host": "127.0.0.1", "port": port, "security": "none", "username": "me", "password": "pw"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["ok"], false, "{body}");
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/mail/admin/fetch",
-            Some(json!({"host": "imap.example.com", "username": "me", "password": "pw", "enabled": false})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["fetch"][0]["port"], 993, "{body}");
-    assert!(body["fetch"][0].get("password").is_none());
-    let id = body["fetch"][0]["id"].as_i64().unwrap();
-    let (status, _, body) = server
-        .request(
-            "DELETE",
-            &format!("/api/mail/admin/fetch/{id}"),
-            None,
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["fetch"].as_array().unwrap().len(), 0);
-}
-
-#[tokio::test]
-async fn studio_projects_are_announced_to_their_owner() {
-    use astermon::events::EventScope;
-    let server = TestServer::start().await;
-    server
-        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
-        .await;
-    let admin = server.login("admin", ADMIN_PASSWORD).await;
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/files/mkdir",
-            Some(json!({"path": "/site"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert!(status.is_success(), "{body}");
-    let mut rx = server.state.events.subscribe();
-    let (status, _, body) = server
-        .request(
-            "POST",
-            "/api/studio/projects",
-            Some(json!({"name": "Site", "folder": "/site", "mode": "static"})),
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let id = body["project"]["id"]
-        .as_str()
-        .expect("project id")
-        .to_string();
-    let events = drain_events(&mut rx, std::time::Duration::from_millis(300)).await;
-    let created = events
-        .iter()
-        .find(|e| e.kind == "studio.changed")
-        .expect("studio.changed on create");
-    assert_eq!(created.data["projectId"], id.as_str());
-    assert_eq!(created.data["reason"], "created");
-    assert_eq!(created.scope, EventScope::UserAndAdmin(admin.user_id));
-
-    let (status, _, body) = server
-        .request(
-            "DELETE",
-            &format!("/api/studio/projects/{id}"),
-            None,
-            admin.headers_with_csrf(),
-        )
-        .await;
-    assert!(status.is_success(), "{body}");
-    let events = drain_events(&mut rx, std::time::Duration::from_millis(300)).await;
-    assert!(events
-        .iter()
-        .any(|e| e.kind == "studio.changed" && e.data["reason"] == "deleted"));
-}
-
 #[tokio::test]
 async fn control_panel_is_always_available_to_users_with_restricted_endpoints() {
     let server = TestServer::start().await;
@@ -5365,36 +2466,18 @@ async fn control_panel_is_always_available_to_users_with_restricted_endpoints() 
     assert!(summary.get("database").is_none());
     assert!(summary.get("counts").is_none());
     assert!(summary["server"].get("dataDir").is_none());
-    assert!(summary["server"].get("storageDir").is_none());
 
     let (status, _, comps) = server
         .request("GET", "/api/system/components", None, alice.headers())
         .await;
     assert_eq!(status, StatusCode::OK, "{comps}");
-    let storage_comp = comps["components"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "storage")
-        .unwrap();
-    assert!(
-        !storage_comp["detail"]
-            .as_str()
-            .unwrap_or("")
-            .contains(&server.state.config.storage_dir.display().to_string()),
-        "non-admin must not see raw server paths: {storage_comp}"
-    );
 
     // Admin-only Control Panel endpoints remain strictly forbidden to regular users.
     for (method, path) in [
         ("GET", "/api/system/info"),
         ("GET", "/api/settings"),
-        ("GET", "/api/settings/storage"),
         ("GET", "/api/users"),
         ("GET", "/api/groups"),
-        ("GET", "/api/shares"),
-        ("GET", "/api/system/update"),
-        ("GET", "/api/mail/admin"),
     ] {
         let (status, _, _) = server.request(method, path, None, alice.headers()).await;
         assert_eq!(

@@ -93,7 +93,7 @@ pub const WIDGET_IDS: &[&str] = &["health", "cpu-memory", "storage", "network"];
 pub const MAX_WIDGETS: usize = 4;
 /// Taskbar pins of an account that never changed them (also the column
 /// default in migration 0007).
-pub const DEFAULT_TASKBAR_PINS: &[&str] = &["files", "monitor", "controlpanel"];
+pub const DEFAULT_TASKBAR_PINS: &[&str] = &["monitor", "controlpanel"];
 
 pub const MIME_JPEG: &str = "image/jpeg";
 pub const MIME_PNG: &str = "image/png";
@@ -1957,7 +1957,7 @@ pub(crate) mod tests {
         let pins = |ids: &[&str]| Some(ids.iter().map(|id| id.to_string()).collect::<Vec<_>>());
         assert_eq!(
             get(&pool, 1).await.unwrap().taskbar_pins,
-            ["files", "monitor", "controlpanel"]
+            ["monitor", "controlpanel"]
         );
 
         // Order is the user's; other settings keep the pins.
@@ -1965,13 +1965,13 @@ pub(crate) mod tests {
             &pool,
             &alice,
             UpdateAppearanceRequest {
-                taskbar_pins: pins(&["controlpanel", "files", "logs"]),
+                taskbar_pins: pins(&["controlpanel", "monitor", "logs"]),
                 ..Default::default()
             },
         )
         .await
         .unwrap();
-        assert_eq!(saved.taskbar_pins, ["controlpanel", "files", "logs"]);
+        assert_eq!(saved.taskbar_pins, ["controlpanel", "monitor", "logs"]);
         update(
             &pool,
             &alice,
@@ -1986,7 +1986,7 @@ pub(crate) mod tests {
         assert_eq!(after_reset.taskbar_pins, saved.taskbar_pins);
         assert_eq!(
             get(&pool, 2).await.unwrap().taskbar_pins,
-            ["files", "monitor", "controlpanel"],
+            ["monitor", "controlpanel"],
             "another account keeps the defaults"
         );
 
@@ -2004,7 +2004,7 @@ pub(crate) mod tests {
         assert!(cleared.taskbar_pins.is_empty());
         assert!(get(&pool, 1).await.unwrap().taskbar_pins.is_empty());
 
-        for bad in [&["files", "files"][..], &["weather"][..]] {
+        for bad in [&["monitor", "monitor"][..], &["weather"][..]] {
             let result = update(
                 &pool,
                 &alice,
@@ -2036,7 +2036,7 @@ pub(crate) mod tests {
         );
 
         let layout = vec![
-            icon("files", 0, 0),
+            icon("monitor", 0, 0),
             icon("launcher", 3, 1),
             icon("logs", 0, 1),
         ];
@@ -2095,10 +2095,10 @@ pub(crate) mod tests {
         );
 
         for bad in [
-            vec![icon("files", 0, 0), icon("files", 1, 0)],
-            vec![icon("files", 0, 0), icon("logs", 0, 0)],
+            vec![icon("monitor", 0, 0), icon("monitor", 1, 0)],
+            vec![icon("monitor", 0, 0), icon("logs", 0, 0)],
             vec![icon("weather", 0, 0)],
-            vec![icon("files", MAX_DESKTOP_CELL + 1, 0)],
+            vec![icon("monitor", MAX_DESKTOP_CELL + 1, 0)],
         ] {
             let result = update(
                 &pool,
@@ -2113,9 +2113,9 @@ pub(crate) mod tests {
         }
         assert_eq!(
             parse_stored_desktop_icons(Some(
-                r#"[{"id":"logs","col":0,"row":0},{"id":"nope","col":1,"row":0},{"id":"files","col":0,"row":0},{"id":"files","col":2,"row":0}]"#
+                r#"[{"id":"logs","col":0,"row":0},{"id":"nope","col":1,"row":0},{"id":"monitor","col":0,"row":0},{"id":"monitor","col":2,"row":0}]"#
             )),
-            Some(vec![icon("logs", 0, 0), icon("files", 2, 0)])
+            Some(vec![icon("logs", 0, 0), icon("monitor", 2, 0)])
         );
         assert_eq!(parse_stored_desktop_icons(None), None);
     }

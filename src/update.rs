@@ -87,7 +87,8 @@ pub async fn run(
     let sums_url = format!("{DOWNLOAD_BASE}/{tag}/SHA256SUMS");
     let binary_url = format!("{DOWNLOAD_BASE}/{tag}/{asset_name}");
 
-    let work = std::env::temp_dir().join(format!("astermon-update-{version}-{}", std::process::id()));
+    let work =
+        std::env::temp_dir().join(format!("astermon-update-{version}-{}", std::process::id()));
     fs::create_dir_all(&work)?;
     let _cleanup = TempCleanup(work.clone());
 
@@ -230,17 +231,18 @@ fn adopt_ownership(cfg: &Config, path: &Path) {
 }
 
 async fn backup_before_update(cfg: &Config) -> AppResult<Value> {
-    let pool = db::init(cfg).await?;
-    let meta = crate::backup::create(
-        cfg,
-        Some(&pool),
-        &["db".to_string(), "config".to_string()],
-        &format!("pre-update snapshot (running {})", crate::VERSION),
-        None,
-        None,
-    )
-    .await?;
-    Ok(serde_json::to_value(meta).unwrap_or(Value::Null))
+    let dir = cfg.data_dir.join("backups");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(format!("pre-update-{}.sqlite", crate::VERSION));
+    if cfg.db_path().exists() {
+        let pool = db::init(cfg).await?;
+        let _ = std::fs::remove_file(&path);
+        sqlx::query("VACUUM INTO ?")
+            .bind(path.to_string_lossy().as_ref())
+            .execute(&pool)
+            .await?;
+    }
+    Ok(serde_json::json!({ "path": path.display().to_string() }))
 }
 
 fn is_root() -> bool {

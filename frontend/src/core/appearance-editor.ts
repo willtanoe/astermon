@@ -23,7 +23,6 @@ import {
 } from "./appearance";
 import { segmented } from "./components";
 import { h } from "./dom";
-import { formatBytes } from "./format";
 import { iconSvg } from "./icons";
 import type { AppContext } from "./app";
 import type { ToastCenter } from "./toast";
@@ -79,7 +78,6 @@ const COLOR_PRESETS = [
 export function createAppearanceEditor(options: AppearanceEditorOptions): AppearanceEditor {
   const service = options.service;
   const toast = options.toast;
-  const maxBytes = options.maxUploadBytes ?? service.value.limits?.maxBytes ?? 10 * 1024 * 1024;
   let draft = normalizeAppearance(service.value);
   const disposers: Array<() => void> = [];
 
@@ -115,7 +113,6 @@ export function createAppearanceEditor(options: AppearanceEditorOptions): Appear
   const gallerySection = buildGallerySection();
   const colorSection = buildColorSection();
   const layoutSection = buildLayoutSection();
-  const uploadSection = buildUploadSection();
 
   const el = h(
     "div",
@@ -123,7 +120,6 @@ export function createAppearanceEditor(options: AppearanceEditorOptions): Appear
     themeSection?.el ?? null,
     accentSection?.el ?? null,
     gallerySection.el,
-    uploadSection.el,
     colorSection.el,
     layoutSection.el,
   );
@@ -210,7 +206,6 @@ export function createAppearanceEditor(options: AppearanceEditorOptions): Appear
     themeSection?.refresh(draft);
     accentSection?.refresh(draft);
     gallerySection.refresh(draft);
-    uploadSection.refresh(draft);
     colorSection.refresh(draft);
     layoutSection.refresh(draft);
   }
@@ -473,185 +468,6 @@ export function createAppearanceEditor(options: AppearanceEditorOptions): Appear
   }
 
   // ------------------------------------------------------ uploads (private)
-  function buildUploadSection(): { el: HTMLElement; refresh: (draft: Appearance) => void } {
-    const list = h("div", { class: "wallpaper-upload-row" });
-    const empty = h("div", { class: "wallpaper-upload-empty" }, "No private wallpapers yet.");
-    const fileInput = h("input", {
-      class: "hidden",
-      type: "file",
-      accept: "image/jpeg,image/png,image/webp",
-      ariaLabel: "Upload wallpaper",
-    });
-    const choose = h(
-      "button",
-      { class: "btn btn-sm", type: "button" },
-      iconSvg("upload", 15),
-      "Choose image…",
-    );
-    const status = h("span", { class: "field-hint" }, `JPEG, PNG or WebP · up to ${formatBytes(maxBytes)}`);
-    choose.addEventListener("click", () => fileInput.click());
-    fileInput.addEventListener("change", () => {
-      const file = fileInput.files?.[0];
-      fileInput.value = "";
-      if (!file) return;
-      void handleUpload(file);
-    });
-    const zone = h(
-      "div",
-      { class: "wallpaper-upload-zone" },
-      choose,
-      status,
-      fileInput,
-    );
-
-    async function handleUpload(file: File): Promise<void> {
-      const hintText = `JPEG, PNG or WebP · up to ${formatBytes(maxBytes)}`;
-      if (file.size > maxBytes) {
-        toast.error(`Image is too large (${formatBytes(file.size)}). Maximum is ${formatBytes(maxBytes)}.`);
-        return;
-      }
-      choose.disabled = true;
-      status.textContent = "Uploading and validating…";
-      options.onLocalMutation?.();
-      try {
-        const upload = await service.upload(file);
-        // Keep the uploaded image untouched; display framing can be adjusted
-        // non-destructively at any time without re-uploading.
-        draft = {
-          ...draft,
-          uploads: service.value.uploads,
-          wallpaper: {
-            ...draft.wallpaper,
-            kind: "upload",
-            uploadId: upload.id,
-            fit: "cover",
-            ...DEFAULT_FRAMING,
-          },
-        };
-        emitChange();
-        status.textContent = hintText;
-        toast.success("Wallpaper uploaded");
-        void openFramingEditor();
-      } catch (error) {
-        toast.error(errorMessage(error));
-        status.textContent = hintText;
-      } finally {
-        choose.disabled = false;
-      }
-    }
-
-    const el = section(
-      "My wallpapers",
-      "Private to your account. Other users cannot open these images.",
-      empty,
-      list,
-      zone,
-    );
-    let lastUploads: string[] = [];
-    return {
-      el,
-      refresh: (state) => {
-        const uploads = state.uploads ?? [];
-        const signature = uploads.map((upload) => upload.id).join(",");
-        empty.hidden = uploads.length > 0;
-        if (signature === lastUploads.join(",")) {
-          for (const card of Array.from(list.children)) {
-            const id = (card as HTMLElement).dataset.uploadId;
-            card.classList.toggle(
-              "is-selected",
-              state.wallpaper.kind === "upload" && state.wallpaper.uploadId === id,
-            );
-          }
-          return;
-        }
-        lastUploads = uploads.map((upload) => upload.id);
-        list.replaceChildren();
-        for (const upload of uploads) {
-          const media = h("span", {
-            class: "wallpaper-tile-media",
-            style: `background-image:url("${uploadUrl(upload.id)}")`,
-          });
-          if (state.wallpaper.kind === "upload" && state.wallpaper.uploadId === upload.id) {
-            media.appendChild(h("span", { class: "wallpaper-tile-check" }, "✓"));
-          }
-          const remove = h(
-            "button",
-            {
-              class: "btn btn-sm btn-subtle",
-              type: "button",
-              title: "Delete this wallpaper",
-              ariaLabel: "Delete this wallpaper",
-              onClick: () => void askDeleteUpload(upload.id),
-            },
-            iconSvg("trash", 14),
-          );
-          const select = h(
-            "button",
-            {
-              class: "wallpaper-tile",
-              type: "button",
-              style: "flex:1;min-width:0",
-              onClick: () => {
-                draft = {
-                  ...draft,
-                  wallpaper: { ...draft.wallpaper, kind: "upload", uploadId: upload.id },
-                };
-                emitChange();
-              },
-            },
-            media,
-            h(
-              "span",
-              { class: "wallpaper-upload-actions" },
-              h("span", { class: "wallpaper-upload-name" }, `${upload.width}×${upload.height}`),
-              h("span", { class: "wallpaper-upload-name" }, formatBytes(upload.sizeBytes)),
-            ),
-          );
-          const adjust = h(
-            "button",
-            {
-              class: "btn btn-sm btn-subtle",
-              type: "button",
-              title: "Adjust display framing & zoom",
-              ariaLabel: "Adjust display framing",
-              onClick: () => {
-                const switching = draft.wallpaper.kind !== "upload" || draft.wallpaper.uploadId !== upload.id;
-                draft = {
-                  ...draft,
-                  wallpaper: {
-                    ...draft.wallpaper,
-                    kind: "upload",
-                    uploadId: upload.id,
-                    ...(switching ? DEFAULT_FRAMING : {}),
-                  },
-                };
-                emitChange();
-                void openFramingEditor();
-              },
-            },
-            iconSvg("maximize", 14),
-          );
-          const card = h(
-            "div",
-            { class: "wallpaper-upload-card", dataset: { uploadId: upload.id } },
-            select,
-            h(
-              "div",
-              { class: "wallpaper-upload-actions" },
-              h("span", { class: "wallpaper-upload-name" }, "Private"),
-              h("div", { class: "wallpaper-upload-btns" }, adjust, remove),
-            ),
-          );
-          if (state.wallpaper.kind === "upload" && state.wallpaper.uploadId === upload.id) {
-            card.classList.add("is-selected");
-          }
-          list.appendChild(card);
-        }
-      },
-    };
-  }
-
-  // ----------------------------------------------------- fit / position / overlay
   function buildLayoutSection(): { el: HTMLElement; refresh: (draft: Appearance) => void } {
     const fitControl = segmented<WallpaperFit>({
       items: [

@@ -15,7 +15,7 @@ use super::{
     app_access, app_label, folder_access_by_id, group_refs_for_user, AppAccessDto, EffectiveUser,
     GroupRef, RuleSource,
 };
-use crate::{auth::AuthUser, error::AppResult, storage::Perm};
+use crate::{access::Perm, auth::AuthUser, error::AppResult};
 
 /// Maximum folders per Effective Access page.
 pub const MAX_PER_PAGE: i64 = 100;

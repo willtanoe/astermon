@@ -1,10 +1,9 @@
 #!/bin/sh
-# Astermon uninstaller — Self-hosted server management, file storage, and web desktop
+# Astermon uninstaller — Self-hosted AI ops hub and fleet console
 #
-# Removes the Astermon systemd units and the installed binary. Configuration
-# (/etc/astermon), the database (/var/lib/astermon) and user files (/srv/astermon) are
-# PRESERVED by default; only --purge deletes them, and --purge asks for a typed
-# confirmation.
+# Removes the Astermon systemd unit and the installed binary. Configuration
+# (/etc/astermon) and the database (/var/lib/astermon) are PRESERVED by default;
+# only --purge deletes them, and --purge asks for a typed confirmation.
 #
 # Usage:
 #   curl -fsSL https://github.com/willtanoe/astermon/releases/latest/download/uninstall.sh | sudo sh
@@ -19,7 +18,6 @@ set -eu
 
 REPO_SLUG="willtanoe/astermon"
 DEFAULT_DATA_DIR="/var/lib/astermon"
-DEFAULT_STORAGE_DIR="/srv/astermon"
 CONFIG_DIR="/etc/astermon"
 ENV_FILE="/etc/astermon/astermon.env"
 BIN_PATH="/usr/local/bin/astermon"
@@ -27,11 +25,8 @@ LIB_DIR="/usr/local/lib/astermon"
 UNIT_DIR="/etc/systemd/system"
 RUNTIME_DIR="/run/astermon"
 MAIN_DROPIN_DIR="/etc/systemd/system/astermon.service.d"
-WORKER_DROPIN_DIR="/etc/systemd/system/astermon-worker.service.d"
-UNITS="astermon.service astermon-worker.service"
+UNITS="astermon.service"
 LINK_UNITS="astermon-packages-links.path astermon-packages-links.service"
-# Terminal app helper (`astermon terminal enable`); only removed when Astermon wrote it.
-TERMINAL_UNIT="astermon-terminal.service"
 PROFILE_SCRIPT="/etc/profile.d/astermon-packages.sh"
 
 ASTERMON_PURGE=${ASTERMON_PURGE:-0}
@@ -61,12 +56,11 @@ Usage:
   uninstall.sh [options]
 
 Options:
-  --purge          ALSO delete /etc/astermon, the data directory (default
-                   /var/lib/astermon) and the storage directory (default /srv/astermon).
-                   Requires an interactive typed confirmation.
+  --purge          ALSO delete /etc/astermon and the data directory (default
+                   /var/lib/astermon). Requires an interactive typed confirmation.
   --yes, -y        Skip the typed confirmation for --purge (unattended use).
-  --keep-user      Keep the astermon/astermon-worker service accounts (default).
-  --remove-user    Delete the service accounts after removing the service.
+  --keep-user      Keep the astermon service account (default).
+  --remove-user    Delete the service account after removing the service.
                    Preserved files keep their numeric UID.
   --dry-run        Show what would be removed without changing anything.
   -h, --help       Show this help and exit.
@@ -79,8 +73,8 @@ Environment variables:
   ASTERMON_SUDO             Command used to elevate privileges (default: sudo).
 
 By default the following is preserved:
-  /etc/astermon/ (configuration), /var/lib/astermon/ (database, secrets, backups) and
-  /srv/astermon/ (user files). Re-installing Astermon will pick them up again.
+  /etc/astermon/ (configuration) and /var/lib/astermon/ (database, secrets).
+  Re-installing Astermon will pick them up again.
 ASTERMON_USAGE
 }
 
@@ -201,7 +195,7 @@ strip_slash() {
 
 is_purgeable_path() {
     case "$1" in
-        "" | / | /etc | /var | /srv | /usr | /usr/local | /var/lib | /srv/astermon/) return 1 ;;
+        "" | / | /etc | /var | /srv | /usr | /usr/local | /var/lib) return 1 ;;
         /*) return 0 ;;
         *) return 1 ;;
     esac
@@ -241,10 +235,6 @@ systemctl_maybe() {
 DATA_DIR=$(config_value data_dir)
 [ -n "$DATA_DIR" ] || DATA_DIR=$(env_value ASTERMON_DATA_DIR)
 DATA_DIR=$(strip_slash "${DATA_DIR:-$DEFAULT_DATA_DIR}")
-
-STORAGE_DIR=$(config_value storage_dir)
-[ -n "$STORAGE_DIR" ] || STORAGE_DIR=$(env_value ASTERMON_STORAGE_DIR)
-STORAGE_DIR=$(strip_slash "${STORAGE_DIR:-$DEFAULT_STORAGE_DIR}")
 
 CUSTOM_CONFIG=$(env_value ASTERMON_CONFIG)
 if [ -n "$CUSTOM_CONFIG" ] && [ "${CUSTOM_CONFIG%/}" != "$CONFIG_DIR/astermon.toml" ]; then
@@ -329,30 +319,6 @@ if [ -f "$UNIT_DIR/$TERMINAL_UNIT" ] && head -n 1 "$UNIT_DIR/$TERMINAL_UNIT" | g
 fi
 
 # ---------------------------------------------------------------------------
-# Terminal sandboxes: Astermon's own throwaway containers (label astermon.shell=1)
-# and their image. Files they wrote live in the home folders and stay.
-# Docker Compose apps deployed through Astermon are not touched.
-# ---------------------------------------------------------------------------
-if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-    _shells=$(docker ps -aq --filter label=astermon.shell=1 2>/dev/null || true)
-    _images=$(docker image ls astermon-shell --format '{{.Repository}}:{{.Tag}}' 2>/dev/null || true)
-    if [ "$DRY_RUN" -eq 1 ]; then
-        [ -n "$_shells" ] && log "dry run: would remove the Terminal sandbox containers"
-        [ -n "$_images" ] && log "dry run: would remove the Terminal sandbox image"
-    else
-        if [ -n "$_shells" ]; then
-            # shellcheck disable=SC2086 # one id per word
-            run docker rm -f $_shells >/dev/null 2>&1 || warn "could not remove the Terminal sandbox containers"
-            log "removed the Terminal sandbox containers"
-        fi
-        if [ -n "$_images" ]; then
-            # shellcheck disable=SC2086 # one image per word
-            run docker image rm $_images >/dev/null 2>&1 || warn "could not remove the Terminal sandbox image"
-        fi
-    fi
-fi
-
-# ---------------------------------------------------------------------------
 # Stop and remove services
 # ---------------------------------------------------------------------------
 for _unit in $UNITS; do
@@ -383,13 +349,7 @@ remove_file "$MAIN_DROPIN_DIR/10-astermon-paths.conf"
 if [ -d "$MAIN_DROPIN_DIR" ] && [ "$DRY_RUN" -eq 0 ]; then
     run rmdir "$MAIN_DROPIN_DIR" 2>/dev/null || true
 fi
-remove_file "$WORKER_DROPIN_DIR/10-astermon-paths.conf"
-remove_file "$WORKER_DROPIN_DIR/20-peer-uid.conf"
-if [ -d "$WORKER_DROPIN_DIR" ] && [ "$DRY_RUN" -eq 0 ]; then
-    run rmdir "$WORKER_DROPIN_DIR" 2>/dev/null || true
-fi
 
-remove_file "$RUNTIME_DIR/worker.sock"
 # App Center's login-shell PATH entry (only the script Astermon wrote).
 if [ -f "$PROFILE_SCRIPT" ] && head -n 1 "$PROFILE_SCRIPT" | grep -q '^# Managed by Astermon'; then
     remove_file "$PROFILE_SCRIPT"
@@ -407,7 +367,7 @@ remove_tree "$LIB_DIR"
 # Optional: delete configuration and data
 # ---------------------------------------------------------------------------
 if [ "$PURGE" -eq 1 ]; then
-    for _path in "$CONFIG_DIR" "$DATA_DIR" "$STORAGE_DIR"; do
+    for _path in "$CONFIG_DIR" "$DATA_DIR"; do
         if is_purgeable_path "$_path"; then
             remove_tree "$_path"
         else
@@ -420,26 +380,25 @@ fi
 # Optional: remove service accounts
 # ---------------------------------------------------------------------------
 if [ "$REMOVE_USER" -eq 1 ]; then
-    for _user in astermon-worker astermon; do
-        if id "$_user" >/dev/null 2>&1; then
-            _uid=$(id -u "$_user" 2>/dev/null || true)
-            if [ "$DRY_RUN" -eq 1 ]; then
-                log "dry run: would delete service account $_user (uid ${_uid:-unknown})"
+    _user="astermon"
+    if id "$_user" >/dev/null 2>&1; then
+        _uid=$(id -u "$_user" 2>/dev/null || true)
+        if [ "$DRY_RUN" -eq 1 ]; then
+            log "dry run: would delete service account $_user (uid ${_uid:-unknown})"
+        else
+            if run userdel "$_user" 2>/dev/null; then
+                log "deleted service account: $_user (was uid ${_uid:-unknown})"
             else
-                if run userdel "$_user" 2>/dev/null; then
-                    log "deleted service account: $_user (was uid ${_uid:-unknown})"
-                else
-                    warn "could not delete service account $_user; remove it manually with: userdel $_user"
-                fi
+                warn "could not delete service account $_user; remove it manually with: userdel $_user"
             fi
         fi
-    done
+    fi
     if [ "$PURGE" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
         warn "data directories were preserved but their files keep the deleted numeric UID"
         warn "chown them to a recreated account (or a new owner) before re-installing:"
         warn "  groupadd --system astermon"
         warn "  useradd --system --gid astermon --home-dir $DATA_DIR --no-create-home astermon"
-        warn "  chown -R astermon:astermon $DATA_DIR $STORAGE_DIR"
+        warn "  chown -R astermon:astermon $DATA_DIR"
     fi
 fi
 
@@ -452,17 +411,15 @@ if [ "$DRY_RUN" -eq 1 ]; then
 else
     log "Astermon uninstall complete"
 fi
-printf '  removed:  %s, %s (if present)\n' "$UNIT_DIR/astermon.service" "$UNIT_DIR/astermon-worker.service"
+printf '  removed:  %s (if present)\n' "$UNIT_DIR/astermon.service"
 printf '            %s\n' "$BIN_PATH"
 printf '  removed:  %s (runtime socket directory)\n' "$RUNTIME_DIR"
 if [ "$PURGE" -eq 1 ]; then
     printf '  deleted:  %s\n' "$CONFIG_DIR"
     printf '            %s\n' "$DATA_DIR"
-    printf '            %s\n' "$STORAGE_DIR"
 else
     printf '  kept:     %s (configuration)\n' "$CONFIG_DIR"
-    printf '            %s (database, secrets, backups)\n' "$DATA_DIR"
-    printf '            %s (user files)\n' "$STORAGE_DIR"
+    printf '            %s (database, secrets)\n' "$DATA_DIR"
     if [ -n "$CUSTOM_CONFIG" ] && [ "${CUSTOM_CONFIG%/}" != "$CONFIG_DIR/astermon.toml" ]; then
         printf '            %s (custom configuration referenced by astermon.env)\n' "$CUSTOM_CONFIG"
     fi
@@ -470,8 +427,8 @@ else
     printf '  permanently by re-running this script with --purge.\n'
 fi
 if [ "$REMOVE_USER" -eq 1 ]; then
-    printf '  service accounts astermon/astermon-worker were deleted\n'
+    printf '  service account astermon was deleted\n'
 else
-    printf '  service accounts: kept (use --remove-user to delete them)\n'
+    printf '  service account: kept (use --remove-user to delete it)\n'
 fi
 printf '\nDocumentation: https://github.com/%s/tree/main/docs\n' "$REPO_SLUG"

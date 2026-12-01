@@ -770,14 +770,11 @@ class MonitorApp {
       return;
     }
     if (containers.length === 0) {
-      const dockerEnabled = this.ctx.store.get().features.docker;
       this.containersHost.appendChild(
         h(
           "div",
           { class: "mon-empty small muted" },
-          dockerEnabled
-            ? "No container metrics available. Docker containers may not be running."
-            : "Docker integration is disabled on this server, so no container metrics are collected.",
+          "Docker integration is disabled on this server, so no container metrics are collected.",
         ),
       );
       return;

@@ -40,9 +40,8 @@
 use std::{os::unix::fs::PermissionsExt, sync::Arc};
 
 use axum::{
-    body::Bytes,
-    extract::{DefaultBodyLimit, Path, Query, Request, State},
-    http::{header, HeaderValue},
+    extract::{Path, Request, State},
+    http::header,
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -106,26 +105,6 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/events", post(events))
         .route("/v1/notifications", post(notifications_push))
         .route("/v1/audit", post(audit_entry))
-        .route("/v1/terminal/status", get(terminal_status))
-        .route("/v1/terminal/run", post(terminal_run))
-        .route("/v1/terminal/run-result", post(terminal_run_result))
-        .route("/v1/sandbox/{user_id}", get(sandbox_allowed))
-        .route("/v1/sandbox/run", post(sandbox_run))
-        .route("/v1/sandbox/run-result", post(sandbox_run_result))
-        .route("/v1/files/list", post(files_list))
-        .route("/v1/files/read", post(files_read))
-        .route("/v1/files/search", post(files_search))
-        .route(
-            "/v1/files/write",
-            post(files_write).layer(DefaultBodyLimit::max(2 * MAX_WRITE_BYTES + 64 * 1024)),
-        )
-        .route("/v1/files/mkdir", post(files_mkdir))
-        .route(
-            "/v1/files/bytes",
-            post(files_bytes)
-                .put(files_put_bytes)
-                .layer(DefaultBodyLimit::max(MAX_BYTES + 64 * 1024)),
-        )
         .merge(crate::api::webstorage::host_routes())
         .route("/v1/migrate/ai", get(super::migrate::dump))
         .route("/v1/migrate/ai/decrypt", post(super::migrate::decrypt))
@@ -162,8 +141,6 @@ async fn info(State(state): State<AppState>, Extension(app): Extension<Arc<App>>
         "dataDir": app.data_dir(),
         "publicUrl": config.public_url,
         "localUrl": local_url(config.bind),
-        "dockerEnabled": config.docker_enabled,
-        "homesRoot": state.storage.homes_root,
         "privatePaths": private_paths(config),
     }))
 }
@@ -180,9 +157,9 @@ pub fn local_url(bind: std::net::SocketAddr) -> String {
 }
 
 /// Places on the server an app must keep out of what it shows or runs:
-/// Astermon's data and storage folders and its settings folder (real paths too).
+/// Astermon's data folder and its settings folder (real paths too).
 pub fn private_paths(config: &crate::config::Config) -> Vec<std::path::PathBuf> {
-    let mut out = vec![config.data_dir.clone(), config.storage_dir.clone()];
+    let mut out = vec![config.data_dir.clone()];
     if let Some(dir) = config
         .loaded_from
         .as_deref()
@@ -192,10 +169,8 @@ pub fn private_paths(config: &crate::config::Config) -> Vec<std::path::PathBuf> 
             out.push(dir.to_path_buf());
         }
     }
-    for path in [&config.data_dir, &config.storage_dir] {
-        if let Ok(real) = std::fs::canonicalize(path) {
-            out.push(real);
-        }
+    if let Ok(real) = std::fs::canonicalize(&config.data_dir) {
+        out.push(real);
     }
     out.sort();
     out.dedup();
@@ -599,386 +574,4 @@ async fn window_session_close(
     .await?
     .rows_affected();
     Ok(Json(json!({ "closed": closed > 0 })))
-}
-
-// ------------------------------------------------------------- commands
-
-fn terminal_error(error: crate::terminal::TerminalError) -> Response {
-    use crate::terminal::TerminalError;
-    let (status, code, detail, message) = match error {
-        TerminalError::Off => (
-            axum::http::StatusCode::SERVICE_UNAVAILABLE,
-            "terminal_off",
-            String::new(),
-            TerminalError::Off.to_string(),
-        ),
-        TerminalError::Refused { code, message } => {
-            (axum::http::StatusCode::CONFLICT, "refused", code, message)
-        }
-        TerminalError::Io(message) => (
-            axum::http::StatusCode::BAD_GATEWAY,
-            "terminal_io",
-            String::new(),
-            message,
-        ),
-    };
-    (
-        status,
-        Json(json!({"error": {"code": code, "detail": detail, "message": message}})),
-    )
-        .into_response()
-}
-
-async fn terminal_status() -> Response {
-    match crate::terminal::TerminalClient::default().status().await {
-        Ok(status) => Json(status).into_response(),
-        Err(error) => terminal_error(error),
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RunBody {
-    user_id: i64,
-    command: String,
-    timeout_secs: u32,
-    #[serde(default)]
-    run_id: Option<String>,
-    #[serde(default)]
-    env: std::collections::BTreeMap<String, String>,
-}
-
-fn checked_run(body: &RunBody) -> AppResult<u32> {
-    if !crate::terminal::valid_env(&body.env) {
-        return Err(AppError::bad_request(
-            "at most 32 environment variables, named with letters, digits and _ (16 KiB in all)",
-        ));
-    }
-    if body.command.trim().is_empty() || body.command.len() > crate::terminal::MAX_RUN_COMMAND {
-        return Err(AppError::bad_request("the command is empty or too long"));
-    }
-    if body
-        .run_id
-        .as_deref()
-        .is_some_and(|id| !crate::terminal::valid_run_id(id))
-    {
-        return Err(AppError::bad_request(
-            "a run id is 1-64 letters, digits, - and _",
-        ));
-    }
-    Ok(body.timeout_secs.clamp(1, crate::terminal::MAX_RUN_SECS))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RunResultBody {
-    user_id: i64,
-    run_id: String,
-    #[serde(default)]
-    wait_secs: u32,
-}
-
-/// The answer of a kept command (`/v1/…/run-result`).
-async fn run_result(
-    state: &AppState,
-    client: crate::terminal::TerminalClient,
-    body: RunResultBody,
-) -> Response {
-    if !crate::terminal::valid_run_id(&body.run_id) {
-        return AppError::bad_request("a run id is 1-64 letters, digits, - and _").into_response();
-    }
-    if let Err(error) = acting_user(state, body.user_id).await {
-        return error.into_response();
-    }
-    match client
-        .run_result(body.user_id, &body.run_id, body.wait_secs)
-        .await
-    {
-        Ok(Some(output)) => {
-            let mut answer = serde_json::to_value(output).unwrap_or_else(|_| json!({}));
-            answer["state"] = json!("done");
-            Json(answer).into_response()
-        }
-        Ok(None) => Json(json!({"state": "running"})).into_response(),
-        Err(error) => terminal_error(error),
-    }
-}
-
-async fn terminal_run_result(
-    State(state): State<AppState>,
-    Json(body): Json<RunResultBody>,
-) -> Response {
-    run_result(&state, crate::terminal::TerminalClient::default(), body).await
-}
-
-async fn sandbox_run_result(
-    State(state): State<AppState>,
-    Json(body): Json<RunResultBody>,
-) -> Response {
-    let client = crate::sandbox::client(&state.config);
-    run_result(&state, client, body).await
-}
-
-async fn terminal_run(State(state): State<AppState>, Json(body): Json<RunBody>) -> Response {
-    let secs = match checked_run(&body) {
-        Ok(secs) => secs,
-        Err(error) => return error.into_response(),
-    };
-    let user = match acting_user(&state, body.user_id).await {
-        Ok(user) => user,
-        Err(error) => return error.into_response(),
-    };
-    let name = user.username.to_ascii_lowercase();
-    match crate::terminal::TerminalClient::default()
-        .run_with(
-            user.id,
-            &name,
-            &body.command,
-            secs,
-            body.run_id.as_deref(),
-            &body.env,
-        )
-        .await
-    {
-        Ok(output) => Json(output).into_response(),
-        Err(error) => terminal_error(error),
-    }
-}
-
-async fn sandbox_allowed(State(state): State<AppState>, Path(user_id): Path<i64>) -> Json<Value> {
-    let allowed = state.config.docker_enabled && crate::sandbox::allowed(&state.db, user_id).await;
-    Json(json!({ "allowed": allowed }))
-}
-
-async fn sandbox_run(State(state): State<AppState>, Json(body): Json<RunBody>) -> Response {
-    let secs = match checked_run(&body) {
-        Ok(secs) => secs,
-        Err(error) => return error.into_response(),
-    };
-    if !body.env.is_empty() {
-        return AppError::bad_request("sandbox commands take no environment").into_response();
-    }
-    let user = match acting_user(&state, body.user_id).await {
-        Ok(user) => user,
-        Err(error) => return error.into_response(),
-    };
-    if !(state.config.docker_enabled && crate::sandbox::allowed(&state.db, user.id).await) {
-        return AppError::Forbidden("this account has no Terminal sandbox").into_response();
-    }
-    if let Err(error) = crate::sandbox::ready_home(&state.db, &state.storage, &user).await {
-        return error.into_response();
-    }
-    let name = user.username.to_ascii_lowercase();
-    match crate::sandbox::client(&state.config)
-        .run_kept(user.id, &name, &body.command, secs, body.run_id.as_deref())
-        .await
-    {
-        Ok(output) => Json(output).into_response(),
-        Err(error) => terminal_error(error),
-    }
-}
-
-// ---------------------------------------------------------------- files
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct FileBody {
-    user_id: i64,
-    #[serde(default)]
-    path: String,
-    #[serde(default)]
-    query: String,
-    #[serde(default)]
-    content: String,
-    #[serde(default)]
-    max_bytes: Option<u64>,
-}
-
-async fn files_list(
-    State(state): State<AppState>,
-    Json(body): Json<FileBody>,
-) -> AppResult<Json<Value>> {
-    use crate::storage::ops;
-    let user = acting_user(&state, body.user_id).await?;
-    let listing = ops::list(
-        &state.db,
-        &state.storage,
-        &user,
-        &body.path,
-        None,
-        "name",
-        "asc",
-        1,
-        500,
-    )
-    .await?;
-    Ok(Json(json!(listing)))
-}
-
-async fn files_read(
-    State(state): State<AppState>,
-    Json(body): Json<FileBody>,
-) -> AppResult<Json<Value>> {
-    use crate::storage::ops;
-    let user = acting_user(&state, body.user_id).await?;
-    let preview =
-        ops::text_preview(&state.db, &state.storage, &user, &body.path, body.max_bytes).await?;
-    Ok(Json(json!(preview)))
-}
-
-async fn files_search(
-    State(state): State<AppState>,
-    Json(body): Json<FileBody>,
-) -> AppResult<Json<Value>> {
-    use crate::storage::ops;
-    let user = acting_user(&state, body.user_id).await?;
-    let path = if body.path.is_empty() {
-        "/"
-    } else {
-        &body.path
-    };
-    let found = ops::search(
-        &state.db,
-        &state.storage,
-        &user,
-        path,
-        &body.query,
-        None,
-        1,
-        100,
-    )
-    .await?;
-    Ok(Json(json!(found)))
-}
-
-/// The most an app writes in one file through the host.
-const MAX_WRITE_BYTES: usize = 10 * 1024 * 1024;
-
-async fn files_write(
-    State(state): State<AppState>,
-    Json(body): Json<FileBody>,
-) -> AppResult<Json<Value>> {
-    let user = acting_user(&state, body.user_id).await?;
-    if body.content.len() > MAX_WRITE_BYTES {
-        return Err(AppError::PayloadTooLarge(
-            "files written by apps are at most 10 MB",
-        ));
-    }
-    let (entry, existed) = write_file(&state, &user, &body.path, body.content.as_bytes()).await?;
-    Ok(Json(json!({ "entry": entry, "existed": existed })))
-}
-
-/// The most `/v1/files/bytes` reads or writes.
-const MAX_BYTES: usize = 64 * 1024 * 1024;
-
-/// Write a file for the account (replacing one there), with File Station's
-/// checks and quota and live updates for open windows: its entry, and
-/// whether a file was there before.
-async fn write_file(
-    state: &AppState,
-    user: &AuthUser,
-    path: &str,
-    content: &[u8],
-) -> AppResult<(crate::storage::ops::EntryDto, bool)> {
-    use crate::storage::ops;
-    use tokio::io::AsyncWriteExt;
-    let path = path.trim_end_matches('/');
-    let (dir, name) = match path.rsplit_once('/') {
-        Some((dir, name)) if !name.is_empty() => (if dir.is_empty() { "/" } else { dir }, name),
-        _ => {
-            return Err(AppError::bad_request(
-                "give the file's full path, like /notes/todo.txt",
-            ))
-        }
-    };
-    let existed = ops::stat(&state.db, &state.storage, user, path)
-        .await
-        .is_ok();
-    let size = content.len() as u64;
-    let mut plan = ops::plan_upload(&state.db, &state.storage, user, dir, name, true, size).await?;
-    if let Err(error) = plan.file.write_all(content).await {
-        ops::abort_upload(&state.db, user, plan).await;
-        return Err(AppError::internal(format!(
-            "cannot write the file: {error}"
-        )));
-    }
-    let entry = ops::commit_upload(&state.db, &state.storage, user, plan, size).await?;
-    crate::realtime::publish_commit(
-        &state.events,
-        &state.db,
-        user,
-        "upload",
-        std::slice::from_ref(&entry.path),
-        Some(&entry),
-        true,
-    )
-    .await;
-    Ok((entry, existed))
-}
-
-/// POST /v1/files/bytes — a file of the account, as it is.
-async fn files_bytes(
-    State(state): State<AppState>,
-    Json(body): Json<FileBody>,
-) -> AppResult<Response> {
-    use crate::storage::{ops, safe_path::Access};
-    let user = acting_user(&state, body.user_id).await?;
-    let resolved =
-        ops::require_file(&state.db, &state.storage, &user, &body.path, Access::Read).await?;
-    let size = tokio::fs::metadata(&resolved.physical).await?.len();
-    if size > MAX_BYTES as u64 {
-        return Err(AppError::PayloadTooLarge(
-            "files apps read through the host are at most 64 MiB",
-        ));
-    }
-    let bytes = tokio::fs::read(&resolved.physical).await?;
-    let mut response = bytes.into_response();
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/octet-stream"),
-    );
-    Ok(response)
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct BytesTarget {
-    user_id: i64,
-    path: String,
-}
-
-/// PUT /v1/files/bytes?userId=&path= — write a file of the account.
-async fn files_put_bytes(
-    State(state): State<AppState>,
-    Query(target): Query<BytesTarget>,
-    body: Bytes,
-) -> AppResult<Json<Value>> {
-    let user = acting_user(&state, target.user_id).await?;
-    if body.len() > MAX_BYTES {
-        return Err(AppError::PayloadTooLarge(
-            "files apps write through the host are at most 64 MiB",
-        ));
-    }
-    let (entry, existed) = write_file(&state, &user, &target.path, &body).await?;
-    Ok(Json(json!({ "entry": entry, "existed": existed })))
-}
-
-async fn files_mkdir(
-    State(state): State<AppState>,
-    Json(body): Json<FileBody>,
-) -> AppResult<Json<Value>> {
-    use crate::storage::ops;
-    let user = acting_user(&state, body.user_id).await?;
-    let entry = ops::mkdir(&state.db, &state.storage, &user, &body.path).await?;
-    crate::realtime::publish_commit(
-        &state.events,
-        &state.db,
-        &user,
-        "mkdir",
-        std::slice::from_ref(&entry.path),
-        Some(&entry),
-        false,
-    )
-    .await;
-    Ok(Json(json!({ "entry": entry })))
 }

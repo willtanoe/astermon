@@ -554,20 +554,21 @@ async fn check_workspace(
             return Ok(());
         }
     }
-    crate::storage::shares::validate_share_name(name)
-        .map(|_| ())
-        .map_err(|_| AppError::bad_request("a shared workspace's folder is named like the group: this name cannot be a folder name"))
+    if name.trim().is_empty() || name.len() > 64 {
+        return Err(AppError::bad_request(
+            "a shared workspace's folder is named like the group: this name cannot be a folder name",
+        ));
+    }
+    Ok(())
 }
 
-/// Turn the group's shared workspace on (its shared folder: the one it had,
-/// the one named like the group, or a new one; Read & Write for every
-/// member, whatever the folder rules say) or off (the folder, its files and
-/// its rules stay). `on` absent keeps it as it is. Whether it changed.
+/// Shared workspaces were part of File Station; keep disabling as a no-op and
+/// reject enabling now that storage/shares are removed.
 async fn apply_workspace(
     state: &AppState,
-    admin: &AuthUser,
+    _admin: &AuthUser,
     group_id: i64,
-    name: &str,
+    _name: &str,
     on: Option<bool>,
 ) -> AppResult<bool> {
     let current: Option<String> =
@@ -576,62 +577,24 @@ async fn apply_workspace(
             .fetch_optional(&state.db)
             .await?
             .flatten();
-    let on = on.unwrap_or(current.is_some());
-    if !on {
-        if current.is_none() {
-            return Ok(false);
+    match on {
+        Some(false) if current.is_some() => {
+            sqlx::query("UPDATE groups SET workspace_share_id = NULL WHERE id = ?")
+                .bind(group_id)
+                .execute(&state.db)
+                .await?;
+            access::bump_generation();
+            Ok(true)
         }
-        sqlx::query("UPDATE groups SET workspace_share_id = NULL WHERE id = ?")
-            .bind(group_id)
-            .execute(&state.db)
-            .await?;
-        access::bump_generation();
-        return Ok(true);
+        Some(true) => Err(AppError::unavailable(
+            "shared workspaces have been removed with File Station",
+        )),
+        _ => Ok(false),
     }
-    use crate::storage::shares;
-    let kept = match &current {
-        Some(id) => shares::find_by_id(&state.db, id)
-            .await?
-            .map(|share| share.id),
-        None => None,
-    };
-    let share_id = match kept {
-        Some(id) => id,
-        None => match shares::find_by_name(&state.db, name).await? {
-            Some(share) => share.id,
-            None => {
-                shares::create(
-                    &state.db,
-                    &state.storage,
-                    admin,
-                    shares::CreateShareInput {
-                        name: name.to_string(),
-                        description: Some(format!("Shared workspace of the group {name}")),
-                        members: None,
-                    },
-                )
-                .await?
-                .id
-            }
-        },
-    };
-    let changed = current.as_deref() != Some(share_id.as_str());
-    sqlx::query("UPDATE groups SET workspace_share_id = ? WHERE id = ?")
-        .bind(&share_id)
-        .bind(group_id)
-        .execute(&state.db)
-        .await?;
-    sqlx::query(
-        "INSERT INTO group_folder_rules (group_id, share_id, rule) VALUES (?, ?, 'write')
-         ON CONFLICT(group_id, share_id) DO UPDATE SET rule = 'write'",
-    )
-    .bind(group_id)
-    .bind(&share_id)
-    .execute(&state.db)
-    .await?;
-    access::bump_generation();
-    Ok(changed)
 }
+
+#[allow(dead_code)]
+async fn _unused_placeholder() {}
 
 async fn audit_workspace(
     state: &AppState,
@@ -1510,11 +1473,11 @@ mod tests {
     fn validates_app_rules() {
         let rules = vec![
             AppRuleInput {
-                app_id: "files".into(),
+                app_id: "monitor".into(),
                 rule: "allow".into(),
             },
             AppRuleInput {
-                app_id: "files".into(),
+                app_id: "monitor".into(),
                 rule: "none".into(),
             },
         ];

@@ -7,11 +7,9 @@
 // command API. What the page stores (its localStorage and IndexedDB) the
 // window keeps for the account (see `web-storage.ts`).
 
-import { baseName, joinPath, parentPath } from "../apps/files/types";
-import { pickDestination } from "../apps/files/picker";
 import { AppLifecycle } from "../components/lifecycle";
 import type { AppContext, AppInstance } from "./app";
-import { confirmDialog, errorMessage } from "./ui";
+import { errorMessage } from "./ui";
 import { cleanFileName, WebBridge, type WebSave } from "./web-bridge";
 import { frameName, WebAppStorage } from "./web-storage";
 
@@ -61,6 +59,7 @@ export function mountWebPage(ctx: AppContext, window: WebWindow, page: string): 
     ctx.toast.warning(`${window.name} could not keep its settings: ${errorMessage(error)}`);
   });
 
+  const baseName = (p: string): string => p.split("/").filter(Boolean).pop() || p;
   const showTitle = () => {
     const mark = dirty ? "• " : "";
     ctx.setTitle(path ? `${mark}${baseName(path)} — ${window.name}` : `${mark}${window.name}`);
@@ -135,7 +134,7 @@ export function mountWebPage(ctx: AppContext, window: WebWindow, page: string): 
   /** Hand the app the file at `next` from the person's files. */
   function openDocument(next: string): void {
     const ticket = ++opened;
-    const name = baseName(next);
+    const name = next.split("/").filter(Boolean).pop() || next;
     opening = (async () => {
       if (!(await bridge.takesDocuments(START_LIMIT_MS))) {
         if (ticket === opened) ctx.toast.info(`${window.name} opens files from its own File menu.`);
@@ -160,47 +159,17 @@ export function mountWebPage(ctx: AppContext, window: WebWindow, page: string): 
     });
   }
 
-  /** Where a Save As or an export goes: a folder the person picks. */
-  async function chooseTarget(name: string): Promise<string | null> {
-    const folder = await pickDestination(ctx, lifecycle, {
-      title: `Save “${name}”`,
-      confirmLabel: "Save here",
-      startPath: path ? parentPath(path) : "/",
-    });
-    if (folder === null) return null;
-    const target = joinPath(folder, name);
-    const exists = await ctx.api
-      .get("/api/files/stat", { path: target })
-      .then(() => true)
-      .catch(() => false);
-    if (exists) {
-      const replace = await confirmDialog({
-        title: "Replace the file?",
-        message: `${name} is already in ${folder === "/" ? "Home" : folder}. Replace it?`,
-        confirmLabel: "Replace",
-        danger: true,
-        within: ctx.root,
-      });
-      if (!replace) return null;
-    }
-    return target;
-  }
-
   async function store(save: WebSave): Promise<void> {
     const name = cleanFileName(save.name) || "Untitled";
-    // Save writes the open file; everything else goes where the person says.
-    const target = !save.saveAs && path && baseName(path) === name ? path : await chooseTarget(name);
-    if (!target) return;
-    const file = new File([save.bytes], name);
-    await ctx.api.upload(parentPath(target), file, { name, overwrite: true });
+    const blob = new Blob([save.bytes]);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    globalThis.setTimeout(() => URL.revokeObjectURL(url), 1000);
     if (save.id !== undefined) bridge.saved(save.id);
-    if (target !== path) {
-      ctx.toast.success(`Saved ${name} to ${parentPath(target) === "/" ? "Home" : parentPath(target)}`);
-      if (save.saveAs || !path) {
-        path = target;
-        ctx.saveState({ path });
-      }
-    }
+    ctx.toast.success(`Downloaded ${name}`);
     showTitle();
   }
 

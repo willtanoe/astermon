@@ -1,5 +1,5 @@
 [Unit]
-Description=Astermon — Self-hosted server management, file storage, and web desktop
+Description=Astermon — Self-hosted AI ops hub and fleet console
 Documentation=https://github.com/willtanoe/astermon/blob/main/docs/INSTALL.md
 Documentation=https://github.com/willtanoe/astermon/blob/main/docs/OPERATIONS.md
 After=network-online.target
@@ -41,9 +41,8 @@ MemoryMax=1G
 LimitNOFILE=65536
 
 # ---- Sandboxing -----------------------------------------------------------
-# The server itself never needs privileges: it listens on an unprivileged port,
-# opens sockets, reads/writes its own directories and talks to the worker over a
-# Unix socket. Docker access is deliberately delegated to astermon-worker.service.
+# The server itself never needs privileges: it listens on an unprivileged port
+# and reads/writes only its own data directory.
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
@@ -51,7 +50,7 @@ PrivateTmp=yes
 PrivateDevices=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/var/lib/astermon /srv/astermon
+ReadWritePaths=/var/lib/astermon
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes

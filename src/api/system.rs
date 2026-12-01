@@ -55,7 +55,6 @@ pub struct Bootstrap {
     /// straight to the desktop instead of probing a protected endpoint (which
     /// would log a spurious 401 in the browser console).
     pub authenticated: bool,
-    pub max_upload_bytes: u64,
     pub session_ttl_hours: i64,
     pub server_time: i64,
 }
@@ -81,7 +80,6 @@ pub async fn bootstrap(State(state): State<AppState>, headers: HeaderMap) -> Jso
         setup_token_required: state.config.setup_token_required,
         registration_enabled: false,
         authenticated,
-        max_upload_bytes: state.config.max_upload_bytes,
         session_ttl_hours: state.config.session_ttl_hours,
         server_time: db::now_ms(),
     })
@@ -229,12 +227,9 @@ pub async fn system_info(
             "bind": state.config.bind.to_string(),
             "publicUrl": state.config.public_url,
             "dataDir": state.config.data_dir.display().to_string(),
-            "storageDir": state.config.storage_dir.display().to_string(),
             "configFile": state.config.loaded_from.as_ref().map(|p| p.display().to_string()),
             "sessionTtlHours": state.config.session_ttl_hours,
             "monitorIntervalSecs": state.config.monitor_interval_secs,
-            "maxUploadBytes": state.config.max_upload_bytes,
-            "dockerEnabled": state.config.docker_enabled,
             "secureCookies": state.config.secure_cookies,
             "trustedProxies": state.config.trusted_proxies.iter().map(|n| n.to_string()).collect::<Vec<_>>(),
             "startedAt": state.started_at,
@@ -245,7 +240,6 @@ pub async fn system_info(
             "managedApps": app_dirs,
         },
         "database": db_size,
-        "storage": disk_usage(&state.config.storage_dir),
         "dataDisk": disk_usage(&state.config.data_dir),
         "serverTime": db::now_ms(),
     })))
@@ -262,10 +256,6 @@ pub async fn components(State(state): State<AppState>, user: AuthUser) -> AppRes
         let _ = sqlx::query("SELECT 1").fetch_one(&state.db).await;
         start.elapsed().as_millis() as u64
     };
-    let storage_ok = state.config.storage_dir.is_dir()
-        && std::fs::metadata(&state.config.storage_dir)
-            .map(|m| !m.permissions().readonly())
-            .unwrap_or(false);
     let data_ok = state.config.data_dir.is_dir();
     let monitor = if is_admin {
         state.monitor.latest()
@@ -273,7 +263,6 @@ pub async fn components(State(state): State<AppState>, user: AuthUser) -> AppRes
         None
     };
     let monitor_fresh = state.monitor.is_fresh();
-    let docker = state.docker.status().await;
     let jobs_running: i64 = if is_admin {
         sqlx::query_scalar("SELECT COUNT(*) FROM jobs WHERE status = 'running'")
             .fetch_one(&state.db)
@@ -287,13 +276,6 @@ pub async fn components(State(state): State<AppState>, user: AuthUser) -> AppRes
             .unwrap_or(0)
     };
 
-    let storage_detail = if is_admin {
-        state.config.storage_dir.display().to_string()
-    } else if storage_ok {
-        "available".to_string()
-    } else {
-        "unavailable".to_string()
-    };
     let data_detail = if is_admin {
         state.config.data_dir.display().to_string()
     } else if data_ok {
@@ -301,31 +283,16 @@ pub async fn components(State(state): State<AppState>, user: AuthUser) -> AppRes
     } else {
         "unavailable".to_string()
     };
-    let docker_detail = if is_admin {
-        docker
-            .get("reason")
-            .and_then(|v| v.as_str())
-            .unwrap_or("optional")
-            .to_string()
-    } else if state.docker.enabled {
-        "enabled".to_string()
-    } else {
-        "disabled".to_string()
-    };
 
     Ok(Json(json!({
         "components": [
             {"id": "database", "name": "Database", "status": if db_ok { "ok" } else { "error" },
              "detail": if is_admin { format!("SQLite, {db_latency_ms} ms ping") } else if db_ok { "healthy".to_string() } else { "unavailable".to_string() }},
-            {"id": "storage", "name": "Storage", "status": if storage_ok { "ok" } else { "error" },
-             "detail": storage_detail},
             {"id": "data", "name": "Data directory", "status": if data_ok { "ok" } else { "error" },
              "detail": data_detail},
             {"id": "monitor", "name": "Resource monitor", "status": if monitor_fresh { "ok" } else { "warning" },
              "detail": if monitor_fresh { "sampling".to_string() } else { "no recent samples".to_string() },
              "latest": monitor},
-            {"id": "docker", "name": "Docker worker", "status": if state.docker.enabled { "ok" } else { "disabled" },
-             "detail": docker_detail},
         ],
         "jobsRunning": jobs_running,
         "serverTime": db::now_ms(),
@@ -351,7 +318,6 @@ pub async fn system_summary(
         },
         "server": {
             "startedAt": state.started_at,
-            "dockerEnabled": state.config.docker_enabled,
         },
         "serverTime": db::now_ms(),
     })))

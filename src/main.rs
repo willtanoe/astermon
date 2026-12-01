@@ -15,7 +15,7 @@ use std::{
 use clap::{Parser, Subcommand};
 use serde_json::json;
 
-use astermon::{backup, config::Config, db, error::AppResult, state::AppState, users, VERSION};
+use astermon::{config::Config, db, error::AppResult, state::AppState, users, VERSION};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -61,18 +61,6 @@ enum Command {
     },
     /// Generate a one-shot setup token for the web setup page
     SetupToken,
-    /// Create a backup archive
-    Backup {
-        /// Output directory (default: <data_dir>/backups)
-        #[arg(long, value_name = "DIR")]
-        out: Option<PathBuf>,
-        /// Comma separated scopes: db,config,users,apps (default: db,config)
-        #[arg(long, value_name = "SCOPES", default_value = "db,config")]
-        scope: String,
-        /// Free-form note stored with the backup
-        #[arg(long, value_name = "TEXT", default_value = "")]
-        note: String,
-    },
     /// Check for or install a new release
     Update {
         /// Target version, e.g. 1.2.3 (default: latest)
@@ -99,41 +87,6 @@ enum Command {
         #[command(subcommand)]
         cmd: CatalogCommand,
     },
-    /// Internal: privileged administrative worker (Docker operations)
-    #[command(hide = true)]
-    Worker,
-    /// The Terminal app: administrators' shells on this server
-    Terminal {
-        #[command(subcommand)]
-        cmd: TerminalCommand,
-    },
-    /// Restore a database from a backup archive (offline operation)
-    Restore {
-        /// Backup archive produced by `astermon backup`
-        #[arg(long, value_name = "FILE")]
-        from: PathBuf,
-        /// Verify the archive without changing anything
-        #[arg(long)]
-        dry_run: bool,
-        /// Skip the confirmation prompt
-        #[arg(long)]
-        yes: bool,
-    },
-}
-
-#[derive(Subcommand, Debug)]
-enum TerminalCommand {
-    /// Turn the Terminal app on: install and start astermon-terminal.service,
-    /// which gives administrators root shells in the browser (needs root)
-    Enable,
-    /// Turn it off: stop and remove astermon-terminal.service; open shells end
-    /// (needs root)
-    Disable,
-    /// Show whether the Terminal app is on
-    Status,
-    /// Internal: the root helper run by astermon-terminal.service
-    #[command(hide = true)]
-    Helper,
 }
 
 #[derive(Subcommand, Debug)]
@@ -462,47 +415,12 @@ async fn run(
                     );
                     Ok(ExitCode::SUCCESS)
                 }
-                Command::Backup { out, scope, note } => {
-                    let scopes: Vec<String> = scope
-                        .split(',')
-                        .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty())
-                        .collect();
-                    let pool = db::init(&cfg).await?;
-                    eprintln!("creating backup (scopes: {})...", scopes.join(","));
-                    let progress: astermon::backup::ProgressFn = {
-                        let last =
-                            std::sync::Arc::new(std::sync::Mutex::new((0u64, String::new())));
-                        std::sync::Arc::new(move |done, total, message| {
-                            let mut state = last.lock().unwrap_or_else(|e| e.into_inner());
-                            if state.0 != done || state.1 != message {
-                                state.0 = done;
-                                state.1 = message.clone();
-                                eprintln!("  [{done:>3}/{total}] {message}");
-                            }
-                        })
-                    };
-                    let meta = backup::create(
-                        &cfg,
-                        Some(&pool),
-                        &scopes,
-                        &note,
-                        out.as_deref(),
-                        Some(progress),
-                    )
-                    .await?;
-                    println!("{}", serde_json::to_string_pretty(&meta)?);
-                    Ok(ExitCode::SUCCESS)
-                }
-                Command::Restore { from, dry_run, yes } => restore(cfg, from, dry_run, yes).await,
                 Command::Update { version, check } => {
                     astermon::update::run(cfg, version.as_deref(), check).await
                 }
                 Command::Packages {
                     cmd: PackagesCommand::Path { cmd },
                 } => packages_path(&cfg, cmd),
-                Command::Worker => astermon::worker::run(cfg).await,
-                Command::Terminal { cmd } => terminal_command(&cfg, cmd).await,
                 Command::Serve { .. }
                 | Command::Version
                 | Command::Package { .. }
@@ -510,40 +428,6 @@ async fn run(
             }
         }
     }
-}
-
-async fn terminal_command(
-    cfg: &Config,
-    cmd: TerminalCommand,
-) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    use astermon::terminal::{helper, unit};
-    let done = match cmd {
-        TerminalCommand::Helper => return helper::run().await,
-        TerminalCommand::Status => {
-            return Ok(match unit::describe().await {
-                Ok(line) => {
-                    println!("terminal: {line}");
-                    ExitCode::SUCCESS
-                }
-                Err(line) => {
-                    println!("terminal: {line}");
-                    ExitCode::from(3)
-                }
-            });
-        }
-        TerminalCommand::Enable => unit::enable(cfg).await?,
-        TerminalCommand::Disable => unit::disable()?,
-    };
-    for line in done {
-        println!("{line}");
-    }
-    match unit::describe().await {
-        Ok(line) => println!(
-            "terminal: {line}\nAdministrators can now open root shells in Astermon: Start → Terminal."
-        ),
-        Err(line) => println!("terminal: {line}"),
-    }
-    Ok(ExitCode::SUCCESS)
 }
 
 fn package_command(cmd: PackageCommand) -> Result<ExitCode, Box<dyn std::error::Error>> {
@@ -903,7 +787,6 @@ async fn serve(
         version = VERSION,
         bind = %cfg.bind,
         data_dir = %cfg.data_dir.display(),
-        storage_dir = %cfg.storage_dir.display(),
         "starting Astermon"
     );
     for warning in astermon::config::warnings(&cfg) {
@@ -927,8 +810,6 @@ async fn serve(
     let state = AppState::new(cfg.clone()).await?;
     // Package Center apps: start them and follow package changes.
     astermon::apphost::AppHost::spawn(state.clone());
-    // Control Panel → Update: look for new releases, finish an install.
-    astermon::update_center::spawn(state.clone());
     let app = astermon::api::router(state.clone());
 
     let listener = tokio::net::TcpListener::bind(cfg.bind).await.map_err(|e| {
@@ -997,20 +878,23 @@ async fn status(cfg: Config, as_json: bool) -> Result<ExitCode, Box<dyn std::err
                 "publicUrl": cfg.public_url,
                 "configFile": cfg.loaded_from.as_ref().map(|p| p.display().to_string()),
                 "dataDir": cfg.data_dir.display().to_string(),
-                "storageDir": cfg.storage_dir.display().to_string(),
                 "database": cfg.db_path().display().to_string(),
                 "service": service,
                 "health": health,
             }))?
         );
     } else {
-        println!("{} {} ({})", astermon::NAME, VERSION, env!("ASTERMON_GIT_SHA"));
+        println!(
+            "{} {} ({})",
+            astermon::NAME,
+            VERSION,
+            env!("ASTERMON_GIT_SHA")
+        );
         println!("bind:        {addr}");
         if let Some(url) = &cfg.public_url {
             println!("public url:  {url}");
         }
         println!("data dir:    {}", cfg.data_dir.display());
-        println!("storage dir: {}", cfg.storage_dir.display());
         println!("database:    {}", cfg.db_path().display());
         println!("service:     {service}");
         match health {
@@ -1090,18 +974,6 @@ async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
             println!("FAIL: {e}");
         }
     }
-    print!("[    ] storage directory writable ... ");
-    match std::fs::create_dir_all(&cfg.storage_dir).and_then(|_| {
-        let probe = cfg.storage_dir.join(".doctor-probe");
-        std::fs::write(&probe, b"ok")?;
-        std::fs::remove_file(&probe)
-    }) {
-        Ok(()) => println!("ok ({})", cfg.storage_dir.display()),
-        Err(e) => {
-            failures += 1;
-            println!("FAIL: {e}");
-        }
-    }
 
     // Database
     print!("[    ] database ... ");
@@ -1144,73 +1016,6 @@ async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 println!("FAIL: {} ({e})", cfg.bind);
             }
         }
-    }
-
-    // Terminal app (optional, off until `sudo astermon terminal enable`).
-    print!("[    ] terminal ... ");
-    match astermon::terminal::unit::describe().await {
-        Ok(line) | Err(line) => println!("{line}"),
-    }
-
-    // Docker (optional). The web service intentionally has no Docker socket
-    // access: administration is delegated to astermon-worker.service, which owns the
-    // socket. Check the worker rather than the (unprivileged) CLI.
-    print!("[    ] docker worker ... ");
-    if cfg.docker_enabled {
-        let worker_unit = std::process::Command::new("systemctl")
-            .args(["is-active", "astermon-worker.service"])
-            .output()
-            .ok()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-            .unwrap_or_default();
-        let socket_ok = cfg.worker_socket.exists();
-        if worker_unit == "active" && socket_ok {
-            // The helper runs the same binary: after an update it must have
-            // been restarted too, or newer Docker actions are refused.
-            let status = astermon::docker::DockerManager::new(&cfg)
-                .refresh_status()
-                .await;
-            if status["workerOutdated"] == true {
-                warnings += 1;
-                println!(
-                    "WARN: {}",
-                    status["reason"]
-                        .as_str()
-                        .unwrap_or("the Docker helper is outdated")
-                );
-            } else if status["available"] == true {
-                println!(
-                    "ok (astermon-worker.service {} + {})",
-                    status["workerVersion"].as_str().unwrap_or("?"),
-                    cfg.worker_socket.display()
-                );
-            } else {
-                println!(
-                    "ok (astermon-worker.service + {}; version not checked: {})",
-                    cfg.worker_socket.display(),
-                    status["reason"].as_str().unwrap_or("no answer")
-                );
-            }
-        } else if socket_ok {
-            warnings += 1;
-            println!(
-                "WARN: socket {} exists but astermon-worker.service is {}",
-                cfg.worker_socket.display(),
-                if worker_unit.is_empty() {
-                    "not installed"
-                } else {
-                    worker_unit.as_str()
-                }
-            );
-        } else {
-            warnings += 1;
-            println!(
-                "WARN: docker_enabled=true but worker socket {} is missing (start astermon-worker.service)",
-                cfg.worker_socket.display()
-            );
-        }
-    } else {
-        println!("disabled (optional)");
     }
 
     print!("[    ] time drift (system clock) ... ");
@@ -1372,32 +1177,6 @@ fn read_password(
         return Err("password cannot be empty".into());
     }
     Ok(pw)
-}
-
-async fn restore(
-    cfg: Config,
-    from: PathBuf,
-    dry_run: bool,
-    yes: bool,
-) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    if !from.exists() {
-        return Err(format!("backup archive {} not found", from.display()).into());
-    }
-    let info = backup::verify(&from).await?;
-    println!("{}", serde_json::to_string_pretty(&info)?);
-    if dry_run {
-        println!("\ndry run: no changes made");
-        return Ok(ExitCode::SUCCESS);
-    }
-    if !yes {
-        eprintln!(
-            "\nRestoring replaces the live database. Stop astermon.service first, then re-run with --yes."
-        );
-        return Ok(ExitCode::FAILURE);
-    }
-    let restored = backup::restore_database(&cfg, &from).await?;
-    println!("{}", serde_json::to_string_pretty(&restored)?);
-    Ok(ExitCode::SUCCESS)
 }
 
 #[allow(dead_code)]

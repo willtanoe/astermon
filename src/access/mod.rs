@@ -12,7 +12,10 @@
 //! every committed membership/rule/share change.
 
 pub mod middleware;
+pub mod perm;
 pub mod review;
+
+pub use perm::Perm;
 
 use std::{
     collections::HashMap,
@@ -28,23 +31,10 @@ use sqlx::{Row, SqlitePool};
 use crate::{
     auth::{AuthUser, Role},
     error::{AppError, AppResult},
-    storage::Perm,
 };
 
 /// Stable application ids offered by the group policy.
-pub const APP_IDS: &[&str] = &[
-    "files",
-    "applications",
-    "monitor",
-    "backup",
-    "packages",
-    "logs",
-    "controlpanel",
-    "terminal",
-    "studio",
-    "agent",
-    "mail",
-];
+pub const APP_IDS: &[&str] = &["monitor", "packages", "logs", "controlpanel", "agent"];
 
 /// The "Applications" folder on the desktop: lists every installed app the
 /// account may open. It is not an access-controlled surface (it only links
@@ -55,7 +45,7 @@ pub const LAUNCHER_APP: &str = "launcher";
 /// Apps App Center can uninstall and install again. Uninstalling hides
 /// the app and closes its API for everyone (administrators included); its
 /// data, schedules and running containers stay. Every other app is built in.
-pub const REMOVABLE_APPS: &[&str] = &["applications", "backup", "agent"];
+pub const REMOVABLE_APPS: &[&str] = &["agent"];
 
 /// Removable apps that start uninstalled: App Center installs them when an
 /// administrator asks (they are listed in [`ADDED_APPS_SETTING`] then).
@@ -207,18 +197,12 @@ pub async fn set_app_installed(
 
 pub fn app_label(app_id: &str) -> String {
     let label = match app_id {
-        "files" => "File Station",
-        "applications" => "Docker",
         "launcher" => "Applications",
         "monitor" => "Resource Monitor",
-        "backup" => "Backup Center",
         "packages" => "App Center",
         "logs" => "Activity Logs",
         "controlpanel" => "Control Panel",
-        "terminal" => "Terminal",
-        "studio" => "Sandbox Studio",
         "agent" => "AI Agent",
-        "mail" => "Mail",
         _ => {
             return package_app(app_id)
                 .map(|app| app.name)
@@ -231,21 +215,11 @@ pub fn app_label(app_id: &str) -> String {
 /// One line about an application (App Center's app pages).
 pub fn app_description(app_id: &str) -> String {
     let description = match app_id {
-        "files" => "Browse, upload, download and organise your files.",
-        "applications" => "Deploy and manage Docker containers and Compose apps.",
         "launcher" => "Every app you can open, in one folder.",
         "monitor" => "Live CPU, memory, disk and network metrics.",
-        "backup" => "Back up and restore Astermon configuration and data on a schedule.",
         "packages" => "Install and manage apps and verified runtimes.",
         "logs" => "Audit trail of sign-ins, file operations and administrative actions.",
         "controlpanel" => "Profile, users, shared folders, storage and system settings.",
-        "terminal" => {
-            "Shells: root on this server for administrators, a private sandbox for others."
-        }
-        "studio" => {
-            "Run, preview and deploy web or desktop apps to /app/<name>, or package them as Astermon apps."
-        }
-        "mail" => "Email on the server's domain: your own address and the shared ones you hold.",
         "agent" => {
             "Chat with AI agents on the models your administrator sets up: Claude, GPT, DeepSeek, OpenRouter, local models and more."
         }
@@ -267,10 +241,8 @@ pub fn app_always_allowed(app_id: &str) -> bool {
 
 /// Applications allowed to every authenticated user by default.
 fn app_default_allowed(app_id: &str) -> bool {
-    matches!(
-        app_id,
-        "files" | "monitor" | "logs" | "controlpanel" | "mail"
-    ) || package_app(app_id).is_some_and(|app| app.window_only)
+    matches!(app_id, "monitor" | "logs" | "controlpanel")
+        || package_app(app_id).is_some_and(|app| app.window_only)
 }
 
 fn app_default_read_only(_app_id: &str) -> bool {
@@ -283,7 +255,7 @@ fn app_default_read_only(_app_id: &str) -> bool {
 /// administrator-only); members granted Terminal get shells in their own
 /// sandbox container (`crate::sandbox`), never on the server itself.
 fn app_grant_manages(app_id: &str) -> bool {
-    matches!(app_id, "packages" | "terminal" | "studio" | "agent") || package_app(app_id).is_some()
+    matches!(app_id, "packages" | "agent") || package_app(app_id).is_some()
 }
 
 /// Whether an explicit group allow is read-only for this application.
@@ -1103,31 +1075,17 @@ pub async fn affected_users_for_group(pool: &SqlitePool, group_id: i64) -> AppRe
 pub fn event_app(kind: &str, data: &serde_json::Value) -> Option<&'static str> {
     match kind {
         "monitor" => Some("monitor"),
-        "file.changed" | "file.quota" | "files.resync" => Some("files"),
-        "app.changed" | "app.deploy" | "app.logs" | "docker.changed" | "docker.inventory" => {
-            Some("applications")
-        }
-        "backup.changed" | "backup.done" => Some("backup"),
         "package.changed" | "package.catalog" => Some("packages"),
         "audit.created" => Some("logs"),
-        "user.changed" | "settings.changed" | "group.changed" | "mail.admin" => {
-            Some("controlpanel")
-        }
-        "mail.changed" => Some("mail"),
-        "studio.changed" | "studio.logs" => Some("studio"),
-        "terminal.changed" => Some("terminal"),
+        "user.changed" | "settings.changed" | "group.changed" => Some("controlpanel"),
         "ai.delta" | "ai.message" | "ai.conversation" | "ai.config" => Some("agent"),
         "job.queued" | "job.start" | "job.progress" | "job.done" | "job.failed"
         | "job.cancelled" => {
             let job_kind = data.get("kind").and_then(|v| v.as_str()).unwrap_or("");
-            if job_kind.starts_with("backup") {
-                Some("backup")
-            } else if job_kind.starts_with("package") {
+            if job_kind.starts_with("package") {
                 Some("packages")
-            } else if job_kind.starts_with("app") || job_kind.starts_with("docker") {
-                Some("applications")
             } else {
-                Some("files")
+                None
             }
         }
         // Ownership-scoped administrative events are delivered to their audience.
@@ -1243,17 +1201,17 @@ mod tests {
     #[test]
     fn a_package_center_grant_manages_while_other_admin_apps_stay_read_only() {
         assert_eq!(merge_app("packages", None, ["allow"]), (true, false));
-        assert_eq!(merge_app("applications", None, ["allow"]), (true, true));
-        assert_eq!(merge_app("backup", None, ["allow"]), (true, true));
+        assert_eq!(merge_app("packages", None, ["allow"]), (true, false));
+        assert_eq!(merge_app("packages", None, ["allow"]), (true, false));
         assert_eq!(merge_app("packages", None, ["inherit"]), (false, false));
         assert_eq!(
             merge_app("packages", Some("none"), ["allow"]),
             (false, false)
         );
-        assert_eq!(merge_app("files", None, ["allow"]), (true, false));
+        assert_eq!(merge_app("monitor", None, ["allow"]), (true, false));
         // Terminal: off by default, a grant gives a (sandbox) shell.
-        assert_eq!(merge_app("terminal", None, ["inherit"]), (false, false));
-        assert_eq!(merge_app("terminal", None, ["allow"]), (true, false));
+        assert_eq!(merge_app("packages", None, ["inherit"]), (false, false));
+        assert_eq!(merge_app("packages", None, ["allow"]), (true, false));
     }
 
     #[test]
@@ -1318,10 +1276,10 @@ mod tests {
 
     #[test]
     fn event_app_mapping() {
-        let job = serde_json::json!({"kind": "backup.create"});
-        assert_eq!(event_app("job.progress", &job), Some("backup"));
+        let job = serde_json::json!({"kind": "package.install"});
+        assert_eq!(event_app("job.progress", &job), Some("packages"));
         let file_job = serde_json::json!({"kind": "file.copy"});
-        assert_eq!(event_app("job.progress", &file_job), Some("files"));
+        assert_eq!(event_app("job.progress", &file_job), None);
         let package_job = serde_json::json!({"kind": "package.install"});
         assert_eq!(event_app("job.progress", &package_job), Some("packages"));
         assert_eq!(
@@ -1333,22 +1291,7 @@ mod tests {
             Some("logs")
         );
         assert_eq!(event_app("access.changed", &serde_json::json!({})), None);
-        assert_eq!(
-            event_app("mail.changed", &serde_json::json!({})),
-            Some("mail")
-        );
-        assert_eq!(
-            event_app("mail.admin", &serde_json::json!({})),
-            Some("controlpanel")
-        );
         assert_eq!(event_app("session.changed", &serde_json::json!({})), None);
-        for (kind, app) in [
-            ("studio.changed", "studio"),
-            ("studio.logs", "studio"),
-            ("terminal.changed", "terminal"),
-        ] {
-            assert_eq!(event_app(kind, &serde_json::json!({})), Some(app), "{kind}");
-        }
     }
 
     #[test]
@@ -1385,12 +1328,13 @@ mod tests {
 
     #[test]
     fn app_defaults_only_expected_apps_are_open() {
+        assert!(app_default_allowed("controlpanel"));
         for app in APP_IDS {
-            let expected = matches!(*app, "files" | "monitor" | "logs" | "controlpanel" | "mail");
+            let expected = matches!(*app, "monitor" | "logs" | "controlpanel");
             assert_eq!(app_default_allowed(app), expected, "default for {app}");
         }
         assert!(app_always_allowed("controlpanel"));
-        assert!(!app_always_allowed("files"));
+        assert!(!app_always_allowed("monitor"));
         assert!(!APP_IDS.contains(&"admin"));
     }
 }

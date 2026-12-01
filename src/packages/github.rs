@@ -412,7 +412,8 @@ mod tests {
             size: 10,
             digest: Some(format!("sha256:{}", "b".repeat(64))),
             download_url:
-                "https://github.com/example/lua/releases/download/v5.4.8-1/astermon-package.json".into(),
+                "https://github.com/example/lua/releases/download/v5.4.8-1/astermon-package.json"
+                    .into(),
         };
         let checks = cross_check(
             &release(vec![good.clone()]),

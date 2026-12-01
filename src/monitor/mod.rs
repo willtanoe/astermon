@@ -22,7 +22,7 @@ use std::{
 use serde_json::{json, Value};
 use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System};
 
-use crate::{config::Config, docker::DockerManager, error::AppResult};
+use crate::{config::Config, error::AppResult};
 
 /// Number of samples kept in the ring buffer (~1 hour at 5 s).
 pub const HISTORY_CAPACITY: usize = 720;
@@ -30,9 +30,7 @@ pub const HISTORY_CAPACITY: usize = 720;
 pub const DEFAULT_HISTORY_POINTS: usize = 120;
 /// A sample is "fresh" while it is younger than this many intervals.
 const FRESH_INTERVAL_MULTIPLIER: u32 = 3;
-/// Maximum number of containers reported in one snapshot.
 const CONTAINER_STATS_INTERVAL: Duration = Duration::from_secs(15);
-const MAX_CONTAINERS: usize = 100;
 /// Maximum disks reported in one snapshot.
 const MAX_DISKS: usize = 64;
 
@@ -158,20 +156,13 @@ struct Inner {
 /// Process-wide resource sampler.
 pub struct Monitor {
     interval_secs: u64,
-    docker: Option<Arc<DockerManager>>,
     inner: Mutex<Inner>,
 }
 
 impl Monitor {
     pub fn new(cfg: &Config) -> AppResult<Arc<Self>> {
-        let docker = if cfg.docker_enabled {
-            Some(DockerManager::new(cfg))
-        } else {
-            None
-        };
         Ok(Arc::new(Self {
             interval_secs: cfg.monitor_interval_secs.max(1),
-            docker,
             inner: Mutex::new(Inner {
                 system: None,
                 networks: None,
@@ -318,39 +309,11 @@ impl Monitor {
     }
 
     async fn collect_containers(&self) -> (Vec<Value>, bool, Option<String>) {
-        let Some(docker) = &self.docker else {
-            return (
-                Vec::new(),
-                false,
-                Some("Docker integration is disabled".to_string()),
-            );
-        };
-        match docker.container_stats().await {
-            Ok(data) => {
-                let items = data
-                    .get("items")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                let containers: Vec<Value> = items
-                    .into_iter()
-                    .take(MAX_CONTAINERS)
-                    .map(|item| {
-                        json!({
-                            "id": item.get("id").cloned().unwrap_or(Value::Null),
-                            "name": item.get("name").cloned().unwrap_or(Value::Null),
-                            "cpuPercent": item.get("cpuPercent").cloned().unwrap_or(json!(0.0)),
-                            "memoryBytes": item.get("memoryBytes").cloned().unwrap_or(json!(0)),
-                            "memoryLimitBytes": item.get("memoryLimitBytes").cloned().unwrap_or(json!(0)),
-                            "memoryPercent": item.get("memoryPercent").cloned().unwrap_or(json!(0.0)),
-                            "pids": item.get("pids").cloned().unwrap_or(json!(0)),
-                        })
-                    })
-                    .collect();
-                (containers, true, None)
-            }
-            Err(error) => (Vec::new(), false, Some(error.to_string())),
-        }
+        (
+            Vec::new(),
+            false,
+            Some("Docker integration has been removed".to_string()),
+        )
     }
 }
 
@@ -660,8 +623,8 @@ fn build_snapshot(
 fn component_health(
     host: &HostSample,
     host_ok: bool,
-    docker_ok: bool,
-    docker_reason: Option<String>,
+    _docker_ok: bool,
+    _docker_reason: Option<String>,
 ) -> Vec<Value> {
     let failure = |id: &str| {
         host.failures
@@ -669,7 +632,7 @@ fn component_health(
             .find(|(component, _)| component == id)
             .map(|(_, detail)| detail.clone())
     };
-    let mut components = vec![
+    let components = vec![
         json!({
             "id": "host",
             "name": "Host sampler",
@@ -713,20 +676,6 @@ fn component_health(
             "detail": failure("network").unwrap_or_else(|| "available".into()),
         }),
     ];
-    let (docker_status, docker_detail) = if docker_ok {
-        ("ok".to_string(), "docker worker reachable".to_string())
-    } else {
-        (
-            "disabled".to_string(),
-            docker_reason.unwrap_or_else(|| "Docker integration is disabled".into()),
-        )
-    };
-    components.push(json!({
-        "id": "docker",
-        "name": "Docker",
-        "status": docker_status,
-        "detail": docker_detail,
-    }));
     components
 }
 
@@ -817,7 +766,6 @@ mod tests {
         }
         Monitor {
             interval_secs: 5,
-            docker: None,
             inner: Mutex::new(Inner {
                 system: None,
                 networks: None,
@@ -921,8 +869,6 @@ mod tests {
     fn test_config() -> Config {
         let mut cfg = Config::from_parts(None, FileConfig::default(), |_| None).unwrap();
         cfg.data_dir = std::env::temp_dir().join("astermon-monitor-test");
-        cfg.storage_dir = cfg.data_dir.join("storage");
-        cfg.docker_enabled = false;
         cfg.monitor_interval_secs = 5;
         cfg
     }
@@ -938,11 +884,6 @@ mod tests {
         assert!(snapshot["host"]["memoryTotal"].as_u64().unwrap() > 0);
         assert!(snapshot["disks"].is_array());
         assert!(snapshot["network"]["rxTotal"].as_u64().is_some());
-        assert!(snapshot["components"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["id"] == "docker"));
         assert!(snapshot["containers"].as_array().unwrap().is_empty());
         assert!(monitor.is_fresh());
         assert!(monitor.latest().is_some());

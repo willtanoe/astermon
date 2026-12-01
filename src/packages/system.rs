@@ -757,7 +757,11 @@ mod tests {
         fs::write(own.join("bin/node"), "#!/bin/sh\necho v22.23.5\n").unwrap();
         fs::set_permissions(own.join("bin/node"), fs::Permissions::from_mode(0o755)).unwrap();
         symlink(own.join("bin/node"), local.join("node")).unwrap();
-        symlink("../lib/nodejs/bin/node", local.join(".astermon-displaced.node")).unwrap();
+        symlink(
+            "../lib/nodejs/bin/node",
+            local.join(".astermon-displaced.node"),
+        )
+        .unwrap();
         let search = Search {
             path: vec![local.clone()],
             extra_root: dir.path().to_path_buf(),

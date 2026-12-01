@@ -9,26 +9,17 @@ use axum::{http::StatusCode, middleware, response::IntoResponse, routing::get, R
 use crate::{auth::middleware::require_auth, error::AppError, server, state::AppState};
 
 pub mod appearance;
-pub mod apps;
 pub mod auth;
-pub mod backup;
 pub mod desktop;
-pub mod docker;
 pub mod events;
-pub mod files;
 pub mod groups;
-pub mod host_terminal;
 pub mod jobs;
 pub mod logs;
-pub mod mail;
 pub mod monitor;
 pub mod notifications;
 pub mod packages;
 pub mod settings;
-pub mod studio;
 pub mod system;
-pub mod terminal;
-pub mod update;
 pub mod users;
 pub mod webstorage;
 
@@ -48,42 +39,14 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .merge(logs::routes())
         .merge(jobs::routes())
         .merge(system::protected_routes())
-        .merge(update::routes())
-        .merge(files::routes())
         .merge(groups::routes())
         .merge(appearance::routes())
         .merge(notifications::routes())
         .merge(desktop::routes())
-        .merge(apps::routes())
-        .merge(docker::routes())
-        .merge(terminal::routes())
-        .merge(host_terminal::routes())
         .merge(monitor::routes())
-        .merge(backup::routes())
-        .merge(packages::routes())
         .merge(webstorage::routes())
-        .merge(studio::routes())
-        .merge(mail::routes().route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            mail::announce_admin_changes,
-        )))
         .merge(extra)
         .route("/api/events", get(events::stream))
-        // Package Center apps: their windows, and their APIs (any
-        // `/api/<segment>` Astermon does not answer itself).
-        .route("/api/appfiles", get(crate::apphost::proxy::windows))
-        .route(
-            "/api/appfiles/{app_id}/{version}/{revision}/{*path}",
-            get(crate::apphost::proxy::files),
-        )
-        .route(
-            "/api/{segment}",
-            axum::routing::any(crate::apphost::proxy::forward),
-        )
-        .route(
-            "/api/{segment}/{*rest}",
-            axum::routing::any(crate::apphost::proxy::forward),
-        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             crate::access::middleware::enforce_app_policy,
@@ -104,14 +67,6 @@ fn public_routes() -> Router<AppState> {
         .route("/api/setup/status", get(auth::setup_status))
         .route("/api/setup", axum::routing::post(auth::setup))
         .route("/api/auth/login", axum::routing::post(auth::login))
-        // Web page windows' files: their pages run in an opaque origin, so
-        // their requests carry no session; the address's key is the check.
-        .route(
-            "/api/appweb/{key}/{*path}",
-            get(crate::apphost::proxy::web_files),
-        )
-        .merge(studio::public_routes())
-        .merge(mail::public_routes())
 }
 
 /// Shared helper: JSON 501 for features not yet available on this host.

@@ -87,7 +87,10 @@ fn musl_present() -> bool {
 
 /// Why a manifest (or one of its artifacts) cannot be installed on `host`.
 pub fn incompatibility(manifest: &Manifest, host: &HostInfo) -> Option<String> {
-    if !version::satisfies_minimum(&host.astermon_version, manifest.min_astermon_version.as_deref()) {
+    if !version::satisfies_minimum(
+        &host.astermon_version,
+        manifest.min_astermon_version.as_deref(),
+    ) {
         return Some(format!(
             "Requires Astermon {} or newer; this server runs {}.",
             manifest.min_astermon_version.as_deref().unwrap_or("?"),

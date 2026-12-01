@@ -465,7 +465,11 @@ pub struct Manifest {
     /// Update stream; defaults to `major.minor`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<String>,
-    #[serde(default, alias = "minRastVersion", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "minRastVersion",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub min_astermon_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_date: Option<String>,
@@ -544,9 +548,10 @@ fn check_envelope(value: &serde_json::Value) -> Result<(), String> {
     match obj.get("kind").and_then(|v| v.as_str()) {
         Some(k) if is_accepted_manifest_kind(k) => {}
         Some(other) => {
-            return Err(format!(
+            let message = format!(
                 "kind must be {MANIFEST_KIND:?} (or legacy {LEGACY_MANIFEST_KIND:?}), found {other:?}"
-            ))
+            );
+            return Err(message);
         }
         None => {
             return Err(format!(

@@ -28,15 +28,9 @@ pub struct AppState {
     pub events: EventBus,
     pub jobs: Arc<JobManager>,
     pub monitor: Arc<crate::monitor::Monitor>,
-    pub storage: Arc<crate::storage::Storage>,
-    pub docker: Arc<crate::docker::DockerManager>,
     pub packages: Arc<crate::packages::PackageManager>,
     /// Package Center apps Astermon runs (see `crate::apphost`).
     pub apps: crate::apphost::AppHost,
-    /// Sandbox Studio preview & /app/<slug> runner.
-    pub studio: crate::studio::StudioManager,
-    /// Mail's queue, fetcher and SMTP server.
-    pub mail: crate::mail::Runtime,
     pub started_at: i64,
     pub login_ip_limiter: Arc<RateLimiter>,
     pub login_user_limiter: Arc<RateLimiter>,
@@ -55,14 +49,7 @@ impl AppState {
         let jobs = JobManager::new(db.clone(), events.clone(), config.job_concurrency);
         jobs.recover_stale().await?;
 
-        crate::backup::schedule::ensure_default(&db).await?;
-
         let monitor = crate::monitor::Monitor::new(&config)?;
-        let storage = Arc::new(
-            crate::storage::Storage::new(&config)
-                .map_err(|e| AppError::internal(format!("cannot initialise storage: {e}")))?,
-        );
-        let docker = crate::docker::DockerManager::new(&config);
 
         let config = Arc::new(config);
         let packages = crate::packages::PackageManager::new(
@@ -79,19 +66,7 @@ impl AppState {
             monitor.clone(),
             events.clone(),
             config.monitor_interval_secs,
-            storage.clone(),
-            config.clone(),
         );
-        // Scheduled backups (disabled until the operator enables them).
-        crate::backup::schedule::spawn(db.clone(), config.clone(), jobs.clone(), events.clone());
-        // Realtime filesystem watcher (external File Station changes).
-        crate::realtime::watch::spawn(&config, db.clone(), events.clone());
-        // Realtime container/application reconciler (external Docker changes).
-        crate::docker::reconcile::spawn(&config, db.clone(), docker.clone(), events.clone());
-        // Docker's own change stream: outside changes reach Applications at once.
-        crate::docker::watch::spawn(docker.clone(), events.clone());
-        // Terminal: end shells of accounts that lost access to them.
-        crate::sandbox::spawn_access_sweeper(db.clone(), config.clone());
         let secrets = Arc::new(secrets);
 
         let state = Self {
@@ -101,18 +76,12 @@ impl AppState {
             events,
             jobs,
             monitor,
-            storage,
-            docker,
             packages,
             apps: crate::apphost::AppHost::new(),
-            studio: crate::studio::StudioManager::new(),
             started_at: now_ms(),
             login_ip_limiter: Arc::new(RateLimiter::new(10, Duration::from_secs(300))),
             login_user_limiter: Arc::new(RateLimiter::new(10, Duration::from_secs(900))),
-            mail: crate::mail::Runtime::default(),
         };
-        // Mail: the delivery queue, the fetcher and (when on) the SMTP server.
-        crate::mail::start(&state);
         Ok(state)
     }
 
@@ -146,8 +115,6 @@ fn spawn_maintenance(
     monitor: Arc<crate::monitor::Monitor>,
     events: EventBus,
     interval_secs: u64,
-    storage: Arc<crate::storage::Storage>,
-    config: Arc<Config>,
 ) {
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(interval_secs.max(1)));
@@ -158,7 +125,7 @@ fn spawn_maintenance(
             let snapshot = monitor.sample().await;
             events.publish("monitor", snapshot);
             tick = tick.wrapping_add(1);
-            // Every ~5 minutes: prune sessions, old rows and expired trash.
+            // Every ~5 minutes: prune sessions and old rows.
             if tick.is_multiple_of((300 / interval_secs.max(1)).max(1)) {
                 if let Err(e) = crate::auth::session::cleanup(&db).await {
                     tracing::warn!(error = %e, "session cleanup failed");
@@ -170,26 +137,7 @@ fn spawn_maintenance(
                 if let Err(e) = db::prune_old_rows(&db, audit_days, 30).await {
                     tracing::warn!(error = %e, "retention pruning failed");
                 }
-                let trash_days = db::get_setting(&db, "trashRetentionDays")
-                    .await
-                    .and_then(|v| v.parse::<i64>().ok())
-                    .unwrap_or(30);
-                match crate::storage::trash::cleanup_all_expired(&db, &storage, trash_days).await {
-                    Ok(0) => {}
-                    Ok(removed) => tracing::info!(removed, "expired recycle-bin items purged"),
-                    Err(e) => tracing::warn!(error = %e, "trash cleanup failed"),
-                }
             }
-            // Once a week: rebuild per-user storage usage from the filesystem so
-            // optimistic quota accounting can never drift permanently.
-            let weekly_ticks = (7 * 24 * 3600 / interval_secs.max(1)).max(1);
-            if tick > 0 && tick.is_multiple_of(weekly_ticks) {
-                match crate::storage::quota::recalculate_all(&db, &storage).await {
-                    Ok(users) => tracing::info!(users, "weekly quota recalculation finished"),
-                    Err(e) => tracing::warn!(error = %e, "quota recalculation failed"),
-                }
-            }
-            let _ = &config;
         }
     });
 }

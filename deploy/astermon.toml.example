@@ -48,16 +48,6 @@ trusted_proxies = []
 # env: ASTERMON_DATA_DIR
 data_dir = "/var/lib/astermon"
 
-# User homes, shared folders and the recycle bin.
-# Recommended: a separate volume; never set it inside data_dir.
-# env: ASTERMON_STORAGE_DIR
-storage_dir = "/srv/astermon"
-
-# Unix socket of the privileged Docker worker. The directory is created by
-# astermon-worker.service (RuntimeDirectory) and removed when it stops.
-# env: ASTERMON_WORKER_SOCKET
-worker_socket = "/run/astermon/worker.sock"
-
 # ---------------------------------------------------------------------------
 # Sessions and authentication
 # ---------------------------------------------------------------------------
@@ -76,20 +66,6 @@ session_ttl_hours = 168
 # any internet-reachable instance.
 # env: ASTERMON_SETUP_TOKEN_REQUIRED
 setup_token_required = false
-
-# ---------------------------------------------------------------------------
-# Storage, uploads and quotas
-# ---------------------------------------------------------------------------
-
-# Maximum size of a single uploaded file in bytes (1 MiB – 1 TiB).
-# Keep reverse-proxy body limits at or above this value.
-# env: ASTERMON_MAX_UPLOAD_BYTES
-max_upload_bytes = 10737418240
-
-# Default per-user quota in bytes (0 = unlimited). New accounts only; existing
-# quotas are changed per user in the UI/CLI.
-# env: ASTERMON_DEFAULT_QUOTA_BYTES
-default_quota_bytes = 21474836480
 
 # ---------------------------------------------------------------------------
 # Database and background jobs
@@ -117,15 +93,6 @@ monitor_interval_secs = 5
 log_level = "info"
 
 # ---------------------------------------------------------------------------
-# Optional Docker integration
-# ---------------------------------------------------------------------------
-
-# Enable the Applications app (Docker Compose deployments). Requires Docker and
-# astermon-worker.service; the server itself never accesses the Docker socket.
-# env: ASTERMON_DOCKER_ENABLED
-docker_enabled = false
-
-# ---------------------------------------------------------------------------
 # App Center
 # ---------------------------------------------------------------------------
 
@@ -135,7 +102,7 @@ docker_enabled = false
 # when you choose "Use the system version". Apply a change with
 # `sudo astermon packages path sync` (the installer and `astermon update` run it).
 # env: ASTERMON_PACKAGES_SHELL_PATH
-packages_shell_path = true
+packages_shell_path = false
 
 # Also link those defaults into /usr/local/bin, so sudo, systemd services and
 # scripts run them too, not only login shells. Files installed by apt are never

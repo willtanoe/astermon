@@ -17,9 +17,7 @@ use crate::{access, auth::AuthUser, error::AppError, state::AppState};
 
 /// API path prefixes mapped to the stable application ids.
 pub fn app_for_path(path: &str) -> Option<&'static str> {
-    if path == "/api/files" || path.starts_with("/api/files/") {
-        Some("files")
-    } else if path == "/api/monitor" || path.starts_with("/api/monitor/") {
+    if path == "/api/monitor" || path.starts_with("/api/monitor/") {
         Some("monitor")
     } else if path == "/api/logs" || path.starts_with("/api/logs/") {
         Some("logs")
@@ -33,22 +31,8 @@ pub fn app_for_path(path: &str) -> Option<&'static str> {
         || path.starts_with("/api/groups/")
     {
         Some("controlpanel")
-    } else if path == "/api/apps"
-        || path.starts_with("/api/apps/")
-        || path == "/api/docker"
-        || path.starts_with("/api/docker/")
-    {
-        Some("applications")
-    } else if path == "/api/backups" || path.starts_with("/api/backups/") {
-        Some("backup")
-    } else if path == "/api/terminal" || path.starts_with("/api/terminal/") {
-        Some("terminal")
-    } else if path == "/api/studio" || path.starts_with("/api/studio/") {
-        Some("studio")
     } else if path == "/api/ai" || path.starts_with("/api/ai/") {
         Some("agent")
-    } else if path == "/api/mail" || path.starts_with("/api/mail/") {
-        Some("mail")
     } else {
         None
     }
@@ -100,8 +84,7 @@ mod tests {
 
     #[test]
     fn maps_api_prefixes_to_apps() {
-        assert_eq!(app_for_path("/api/files"), Some("files"));
-        assert_eq!(app_for_path("/api/files/upload/init"), Some("files"));
+        assert_eq!(app_for_path("/api/files"), None);
         assert_eq!(app_for_path("/api/monitor/snapshot"), Some("monitor"));
         assert_eq!(app_for_path("/api/logs"), Some("logs"));
         assert_eq!(
@@ -115,12 +98,6 @@ mod tests {
         );
         assert_eq!(app_for_path("/api/aix"), None);
         assert_eq!(app_for_path("/api/shares/team"), Some("controlpanel"));
-        assert_eq!(
-            app_for_path("/api/apps/123/logs/stream"),
-            Some("applications")
-        );
-        assert_eq!(app_for_path("/api/docker/status"), Some("applications"));
-        assert_eq!(app_for_path("/api/backups/1/download"), Some("backup"));
         // Own profile, appearance, events and access helpers are not gated here.
         assert_eq!(app_for_path("/api/auth/me"), None);
         assert_eq!(app_for_path("/api/appearance"), None);

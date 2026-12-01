@@ -9,7 +9,6 @@
 //! bind = "127.0.0.1:8720"
 //! public_url = "https://astermon.example.com"
 //! data_dir = "/var/lib/astermon"
-//! storage_dir = "/srv/astermon"
 //! trusted_proxies = ["127.0.0.1/32", "::1/128"]
 //! session_ttl_hours = 168
 //! monitor_interval_secs = 5
@@ -26,14 +25,11 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_CONFIG_PATH: &str = "/etc/astermon/astermon.toml";
 pub const DEFAULT_DATA_DIR: &str = "/var/lib/astermon";
-pub const DEFAULT_STORAGE_DIR: &str = "/srv/astermon";
 pub const DEFAULT_BIND: &str = "127.0.0.1:8720";
 pub const DEFAULT_WORKER_SOCKET: &str = "/run/astermon/worker.sock";
 pub const DEFAULT_SESSION_TTL_HOURS: i64 = 168;
 pub const DEFAULT_MONITOR_INTERVAL_SECS: u64 = 5;
-pub const DEFAULT_MAX_UPLOAD_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 pub const DEFAULT_DB_MAX_CONNECTIONS: u32 = 8;
-pub const DEFAULT_QUOTA_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 pub const DEFAULT_JOB_CONCURRENCY: usize = 2;
 
 #[derive(Debug, thiserror::Error)]
@@ -60,16 +56,11 @@ pub struct FileConfig {
     pub bind: Option<String>,
     pub public_url: Option<String>,
     pub data_dir: Option<PathBuf>,
-    pub storage_dir: Option<PathBuf>,
     pub trusted_proxies: Option<Vec<String>>,
     pub session_ttl_hours: Option<i64>,
     pub monitor_interval_secs: Option<u64>,
-    pub max_upload_bytes: Option<u64>,
     pub log_level: Option<String>,
     pub db_max_connections: Option<u32>,
-    pub worker_socket: Option<PathBuf>,
-    pub docker_enabled: Option<bool>,
-    pub default_quota_bytes: Option<u64>,
     pub secure_cookies: Option<bool>,
     pub job_concurrency: Option<usize>,
     /// Require an operator-provided setup token to create the first admin via
@@ -100,16 +91,11 @@ pub struct Config {
     pub bind: SocketAddr,
     pub public_url: Option<String>,
     pub data_dir: PathBuf,
-    pub storage_dir: PathBuf,
     pub trusted_proxies: Vec<IpNet>,
     pub session_ttl_hours: i64,
     pub monitor_interval_secs: u64,
-    pub max_upload_bytes: u64,
     pub log_level: String,
     pub db_max_connections: u32,
-    pub worker_socket: PathBuf,
-    pub docker_enabled: bool,
-    pub default_quota_bytes: u64,
     pub secure_cookies: bool,
     pub job_concurrency: usize,
     pub setup_token_required: bool,
@@ -206,12 +192,6 @@ impl Config {
         )
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_DIR));
-        let storage_dir = get_str(
-            file.storage_dir.map(|p| p.display().to_string()),
-            "ASTERMON_STORAGE_DIR",
-        )
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_STORAGE_DIR));
 
         let trusted_raw = get_str(
             file.trusted_proxies.map(|v| v.join(",")),
@@ -248,15 +228,8 @@ impl Config {
             ));
         }
 
-        let max_upload_bytes = parse_env_num(&env, "ASTERMON_MAX_UPLOAD_BYTES", file.max_upload_bytes)?
-            .unwrap_or(DEFAULT_MAX_UPLOAD_BYTES);
-        if !(1024 * 1024..=1024u64.pow(4)).contains(&max_upload_bytes) {
-            return Err(ConfigError::Invalid(
-                "max_upload_bytes must be between 1 MiB and 1 TiB".into(),
-            ));
-        }
-
-        let log_level = get_str(file.log_level, "ASTERMON_LOG_LEVEL").unwrap_or_else(|| "info".into());
+        let log_level =
+            get_str(file.log_level, "ASTERMON_LOG_LEVEL").unwrap_or_else(|| "info".into());
 
         let db_max_connections =
             parse_env_num(&env, "ASTERMON_DB_MAX_CONNECTIONS", file.db_max_connections)?
@@ -267,20 +240,6 @@ impl Config {
             ));
         }
 
-        let worker_socket = get_str(
-            file.worker_socket.map(|p| p.display().to_string()),
-            "ASTERMON_WORKER_SOCKET",
-        )
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_WORKER_SOCKET));
-
-        let docker_enabled =
-            parse_env_bool(&env, "ASTERMON_DOCKER_ENABLED", file.docker_enabled)?.unwrap_or(false);
-
-        let default_quota_bytes =
-            parse_env_num(&env, "ASTERMON_DEFAULT_QUOTA_BYTES", file.default_quota_bytes)?
-                .unwrap_or(DEFAULT_QUOTA_BYTES);
-
         let secure_cookies = parse_env_bool(&env, "ASTERMON_SECURE_COOKIES", file.secure_cookies)?
             .unwrap_or_else(|| {
                 public_url
@@ -288,8 +247,9 @@ impl Config {
                     .is_some_and(|u| u.starts_with("https://"))
             });
 
-        let job_concurrency = parse_env_num(&env, "ASTERMON_JOB_CONCURRENCY", file.job_concurrency)?
-            .unwrap_or(DEFAULT_JOB_CONCURRENCY);
+        let job_concurrency =
+            parse_env_num(&env, "ASTERMON_JOB_CONCURRENCY", file.job_concurrency)?
+                .unwrap_or(DEFAULT_JOB_CONCURRENCY);
         if !(1..=8).contains(&job_concurrency) {
             return Err(ConfigError::Invalid(
                 "job_concurrency must be between 1 and 8".into(),
@@ -299,9 +259,12 @@ impl Config {
         // Safe default: the first-run web setup requires an operator-generated
         // token unless an operator explicitly opts out. This prevents the first
         // visitor of a public deployment from taking over the installation.
-        let setup_token_required =
-            parse_env_bool(&env, "ASTERMON_SETUP_TOKEN_REQUIRED", file.setup_token_required)?
-                .unwrap_or(true);
+        let setup_token_required = parse_env_bool(
+            &env,
+            "ASTERMON_SETUP_TOKEN_REQUIRED",
+            file.setup_token_required,
+        )?
+        .unwrap_or(true);
 
         let trust_forwarded_headers = parse_env_bool(
             &env,
@@ -310,8 +273,9 @@ impl Config {
         )?
         .unwrap_or(!trusted_proxies.is_empty());
 
-        let packages_catalog_url = get_str(file.packages_catalog_url, "ASTERMON_PACKAGES_CATALOG_URL")
-            .unwrap_or_else(|| crate::packages::catalog::OFFICIAL_CATALOG_URL.to_string());
+        let packages_catalog_url =
+            get_str(file.packages_catalog_url, "ASTERMON_PACKAGES_CATALOG_URL")
+                .unwrap_or_else(|| crate::packages::catalog::OFFICIAL_CATALOG_URL.to_string());
         if !(packages_catalog_url.starts_with("https://")
             || packages_catalog_url.starts_with("file:///"))
         {
@@ -339,7 +303,7 @@ impl Config {
             "ASTERMON_PACKAGES_CHECK_INTERVAL_MINUTES",
             file.packages_check_interval_minutes,
         )?
-        .unwrap_or(360);
+        .unwrap_or(0);
         if packages_check_interval_minutes > 7 * 24 * 60 {
             return Err(ConfigError::Invalid(
                 "packages_check_interval_minutes must be between 0 and 10080".into(),
@@ -347,33 +311,32 @@ impl Config {
         }
         let packages_github_token =
             get_str(file.packages_github_token, "ASTERMON_PACKAGES_GITHUB_TOKEN");
-        let packages_shell_path =
-            parse_env_bool(&env, "ASTERMON_PACKAGES_SHELL_PATH", file.packages_shell_path)?
-                .unwrap_or(true);
-        let packages_system_wide =
-            parse_env_bool(&env, "ASTERMON_PACKAGES_SYSTEM_WIDE", file.packages_system_wide)?
-                .unwrap_or(false);
+        let packages_shell_path = parse_env_bool(
+            &env,
+            "ASTERMON_PACKAGES_SHELL_PATH",
+            file.packages_shell_path,
+        )?
+        .unwrap_or(false);
+        let packages_system_wide = parse_env_bool(
+            &env,
+            "ASTERMON_PACKAGES_SYSTEM_WIDE",
+            file.packages_system_wide,
+        )?
+        .unwrap_or(false);
 
-        if data_dir.as_os_str().is_empty() || storage_dir.as_os_str().is_empty() {
-            return Err(ConfigError::Invalid(
-                "data_dir and storage_dir must not be empty".into(),
-            ));
+        if data_dir.as_os_str().is_empty() {
+            return Err(ConfigError::Invalid("data_dir must not be empty".into()));
         }
 
         Ok(Self {
             bind,
             public_url,
             data_dir,
-            storage_dir,
             trusted_proxies,
             session_ttl_hours,
             monitor_interval_secs,
-            max_upload_bytes,
             log_level,
             db_max_connections,
-            worker_socket,
-            docker_enabled,
-            default_quota_bytes,
             secure_cookies,
             job_concurrency,
             setup_token_required,
@@ -404,37 +367,17 @@ impl Config {
     pub fn secret_path(&self) -> PathBuf {
         self.data_dir.join("secret.key")
     }
-    pub fn homes_dir(&self) -> PathBuf {
-        self.storage_dir.join("homes")
-    }
-    pub fn shared_dir(&self) -> PathBuf {
-        self.storage_dir.join("shared")
-    }
-    pub fn trash_dir(&self) -> PathBuf {
-        self.storage_dir.join(".trash")
-    }
-    pub fn home_for(&self, username: &str) -> PathBuf {
-        self.homes_dir().join(username)
-    }
 
     /// Create all directories with restrictive permissions where possible.
     pub fn ensure_dirs(&self) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
-        for dir in [
-            self.data_dir.clone(),
-            self.backup_dir(),
-            self.apps_dir(),
-            self.homes_dir(),
-            self.shared_dir(),
-            self.trash_dir(),
-        ] {
+        for dir in [self.data_dir.clone(), self.backup_dir(), self.apps_dir()] {
             std::fs::create_dir_all(&dir)?;
         }
-        // Data dir contains secrets: 0750. Storage roots stay 0755 so that
-        // per-user homes (0700) inherit sane defaults. With the Package
-        // Center shell PATH, others keep the traverse bit (no listing, no
-        // reading): resetting it would hide every installed runtime from
-        // other users until the next `astermon packages path sync`.
+        // Data dir contains secrets: 0750. With the Package Center shell PATH,
+        // others keep the traverse bit (no listing, no reading): resetting it
+        // would hide every installed runtime from other users until the next
+        // `astermon packages path sync`.
         let traverse = if self.packages_shell_path { 0o001 } else { 0 };
         let _ = std::fs::set_permissions(
             &self.data_dir,
@@ -518,9 +461,6 @@ pub fn warnings(cfg: &Config) -> Vec<String> {
     if !cfg.secure_cookies && cfg.public_url.as_deref() == Some("https://") {
         out.push("secure_cookies is disabled while public_url is HTTPS".into());
     }
-    if cfg.storage_dir.starts_with(&cfg.data_dir) {
-        out.push("storage_dir is inside data_dir; separate volumes are recommended".into());
-    }
     if cfg.packages_system_wide && !cfg.packages_shell_path {
         out.push(
             "packages_system_wide needs packages_shell_path; the App Center defaults are not linked into /usr/local/bin"
@@ -544,16 +484,11 @@ pub fn to_toml_example(cfg: &Config) -> String {
         bind: String,
         public_url: Option<&'a str>,
         data_dir: String,
-        storage_dir: String,
         trusted_proxies: Vec<String>,
         session_ttl_hours: i64,
         monitor_interval_secs: u64,
-        max_upload_bytes: u64,
         log_level: &'a str,
         db_max_connections: u32,
-        worker_socket: String,
-        docker_enabled: bool,
-        default_quota_bytes: u64,
         secure_cookies: bool,
         job_concurrency: usize,
         setup_token_required: bool,
@@ -569,16 +504,11 @@ pub fn to_toml_example(cfg: &Config) -> String {
         bind: cfg.bind.to_string(),
         public_url: cfg.public_url.as_deref(),
         data_dir: cfg.data_dir.display().to_string(),
-        storage_dir: cfg.storage_dir.display().to_string(),
         trusted_proxies: cfg.trusted_proxies.iter().map(|n| n.to_string()).collect(),
         session_ttl_hours: cfg.session_ttl_hours,
         monitor_interval_secs: cfg.monitor_interval_secs,
-        max_upload_bytes: cfg.max_upload_bytes,
         log_level: &cfg.log_level,
         db_max_connections: cfg.db_max_connections,
-        worker_socket: cfg.worker_socket.display().to_string(),
-        docker_enabled: cfg.docker_enabled,
-        default_quota_bytes: cfg.default_quota_bytes,
         secure_cookies: cfg.secure_cookies,
         job_concurrency: cfg.job_concurrency,
         setup_token_required: cfg.setup_token_required,
@@ -608,9 +538,7 @@ mod tests {
         let cfg = Config::from_parts(None, FileConfig::default(), no_env).unwrap();
         assert_eq!(cfg.bind, "127.0.0.1:8720".parse().unwrap());
         assert_eq!(cfg.data_dir, PathBuf::from(DEFAULT_DATA_DIR));
-        assert_eq!(cfg.storage_dir, PathBuf::from(DEFAULT_STORAGE_DIR));
         assert!(!cfg.secure_cookies);
-        assert!(!cfg.docker_enabled);
     }
 
     #[test]
@@ -640,7 +568,6 @@ mod tests {
                 None,
                 FileConfig {
                     data_dir: Some(dir.path().join("data")),
-                    storage_dir: Some(dir.path().join("storage")),
                     packages_shell_path: Some(shell),
                     packages_system_wide: Some(system_wide),
                     ..Default::default()
@@ -693,7 +620,10 @@ mod tests {
         };
         let cfg = Config::from_parts(None, FileConfig::default(), env).unwrap();
         assert!(cfg.secure_cookies);
-        assert_eq!(cfg.public_url.as_deref(), Some("https://astermon.example.com"));
+        assert_eq!(
+            cfg.public_url.as_deref(),
+            Some("https://astermon.example.com")
+        );
     }
 
     #[test]
@@ -724,7 +654,7 @@ mod tests {
             parsed.packages_catalog_url.as_deref(),
             Some(crate::packages::catalog::OFFICIAL_CATALOG_URL)
         );
-        assert_eq!(parsed.packages_check_interval_minutes, Some(360));
+        assert_eq!(parsed.packages_check_interval_minutes, Some(0));
         assert!(!text.contains("packages_github_token"));
     }
 }
