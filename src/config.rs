@@ -26,7 +26,6 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_CONFIG_PATH: &str = "/etc/astermon/astermon.toml";
 pub const DEFAULT_DATA_DIR: &str = "/var/lib/astermon";
 pub const DEFAULT_BIND: &str = "127.0.0.1:8720";
-pub const DEFAULT_WORKER_SOCKET: &str = "/run/astermon/worker.sock";
 pub const DEFAULT_SESSION_TTL_HOURS: i64 = 168;
 pub const DEFAULT_MONITOR_INTERVAL_SECS: u64 = 5;
 pub const DEFAULT_DB_MAX_CONNECTIONS: u32 = 8;
@@ -273,9 +272,6 @@ impl Config {
     pub fn db_path(&self) -> PathBuf {
         self.data_dir.join("astermon.db")
     }
-    pub fn backup_dir(&self) -> PathBuf {
-        self.data_dir.join("backups")
-    }
     pub fn apps_dir(&self) -> PathBuf {
         self.data_dir.join("apps")
     }
@@ -286,11 +282,7 @@ impl Config {
     /// Create all directories with restrictive permissions where possible.
     pub fn ensure_dirs(&self) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
-        for dir in [
-            self.data_dir.clone(),
-            self.backup_dir(),
-            self.apps_dir(),
-        ] {
+        for dir in [self.data_dir.clone(), self.apps_dir()] {
             std::fs::create_dir_all(&dir)?;
         }
         let _ = std::fs::set_permissions(&self.data_dir, std::fs::Permissions::from_mode(0o750));

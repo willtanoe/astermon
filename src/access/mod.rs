@@ -794,7 +794,7 @@ mod tests {
 
     #[test]
     fn app_defaults_only_expected_apps_are_open() {
-        assert_eq!(app_default_allowed("controlpanel"), true);
+        assert!(app_default_allowed("controlpanel"));
         for app in APP_IDS {
             let expected = matches!(*app, "monitor" | "logs" | "controlpanel");
             assert_eq!(app_default_allowed(app), expected, "default for {app}");

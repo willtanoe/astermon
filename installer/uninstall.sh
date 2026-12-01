@@ -268,18 +268,6 @@ log "purge data:        $([ "$PURGE" -eq 1 ] && printf yes || printf no)"
 log "service accounts:  $([ "$REMOVE_USER" -eq 1 ] && printf 'remove' || printf 'keep')"
 
 # ---------------------------------------------------------------------------
-# Terminal app: stop the helper (this ends every open shell) and remove it.
-# ---------------------------------------------------------------------------
-if [ -f "$UNIT_DIR/$TERMINAL_UNIT" ] && head -n 1 "$UNIT_DIR/$TERMINAL_UNIT" | grep -q '^# Managed by Astermon'; then
-    if [ "$DRY_RUN" -eq 1 ]; then
-        log "dry run: would stop, disable and remove $TERMINAL_UNIT"
-    else
-        systemctl_maybe disable --now "$TERMINAL_UNIT"
-        remove_file "$UNIT_DIR/$TERMINAL_UNIT"
-    fi
-fi
-
-# ---------------------------------------------------------------------------
 # Stop and remove services
 # ---------------------------------------------------------------------------
 for _unit in $UNITS; do
