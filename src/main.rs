@@ -70,6 +70,15 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// Create and verify an online SQLite backup (`VACUUM INTO` + `PRAGMA integrity_check`)
+    BackupDb {
+        /// Destination directory (default: `<data_dir>/backups`, mode 0700)
+        #[arg(long, value_name = "DIR")]
+        out: Option<PathBuf>,
+        /// Number of newest backups to retain (0 disables pruning)
+        #[arg(long, default_value_t = 14)]
+        keep: usize,
+    },
     /// Print version information
     Version,
 }
@@ -183,6 +192,12 @@ async fn run(
                 }
                 Command::Update { version, check } => {
                     astermon::update::run(cfg, version.as_deref(), check).await
+                }
+                Command::BackupDb { out, keep } => {
+                    let backup_dir = out.unwrap_or_else(|| cfg.data_dir.join("backups"));
+                    let path = db::backup_database(&cfg.db_path(), &backup_dir, keep).await?;
+                    println!("{}", path.display());
+                    Ok(ExitCode::SUCCESS)
                 }
                 Command::Serve { .. } | Command::Version => unreachable!(),
             }

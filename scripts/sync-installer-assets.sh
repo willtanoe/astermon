@@ -25,6 +25,8 @@ INSTALLER="$ROOT/installer/install.sh"
 SPECS=(
     "deploy/astermon.toml.example|write_config_template|ASTERMON_EMBED_CONFIG_TEMPLATE"
     "deploy/astermon.service|write_unit_astermon_service|ASTERMON_EMBED_ASTERMON_SERVICE"
+    "deploy/astermon-backup.service|write_unit_astermon_backup_service|ASTERMON_EMBED_ASTERMON_BACKUP_SERVICE"
+    "deploy/astermon-backup.timer|write_unit_astermon_backup_timer|ASTERMON_EMBED_ASTERMON_BACKUP_TIMER"
 )
 
 MODE="write"

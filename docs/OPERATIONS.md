@@ -68,51 +68,42 @@ Watch these growth factors:
 
 ## Backup
 
-### What is in a backup archive
+### Automated daily SQLite backup (`astermon-backup.timer`)
 
-`astermon backup` produces a self-contained `tar.gz` with a `manifest.json` (format
-version, schema version, scope, per-file SHA-256) and, depending on `--scope`:
-
-| Scope | Contents |
-| --- | --- |
-| `db` | Consistent SQLite snapshot (`VACUUM INTO`, includes committed WAL data) |
-| `config` | `/etc/astermon/astermon.toml`, `/etc/astermon/astermon.env` (if present) and `secret.key` |
-| `users` | Copy of user homes, shared folders and Mail's messages (`<data_dir>/mail`) |
-| `apps` | Managed application definitions (compose files + encrypted env metadata) |
-
-Default scopes: `db,config`. Default output directory: `/var/lib/astermon/backups`.
+`astermon-backup.timer` runs `astermon-backup.service` daily as `astermon:astermon`
+with the same systemd sandboxing as `astermon.service`. It executes:
 
 ```bash
-# create a backup (add users/apps for a full backup)
-sudo -u astermon astermon backup --scope db,config --out /var/lib/astermon/backups --note "before upgrade"
-
-# verify an archive without restoring it
-sudo -u astermon astermon restore --from /var/lib/astermon/backups/astermon-...tar.gz --dry-run
+sudo -u astermon astermon backup-db --keep 14
 ```
 
-> **Sensitive material:** `config`-scope backups include `secret.key`, and
-> full backups include user files. Treat archives like production credentials:
-> store them off the server (pull them with a backup agent or `rsync`), encrypt
-> them at rest, and restrict access. Losing `secret.key` invalidates sessions
-> and makes encrypted app secrets unrecoverable; leaking it compromises those
-> same secrets.
+What `astermon backup-db` does:
+1. Ensures `<data_dir>/backups` (`/var/lib/astermon/backups`) exists with mode `0700`.
+2. Creates a consistent online snapshot via SQLite `VACUUM INTO` (including committed WAL data) into a temporary file.
+3. Verifies the snapshot with `PRAGMA integrity_check` before atomically renaming it to `astermon-db-YYYYMMDD-HHMMSS.sqlite` (mode `0600`).
+4. Retains the newest 14 backups (`--keep 14`) and removes older copies.
 
-### Scheduled backups
+Check timer/service status:
 
-The Backup Center exposes one schedule row (created disabled by default:
-daily at **03:00 server-local time**, retention 7 archives, scopes `db,config`).
-Enable it in the UI or via the API (`GET/PUT /api/backups/schedule`). Frequency
-is `hourly`, `daily` or `weekly`; `retention_count` keeps the newest N archives
-and deletes older ones (rows and files).
+```bash
+sudo systemctl status astermon-backup.timer
+sudo systemctl list-timers astermon-backup.timer
+sudo journalctl -u astermon-backup.service -n 50 --no-pager
+```
 
-Schedules use the **server's local timezone** (`chrono::Local`). A container
-with `TZ=UTC` will run "03:00" in UTC — set the host timezone deliberately.
+### Offsite copy
 
-### Backup best practice
+`/var/lib/astermon/backups` holds local snapshots only (owned by `astermon:astermon`, mode `0700`). Copy them off-host regularly alongside `/etc/astermon/astermon.toml` and `/var/lib/astermon/secret.key`, encrypted in transit and at rest:
 
-1. Enable the scheduled backup for `db,config`.
-2. Add an off-server copy job (pull `/var/lib/astermon/backups` with restic/borg/
-   `rsync` from another host) and keep at least one backup off-host.
+```bash
+# Example: pull encrypted offsite copy with restic/borg or rsync over SSH from a backup host
+rsync -a --chmod=F600 backup-source:/var/lib/astermon/backups/ /srv/offsite/astermon/db/
+```
+
+> **Sensitive material:** `astermon.db` and `secret.key` contain account credentials,
+> session state, and encrypted configuration. Always encrypt offsite backups at rest
+> and restrict access. Losing `secret.key` invalidates sessions and makes encrypted
+> secrets unrecoverable.
 3. Encrypt off-site copies; never commit archives to a Git repository.
 4. Restore-test quarterly on a scratch host (see below).
 5. Before **every** upgrade: `sudo -u astermon astermon backup --scope db,config --note "pre-upgrade"`.

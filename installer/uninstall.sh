@@ -25,7 +25,7 @@ LIB_DIR="/usr/local/lib/astermon"
 UNIT_DIR="/etc/systemd/system"
 RUNTIME_DIR="/run/astermon"
 MAIN_DROPIN_DIR="/etc/systemd/system/astermon.service.d"
-UNITS="astermon.service"
+UNITS="astermon.service astermon-backup.timer astermon-backup.service"
 
 ASTERMON_PURGE=${ASTERMON_PURGE:-0}
 ASTERMON_ASSUME_YES=${ASTERMON_ASSUME_YES:-0}

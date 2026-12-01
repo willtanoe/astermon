@@ -1,16 +1,20 @@
 //! Database bootstrap and small shared helpers.
 
 use std::{
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
-    Row, SqlitePool,
+    Connection, Row, SqliteConnection, SqlitePool,
 };
 
-use crate::{config::Config, error::AppResult};
+use crate::{
+    config::Config,
+    error::{AppError, AppResult},
+};
 
 /// Migration set compiled into the binary.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
@@ -247,6 +251,127 @@ pub fn embedded_schema_version() -> i64 {
     MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0)
 }
 
+/// Create an online SQLite backup via `VACUUM INTO`, verify it with
+/// `PRAGMA integrity_check`, restrict directory/file permissions (`0700`/`0600`),
+/// and retain at most `keep` newest `astermon-db-*.sqlite` files.
+pub async fn backup_database(
+    db_path: &Path,
+    backup_dir: &Path,
+    keep: usize,
+) -> AppResult<PathBuf> {
+    if !db_path.exists() {
+        return Err(AppError::NotFound("database file does not exist"));
+    }
+    std::fs::create_dir_all(backup_dir)
+        .map_err(|e| AppError::internal(format!("cannot create backup dir: {e}")))?;
+    std::fs::set_permissions(backup_dir, std::fs::Permissions::from_mode(0o700))
+        .map_err(|e| AppError::internal(format!("cannot set backup dir permissions: {e}")))?;
+
+    let opts = SqliteConnectOptions::new()
+        .filename(db_path)
+        .create_if_missing(false)
+        .busy_timeout(Duration::from_secs(10));
+    let mut conn = SqliteConnection::connect_with(&opts).await.map_err(|e| {
+        AppError::internal(format!("cannot open database {}: {e}", db_path.display()))
+    })?;
+
+    let stamp: String = sqlx::query_scalar("SELECT strftime('%Y%m%d-%H%M%S', 'now')")
+        .fetch_one(&mut conn)
+        .await
+        .map_err(|e| AppError::internal(format!("cannot read backup timestamp: {e}")))?;
+
+    let mut final_path = backup_dir.join(format!("astermon-db-{stamp}.sqlite"));
+    let mut seq = 1u32;
+    while final_path.exists() {
+        final_path = backup_dir.join(format!("astermon-db-{stamp}-{seq}.sqlite"));
+        seq += 1;
+    }
+    let tmp_path = backup_dir.join(format!(
+        ".{}.tmp",
+        final_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("astermon-db.sqlite")
+    ));
+    let _ = std::fs::remove_file(&tmp_path);
+
+    let tmp_str = tmp_path
+        .to_str()
+        .ok_or_else(|| AppError::internal("backup path is not valid UTF-8"))?;
+    if let Err(e) = sqlx::query("VACUUM INTO ?")
+        .bind(tmp_str)
+        .execute(&mut conn)
+        .await
+    {
+        let _ = std::fs::remove_file(&tmp_path);
+        let _ = conn.close().await;
+        return Err(AppError::internal(format!("VACUUM INTO failed: {e}")));
+    }
+    let _ = conn.close().await;
+
+    let verify_opts = SqliteConnectOptions::new()
+        .filename(&tmp_path)
+        .read_only(true)
+        .create_if_missing(false);
+    let mut verify_conn = match SqliteConnection::connect_with(&verify_opts).await {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(AppError::internal(format!(
+                "cannot open backup for integrity check: {e}"
+            )));
+        }
+    };
+    let rows: Vec<String> = match sqlx::query_scalar("PRAGMA integrity_check")
+        .fetch_all(&mut verify_conn)
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = verify_conn.close().await;
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(AppError::internal(format!("integrity check failed: {e}")));
+        }
+    };
+    let _ = verify_conn.close().await;
+    if rows.as_slice() != ["ok"] {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(AppError::internal(format!(
+            "backup integrity check failed: {}",
+            rows.join("; ")
+        )));
+    }
+
+    std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600))
+        .map_err(|e| AppError::internal(format!("cannot set backup file permissions: {e}")))?;
+    std::fs::rename(&tmp_path, &final_path)
+        .map_err(|e| AppError::internal(format!("cannot finalize backup file: {e}")))?;
+
+    if keep > 0 {
+        let mut backups: Vec<PathBuf> = std::fs::read_dir(backup_dir)
+            .map_err(|e| AppError::internal(format!("cannot list backup dir: {e}")))?
+            .filter_map(|entry| entry.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("astermon-db-") && n.ends_with(".sqlite"))
+            })
+            .collect();
+        backups.sort_by_key(|p| {
+            let modified = std::fs::metadata(p)
+                .and_then(|m| m.modified())
+                .unwrap_or(SystemTime::UNIX_EPOCH);
+            (modified, p.clone())
+        });
+        while backups.len() > keep {
+            let oldest = backups.remove(0);
+            let _ = std::fs::remove_file(oldest);
+        }
+    }
+
+    Ok(final_path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,5 +450,29 @@ mod tests {
         .unwrap();
         assert!(has_admin(&pool).await);
         assert_eq!(user_count(&pool).await, 1);
+    }
+
+    #[tokio::test]
+    async fn backup_creates_0700_dir_verifies_integrity_and_rotates() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("astermon.db");
+        let backup_dir = dir.path().join("backups");
+        let pool = connect(&db_path, 2).await.unwrap();
+        set_setting(&pool, "backup_probe", "ok").await.unwrap();
+
+        let first = backup_database(&db_path, &backup_dir, 2).await.unwrap();
+        let second = backup_database(&db_path, &backup_dir, 2).await.unwrap();
+        let third = backup_database(&db_path, &backup_dir, 2).await.unwrap();
+        assert!(!first.exists(), "oldest backup should be rotated out");
+        assert!(second.exists());
+        assert!(third.exists());
+
+        let dir_mode = std::fs::metadata(&backup_dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(dir_mode, 0o700);
+        let file_mode = std::fs::metadata(&third).unwrap().permissions().mode() & 0o777;
+        assert_eq!(file_mode, 0o600);
+
+        let restored = connect(&third, 1).await.unwrap();
+        assert_eq!(get_setting(&restored, "backup_probe").await.unwrap(), "ok");
     }
 }
