@@ -1,7 +1,7 @@
 //! Real-model eval runner (`evals/run_evals.mjs --real`).
 //! Exercises the real OpenCode 1.19.6 sidecar + Hub localhost LLM proxy -> DeepSeek endpoint
 //! + localhost `astermon-tools` MCP server. Ignored by default in `cargo test` unless
-//! invoked with `--ignored` and `ASTERMON_LLM_API_KEY` set.
+//!   invoked with `--ignored` and `ASTERMON_LLM_API_KEY` set.
 
 use std::{fs, time::Duration};
 
