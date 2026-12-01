@@ -13,6 +13,7 @@ import {
   shortHash,
   type OpsApproval,
 } from "../ops/api";
+import { enableApprovalPushAlerts } from "../ops/push";
 
 type FilterTab = "pending" | "history" | "all";
 
@@ -41,7 +42,14 @@ class ApprovalsView {
     this.tabsEl = h("div", { class: "ops-tabs", role: "tablist" });
     const refreshBtn = h("button", { class: "btn btn-sm", type: "button" }, "Refresh");
     refreshBtn.addEventListener("click", () => void this.load());
-    toolbar.append(this.tabsEl, refreshBtn);
+    const pushBtn = h("button", { class: "btn btn-sm", type: "button" }, "Enable Push Alerts");
+    pushBtn.addEventListener("click", () => {
+      void enableApprovalPushAlerts(this.ctx.api).then(
+        (msg) => this.ctx.toast.success(msg),
+        (err) => this.ctx.toast.error(err instanceof Error ? err.message : "Push setup failed"),
+      );
+    });
+    toolbar.append(this.tabsEl, pushBtn, refreshBtn);
 
     this.reauthEl = h("div", { class: "ops-reauth-panel hidden" });
     this.listEl = h("div", { class: "ops-cards" });

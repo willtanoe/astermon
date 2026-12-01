@@ -70,7 +70,11 @@ pub fn redact_action_result(res: &mut ActionResultPayload) {
 }
 
 fn is_sensitive_key(key: &str) -> bool {
-    let lower = key.trim().trim_matches('"').trim_matches('\'').to_ascii_lowercase();
+    let lower = key
+        .trim()
+        .trim_matches('"')
+        .trim_matches('\'')
+        .to_ascii_lowercase();
     SENSITIVE_KEYS.iter().any(|k| lower.contains(k))
 }
 
@@ -85,9 +89,9 @@ fn redact_pem_blocks(input: &str) -> String {
             if header.contains("PRIVATE KEY") {
                 if let Some(end_idx) = after_begin.find("-----END ") {
                     let tail = &after_begin[end_idx..];
-                    let skip = tail.find("-----").and_then(|_| {
-                        tail[9..].find("-----").map(|x| end_idx + 9 + x + 5)
-                    });
+                    let skip = tail
+                        .find("-----")
+                        .and_then(|_| tail[9..].find("-----").map(|x| end_idx + 9 + x + 5));
                     out.push_str("[REDACTED_PRIVATE_KEY]");
                     if let Some(end_total) = skip {
                         rest = &after_begin[end_total..];
@@ -118,7 +122,9 @@ fn redact_url_credentials(input: &str) -> String {
                 .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';'))
                 .unwrap_or(rest.len());
             let authority_and_path = &rest[..boundary];
-            let host_part_end = authority_and_path.find('/').unwrap_or(authority_and_path.len());
+            let host_part_end = authority_and_path
+                .find('/')
+                .unwrap_or(authority_and_path.len());
             let authority = &authority_and_path[..host_part_end];
             if let Some(at_pos) = authority.rfind('@') {
                 let userinfo = &authority[..at_pos];
@@ -167,7 +173,11 @@ fn redact_prefixed_tokens(input: &str) -> String {
                     .bytes()
                     .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
                     .count();
-                let min_len = if *prefix == "AKIA" { 20 } else { prefix.len() + 12 };
+                let min_len = if *prefix == "AKIA" {
+                    20
+                } else {
+                    prefix.len() + 12
+                };
                 if tok_len >= min_len {
                     out.push_str("[REDACTED_TOKEN]");
                     i += tok_len;
@@ -190,9 +200,7 @@ fn redact_jwts(input: &str) -> String {
         if rem.starts_with("eyJ") {
             let tok_len = rem
                 .bytes()
-                .take_while(|b| {
-                    b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-' || *b == b'.'
-                })
+                .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-' || *b == b'.')
                 .count();
             let candidate = &rem[..tok_len];
             let parts: Vec<&str> = candidate.split('.').collect();

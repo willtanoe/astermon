@@ -354,12 +354,10 @@ mod tests {
                 .await
                 .is_err()
         );
-        assert!(
-            sqlx::query("DELETE FROM ops_audit WHERE seq = 2")
-                .execute(&pool)
-                .await
-                .is_err()
-        );
+        assert!(sqlx::query("DELETE FROM ops_audit WHERE seq = 2")
+            .execute(&pool)
+            .await
+            .is_err());
 
         // Appending a row with a forged prev_hash/hash breaks chain verification.
         sqlx::query(

@@ -5,12 +5,7 @@
 //! - Routes every tool call through Stage A `dispatch_action` (schema, RBAC, approval, audit, redaction).
 //! - Wraps all node output in `[UNTRUSTED_NODE_OUTPUT ...]` delimiters.
 
-use std::{
-    collections::HashMap,
-    net::SocketAddr,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashMap, net::SocketAddr, sync::Arc, time::Duration};
 
 use axum::{
     extract::State,
@@ -63,7 +58,13 @@ impl RunTokenRegistry {
         Self::default()
     }
 
-    pub async fn issue(&self, user: AuthUser, run_id: String, node_id: String, max_tokens: u64) -> String {
+    pub async fn issue(
+        &self,
+        user: AuthUser,
+        run_id: String,
+        node_id: String,
+        max_tokens: u64,
+    ) -> String {
         let mut raw = [0u8; 24];
         rand::rng().fill_bytes(&mut raw);
         let token = format!("rtok_{}", hex::encode(raw));
@@ -162,7 +163,9 @@ pub struct McpServerState {
     pub events: EventBus,
 }
 
-pub async fn start_mcp_server(state: McpServerState) -> std::io::Result<(SocketAddr, tokio::task::JoinHandle<()>)> {
+pub async fn start_mcp_server(
+    state: McpServerState,
+) -> std::io::Result<(SocketAddr, tokio::task::JoinHandle<()>)> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let app = Router::new()
@@ -243,7 +246,11 @@ async fn handle_mcp(
         )
             .into_response(),
         "tools/call" => {
-            let name = req.params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let name = req
+                .params
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
             let args = req
                 .params
                 .get("arguments")
@@ -418,7 +425,10 @@ async fn execute_mcp_tool(
             // Resume active clock (paused duration is excluded from active_ms).
             let resume_ts = now_ms();
             let paused_delta = (resume_ts - pause_ts).max(0) as u64;
-            state.run_tokens.add_paused_ms(&binding.run_id, paused_delta).await;
+            state
+                .run_tokens
+                .add_paused_ms(&binding.run_id, paused_delta)
+                .await;
             let _ = sqlx::query(
                 "UPDATE ops_runs
                  SET status = CASE WHEN status = 'waiting_approval' THEN 'running' ELSE status END,
@@ -467,7 +477,10 @@ async fn execute_mcp_tool(
                         ))
                     }
                 }
-                _ => Ok((format!("Approval {approval_id} timed out or was cancelled"), true)),
+                _ => Ok((
+                    format!("Approval {approval_id} timed out or was cancelled"),
+                    true,
+                )),
             }
         }
     }
@@ -504,7 +517,10 @@ pub fn wrap_untrusted_output(node_id: &str, tool: &str, result: &ActionResultPay
     } else {
         parts.join("\n")
     };
-    let clean = redact_str(&raw).replace("[/UNTRUSTED_NODE_OUTPUT]", "[/UNTRUSTED_NODE_OUTPUT_ESCAPED]");
+    let clean = redact_str(&raw).replace(
+        "[/UNTRUSTED_NODE_OUTPUT]",
+        "[/UNTRUSTED_NODE_OUTPUT_ESCAPED]",
+    );
 
     format!(
         "[UNTRUSTED_NODE_OUTPUT node=\"{node_id}\" tool=\"{tool}\"]\n{clean}\n[/UNTRUSTED_NODE_OUTPUT]"
@@ -513,26 +529,87 @@ pub fn wrap_untrusted_output(node_id: &str, tool: &str, result: &ActionResultPay
 
 pub fn mcp_tool_definitions() -> Vec<Value> {
     let schemas: [(&str, &str, &str); 15] = [
-        ("node_overview", "Read host overview (OS, uptime, CPU, memory, load)", include_str!("../../schemas/tools/node_overview.json")),
-        ("service_status", "Read systemd unit status", include_str!("../../schemas/tools/service_status.json")),
-        ("failed_units", "List failed systemd units", include_str!("../../schemas/tools/failed_units.json")),
-        ("journal_read", "Read recent systemd journal lines for a unit", include_str!("../../schemas/tools/journal_read.json")),
-        ("disk_usage", "Read filesystem disk usage", include_str!("../../schemas/tools/disk_usage.json")),
-        ("top_processes", "List top CPU/memory processes", include_str!("../../schemas/tools/top_processes.json")),
-        ("listening_ports", "List listening TCP/UDP sockets", include_str!("../../schemas/tools/listening_ports.json")),
-        ("firewall_summary", "Read host firewall rules summary", include_str!("../../schemas/tools/firewall_summary.json")),
-        ("fail2ban_status", "Read fail2ban jail status", include_str!("../../schemas/tools/fail2ban_status.json")),
-        ("config_read", "Read allowlisted configuration file (secrets redacted)", include_str!("../../schemas/tools/config_read.json")),
-        ("service_reload", "Reload a systemd unit (requires approval)", include_str!("../../schemas/tools/service_reload.json")),
-        ("fail2ban_unban", "Unban an IP in fail2ban (requires approval)", include_str!("../../schemas/tools/fail2ban_unban.json")),
-        ("service_restart", "Restart a systemd unit (high-risk, requires 2nd approver + re-auth)", include_str!("../../schemas/tools/service_restart.json")),
-        ("firewall_block_ip", "Block an IP address in firewall (high-risk, requires 2nd approver + re-auth)", include_str!("../../schemas/tools/firewall_block_ip.json")),
-        ("fail2ban_ban", "Ban an IP in fail2ban (high-risk, requires 2nd approver + re-auth)", include_str!("../../schemas/tools/fail2ban_ban.json")),
+        (
+            "node_overview",
+            "Read host overview (OS, uptime, CPU, memory, load)",
+            include_str!("../../schemas/tools/node_overview.json"),
+        ),
+        (
+            "service_status",
+            "Read systemd unit status",
+            include_str!("../../schemas/tools/service_status.json"),
+        ),
+        (
+            "failed_units",
+            "List failed systemd units",
+            include_str!("../../schemas/tools/failed_units.json"),
+        ),
+        (
+            "journal_read",
+            "Read recent systemd journal lines for a unit",
+            include_str!("../../schemas/tools/journal_read.json"),
+        ),
+        (
+            "disk_usage",
+            "Read filesystem disk usage",
+            include_str!("../../schemas/tools/disk_usage.json"),
+        ),
+        (
+            "top_processes",
+            "List top CPU/memory processes",
+            include_str!("../../schemas/tools/top_processes.json"),
+        ),
+        (
+            "listening_ports",
+            "List listening TCP/UDP sockets",
+            include_str!("../../schemas/tools/listening_ports.json"),
+        ),
+        (
+            "firewall_summary",
+            "Read host firewall rules summary",
+            include_str!("../../schemas/tools/firewall_summary.json"),
+        ),
+        (
+            "fail2ban_status",
+            "Read fail2ban jail status",
+            include_str!("../../schemas/tools/fail2ban_status.json"),
+        ),
+        (
+            "config_read",
+            "Read allowlisted configuration file (secrets redacted)",
+            include_str!("../../schemas/tools/config_read.json"),
+        ),
+        (
+            "service_reload",
+            "Reload a systemd unit (requires approval)",
+            include_str!("../../schemas/tools/service_reload.json"),
+        ),
+        (
+            "fail2ban_unban",
+            "Unban an IP in fail2ban (requires approval)",
+            include_str!("../../schemas/tools/fail2ban_unban.json"),
+        ),
+        (
+            "service_restart",
+            "Restart a systemd unit (high-risk, requires 2nd approver + re-auth)",
+            include_str!("../../schemas/tools/service_restart.json"),
+        ),
+        (
+            "firewall_block_ip",
+            "Block an IP address in firewall (high-risk, requires 2nd approver + re-auth)",
+            include_str!("../../schemas/tools/firewall_block_ip.json"),
+        ),
+        (
+            "fail2ban_ban",
+            "Ban an IP in fail2ban (high-risk, requires 2nd approver + re-auth)",
+            include_str!("../../schemas/tools/fail2ban_ban.json"),
+        ),
     ];
     schemas
         .into_iter()
         .map(|(name, desc, raw)| {
-            let schema: Value = serde_json::from_str(raw).unwrap_or_else(|_| json!({"type": "object"}));
+            let schema: Value =
+                serde_json::from_str(raw).unwrap_or_else(|_| json!({"type": "object"}));
             json!({
                 "name": name,
                 "description": desc,
@@ -566,7 +643,9 @@ mod tests {
                 duration_ms: Some(1),
             },
         );
-        assert!(wrapped.starts_with("[UNTRUSTED_NODE_OUTPUT node=\"node_1\" tool=\"journal_read\"]"));
+        assert!(
+            wrapped.starts_with("[UNTRUSTED_NODE_OUTPUT node=\"node_1\" tool=\"journal_read\"]")
+        );
         assert!(wrapped.ends_with("[/UNTRUSTED_NODE_OUTPUT]"));
         assert!(wrapped.contains("[/UNTRUSTED_NODE_OUTPUT_ESCAPED]"));
     }

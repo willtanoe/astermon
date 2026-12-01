@@ -43,7 +43,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **C2**: Approvals window (pending list, readable args, risk level, countdown, `action_hash` prefix, approve/deny, re-auth dialog, decided/expired) — *done* (`frontend/src/apps/approvals/index.ts`)
 - [x] **C3**: Fleet window (nodes, enrollment token create/copy/expiry, revoke confirmation) — *done* (`frontend/src/apps/fleet/index.ts`)
 - [x] **C4**: Audit window (filterable table, detail drawer, Verify chain button) — *done* (`frontend/src/apps/audit/index.ts`)
-- [ ] **C5**: Pending-approvals shell badge, Web Push permission flow, remove leftover "Ask AI" dead UI — *todo*
+- [x] **C5**: Pending-approvals shell badge, Web Push permission flow, remove leftover "Ask AI" dead UI — *done* (`frontend/src/shell/desktop.ts`, `frontend/src/apps/ops/push.ts`)
 - [ ] **C6**: Permission-based UI gating, loading/empty/error/offline/expired states, keyboard & mobile support — *todo*
 - [ ] **C7**: Frontend tests & manual QA checklist in `docs/FINAL-REPORT.md` — *todo*
 

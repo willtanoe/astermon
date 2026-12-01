@@ -154,7 +154,9 @@ pub async fn decide_and_execute(
 ) -> AppResult<ApprovalDecisionOutcome> {
     let decision = req.decision.trim().to_ascii_lowercase();
     if !matches!(decision.as_str(), "approve" | "deny") {
-        return Err(AppError::bad_request("decision must be 'approve' or 'deny'"));
+        return Err(AppError::bad_request(
+            "decision must be 'approve' or 'deny'",
+        ));
     }
 
     expire_stale_approvals(ctx.db).await?;
@@ -181,9 +183,7 @@ pub async fn decide_and_execute(
     require_node_permission(ctx.db, ctx.user, &node_id, OpsPerm::Approve).await?;
 
     if status != "pending" {
-        return Err(AppError::Conflict(format!(
-            "approval is already {status}"
-        )));
+        return Err(AppError::Conflict(format!("approval is already {status}")));
     }
     let now = now_ms();
     if now >= expires_at {
@@ -297,7 +297,9 @@ pub async fn decide_and_execute(
     .execute(ctx.db)
     .await?;
     if consumed.rows_affected() != 1 {
-        return Err(AppError::Conflict("approval already consumed or expired".into()));
+        return Err(AppError::Conflict(
+            "approval already consumed or expired".into(),
+        ));
     }
 
     let summary = serde_json::json!({

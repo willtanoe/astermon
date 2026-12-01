@@ -109,7 +109,12 @@ impl RunEngine {
         Ok(*pair)
     }
 
-    pub async fn start_run(&self, state: &AppState, user: &AuthUser, req: StartRunRequest) -> AppResult<OpsRun> {
+    pub async fn start_run(
+        &self,
+        state: &AppState,
+        user: &AuthUser,
+        req: StartRunRequest,
+    ) -> AppResult<OpsRun> {
         let prompt = req.prompt.trim();
         if prompt.is_empty() || prompt.len() > 4000 {
             return Err(AppError::bad_request("prompt must be 1..4000 characters"));
@@ -150,10 +155,7 @@ impl RunEngine {
         .await?;
 
         let (cancel_tx, cancel_rx) = watch::channel(false);
-        self.cancels
-            .lock()
-            .await
-            .insert(run.id.clone(), cancel_tx);
+        self.cancels.lock().await.insert(run.id.clone(), cancel_tx);
 
         let state_c = state.clone();
         let user_c = user.clone();
@@ -163,13 +165,7 @@ impl RunEngine {
         tokio::spawn(async move {
             engine_c
                 .execute_run(
-                    state_c,
-                    user_c,
-                    run_c,
-                    node_label,
-                    mcp_addr,
-                    llm_addr,
-                    cancel_rx,
+                    state_c, user_c, run_c, node_label, mcp_addr, llm_addr, cancel_rx,
                 )
                 .await;
         });
@@ -221,9 +217,10 @@ impl RunEngine {
                 .await
                 .map_err(|e| (RunStatus::Failed, e.to_string()))?;
 
-            let workdir = tempfile::tempdir()
-                .map_err(|e| (RunStatus::Failed, format!("tempdir error: {e}")))?;
-            let cfg_path = workdir.path().join("opencode.json");
+            let workdir = state.config.data_dir.join("ops_runs").join(&run.id);
+            std::fs::create_dir_all(&workdir)
+                .map_err(|e| (RunStatus::Failed, format!("workdir create error: {e}")))?;
+            let cfg_path = workdir.join("opencode.json");
             let cfg_val = build_opencode_config(
                 &format!("http://{llm_addr}/v1"),
                 &format!("http://{mcp_addr}/mcp"),
@@ -234,7 +231,7 @@ impl RunEngine {
                 .map_err(|e| (RunStatus::Failed, format!("write config error: {e}")))?;
 
             let full_prompt = render_run_prompt(&run.node_id, &node_label, &run.prompt);
-            let mut child = spawn_opencode_run(&bin, &cfg_path, workdir.path(), &full_prompt)
+            let mut child = spawn_opencode_run(&bin, &cfg_path, &workdir, &full_prompt)
                 .map_err(|e| (RunStatus::Failed, e.to_string()))?;
 
             let stdout = child
@@ -313,6 +310,7 @@ impl RunEngine {
         let active_ms = (finished_at - started_at - paused_ms).max(0);
         state.run_tokens.revoke(&run_token).await;
         self.cancels.lock().await.remove(&run.id);
+        let _ = std::fs::remove_dir_all(state.config.data_dir.join("ops_runs").join(&run.id));
 
         match result {
             Ok(summary) => {
@@ -406,7 +404,12 @@ impl RunEngine {
         }
     }
 
-    pub async fn cancel_run(&self, state: &AppState, user: &AuthUser, run_id: &str) -> AppResult<OpsRun> {
+    pub async fn cancel_run(
+        &self,
+        state: &AppState,
+        user: &AuthUser,
+        run_id: &str,
+    ) -> AppResult<OpsRun> {
         let run = get_run_by_id(&state.db, run_id)
             .await?
             .ok_or(AppError::NotFound("run not found"))?;
@@ -419,12 +422,11 @@ impl RunEngine {
         }
 
         // Expire any pending approvals tied to this run and unblock waiter.
-        let pending_ids: Vec<String> = sqlx::query_scalar(
-            "SELECT id FROM approvals WHERE run_id = ? AND status = 'pending'",
-        )
-        .bind(run_id)
-        .fetch_all(&state.db)
-        .await?;
+        let pending_ids: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM approvals WHERE run_id = ? AND status = 'pending'")
+                .bind(run_id)
+                .fetch_all(&state.db)
+                .await?;
         for aid in pending_ids {
             let _ = sqlx::query(
                 "UPDATE approvals SET status = 'expired' WHERE id = ? AND status = 'pending'",
@@ -454,10 +456,9 @@ impl RunEngine {
             .bind(run_id)
             .execute(&state.db)
             .await;
-            state.events.publish(
-                "ops.run",
-                json!({"runId": run_id, "type": "cancelled"}),
-            );
+            state
+                .events
+                .publish("ops.run", json!({"runId": run_id, "type": "cancelled"}));
         }
 
         get_run_by_id(&state.db, run_id)

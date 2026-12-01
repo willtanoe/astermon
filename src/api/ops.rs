@@ -231,7 +231,9 @@ fn async_stream_channel(
             "steps": steps,
         });
         if tx
-            .send(Ok(SseEvent::default().event("snapshot").data(snap.to_string())))
+            .send(Ok(SseEvent::default()
+                .event("snapshot")
+                .data(snap.to_string())))
             .await
             .is_err()
         {

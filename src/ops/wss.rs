@@ -133,10 +133,12 @@ struct NodeSession {
     last_seen_at: i64,
 }
 
+type PendingActionMap = Arc<Mutex<HashMap<(String, String), oneshot::Sender<ActionResultPayload>>>>;
+
 #[derive(Clone, Default)]
 pub struct NodeRegistry {
     sessions: Arc<RwLock<HashMap<String, NodeSession>>>,
-    pending_actions: Arc<Mutex<HashMap<(String, String), oneshot::Sender<ActionResultPayload>>>>,
+    pending_actions: PendingActionMap,
 }
 
 impl std::fmt::Debug for NodeRegistry {
@@ -178,12 +180,10 @@ impl NodeRegistry {
             )
         };
         if let Some(old) = prev {
-            let _ = old
-                .tx
-                .try_send(HubOutbound::Error {
-                    code: "superseded".into(),
-                    message: "newer session authenticated for this node".into(),
-                });
+            let _ = old.tx.try_send(HubOutbound::Error {
+                code: "superseded".into(),
+                message: "newer session authenticated for this node".into(),
+            });
             let _ = old.close_tx.send(true);
         }
     }
@@ -232,11 +232,7 @@ impl NodeRegistry {
             pending.insert(key.clone(), resp_tx);
         }
 
-        if tx
-            .send(HubOutbound::Action { envelope })
-            .await
-            .is_err()
-        {
+        if tx.send(HubOutbound::Action { envelope }).await.is_err() {
             self.pending_actions.lock().await.remove(&key);
             return Err(AppError::Conflict("node connection closed".into()));
         }
@@ -389,45 +385,43 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                 node_id,
                 agent_version,
                 supported_tools,
-            } => {
-                match fetch_active_node_pubkey(&state.db, &node_id).await {
-                    Ok(Some(_)) => {
-                        let mut nonce_bytes = [0u8; 32];
-                        rand::rng().fill_bytes(&mut nonce_bytes);
-                        let nonce = B64.encode(nonce_bytes);
-                        challenge = Some(PendingChallenge {
-                            node_id,
-                            nonce: nonce.clone(),
-                            expires_at: now_ms() + CHALLENGE_TTL_MS,
-                            agent_version,
-                            supported_tools,
-                        });
-                        let _ = out_tx
-                            .send(HubOutbound::Challenge {
-                                nonce,
-                                hub_pubkey_b64: state.hub_keys.pubkey_b64(),
-                            })
-                            .await;
-                    }
-                    Ok(None) => {
-                        let _ = out_tx
-                            .send(HubOutbound::Revoke {
-                                reason: "unknown or revoked node".into(),
-                            })
-                            .await;
-                        break;
-                    }
-                    Err(e) => {
-                        let _ = out_tx
-                            .send(HubOutbound::Error {
-                                code: "internal".into(),
-                                message: e.to_string(),
-                            })
-                            .await;
-                        break;
-                    }
+            } => match fetch_active_node_pubkey(&state.db, &node_id).await {
+                Ok(Some(_)) => {
+                    let mut nonce_bytes = [0u8; 32];
+                    rand::rng().fill_bytes(&mut nonce_bytes);
+                    let nonce = B64.encode(nonce_bytes);
+                    challenge = Some(PendingChallenge {
+                        node_id,
+                        nonce: nonce.clone(),
+                        expires_at: now_ms() + CHALLENGE_TTL_MS,
+                        agent_version,
+                        supported_tools,
+                    });
+                    let _ = out_tx
+                        .send(HubOutbound::Challenge {
+                            nonce,
+                            hub_pubkey_b64: state.hub_keys.pubkey_b64(),
+                        })
+                        .await;
                 }
-            }
+                Ok(None) => {
+                    let _ = out_tx
+                        .send(HubOutbound::Revoke {
+                            reason: "unknown or revoked node".into(),
+                        })
+                        .await;
+                    break;
+                }
+                Err(e) => {
+                    let _ = out_tx
+                        .send(HubOutbound::Error {
+                            code: "internal".into(),
+                            message: e.to_string(),
+                        })
+                        .await;
+                    break;
+                }
+            },
             NodeInbound::Proof {
                 node_id,
                 nonce,
@@ -506,7 +500,12 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
 
                 state
                     .node_registry
-                    .register(&node_id, session_id.clone(), out_tx.clone(), close_tx.clone())
+                    .register(
+                        &node_id,
+                        session_id.clone(),
+                        out_tx.clone(),
+                        close_tx.clone(),
+                    )
                     .await;
                 authed_node_id = Some(node_id.clone());
 
@@ -628,7 +627,9 @@ fn verify_proof(
     nonce: &str,
     signature_b64: &str,
 ) -> Result<(), ()> {
-    let sig_bytes = B64.decode(signature_b64.trim().as_bytes()).map_err(|_| ())?;
+    let sig_bytes = B64
+        .decode(signature_b64.trim().as_bytes())
+        .map_err(|_| ())?;
     let sig = Signature::from_slice(&sig_bytes).map_err(|_| ())?;
     let msg = auth_challenge_message(node_id, nonce);
     pubkey.verify(msg.as_bytes(), &sig).map_err(|_| ())

@@ -147,10 +147,8 @@ async fn handle_chat_completions(
             let resp = match req.send(&body_str) {
                 Ok(r) => r,
                 Err(e) => {
-                    let err_evt = format!(
-                        "data: {}\n\n",
-                        json!({"error": {"message": e.to_string()}})
-                    );
+                    let err_evt =
+                        format!("data: {}\n\n", json!({"error": {"message": e.to_string()}}));
                     let _ = tx.blocking_send(Ok(Bytes::from(err_evt)));
                     return;
                 }
@@ -182,10 +180,7 @@ async fn handle_chat_completions(
                         }
                     }
                 }
-                if tx
-                    .blocking_send(Ok(Bytes::from(line.clone())))
-                    .is_err()
-                {
+                if tx.blocking_send(Ok(Bytes::from(line.clone()))).is_err() {
                     break;
                 }
                 line.clear();
@@ -231,7 +226,8 @@ async fn handle_chat_completions(
 
     match upstream_res {
         Ok(Ok((status, text))) => {
-            let parsed: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({"raw": text}));
+            let parsed: Value =
+                serde_json::from_str(&text).unwrap_or_else(|_| json!({"raw": text}));
             let prompt_tok = parsed
                 .pointer("/usage/prompt_tokens")
                 .and_then(|x| x.as_u64())
@@ -280,7 +276,10 @@ async fn record_llm_usage(
     prompt_tok: u64,
     comp_tok: u64,
 ) {
-    state.run_tokens.add_usage(token, prompt_tok, comp_tok).await;
+    state
+        .run_tokens
+        .add_usage(token, prompt_tok, comp_tok)
+        .await;
     let _ = sqlx::query(
         "UPDATE ops_runs
          SET input_tokens = input_tokens + ?,

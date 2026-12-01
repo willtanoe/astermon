@@ -365,8 +365,7 @@ mod tests {
         );
 
         let responder = tokio::spawn(async move {
-            let crate::ops::wss::HubOutbound::Action { envelope } = rx.recv().await.unwrap()
-            else {
+            let crate::ops::wss::HubOutbound::Action { envelope } = rx.recv().await.unwrap() else {
                 panic!("expected Action frame");
             };
             let action_id = envelope["action_id"].as_str().unwrap().to_string();

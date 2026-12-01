@@ -1025,10 +1025,51 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
   );
   if (!options.solo) void notifications.refresh();
 
+  const approvalBadge = h("span", { class: "tray-notif-badge", hidden: true });
+  const approvalButton = h(
+    "button",
+    {
+      class: "tray-button tray-approvals hidden",
+      type: "button",
+      ariaLabel: "Pending Ops Approvals",
+      dataset: { tip: "Pending Ops Approvals" },
+      onClick: () => openApp("approvals"),
+    },
+    iconSvg("check", 18),
+    approvalBadge,
+  );
+  const refreshApprovalBadge = () => {
+    void deps.api
+      .get<{ items: Array<{ id: string }> }>("/api/ops/approvals?status=pending")
+      .then((res) => {
+        const count = res.items?.length ?? 0;
+        if (count > 0) {
+          approvalBadge.textContent = count > 99 ? "99+" : String(count);
+          approvalBadge.hidden = false;
+          approvalButton.classList.remove("hidden");
+          approvalButton.setAttribute("aria-label", `Pending Ops Approvals (${count})`);
+          approvalButton.dataset.tip = `${count} pending approval(s)`;
+        } else {
+          approvalBadge.hidden = true;
+          approvalButton.classList.add("hidden");
+        }
+      })
+      .catch(() => {
+        approvalButton.classList.add("hidden");
+      });
+  };
+  if (!options.solo) {
+    refreshApprovalBadge();
+    disposers.push(
+      deps.events.on("ops.approval", refreshApprovalBadge),
+      deps.events.on("ops.run", refreshApprovalBadge),
+    );
+  }
+
   taskbar.append(
     startButton,
     taskbarApps,
-    h("div", { class: "taskbar-tray" }, connectionButton, notificationButton, themeButton, fullscreenButton, clockButton, userButton),
+    h("div", { class: "taskbar-tray" }, connectionButton, approvalButton, notificationButton, themeButton, fullscreenButton, clockButton, userButton),
   );
 
   // ------------------------------------------------------ taskbar tooltips

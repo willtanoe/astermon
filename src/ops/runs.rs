@@ -196,6 +196,7 @@ pub async fn list_runs_for_user(db: &SqlitePool, user: &AuthUser) -> AppResult<V
     Ok(out)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn append_step(
     db: &SqlitePool,
     run_id: &str,

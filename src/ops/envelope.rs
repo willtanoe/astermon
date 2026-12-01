@@ -55,21 +55,81 @@ impl ToolSpec {
 /// `shell_command` is intentionally absent.
 pub fn tool_spec(tool: &str) -> Option<ToolSpec> {
     match tool {
-        "node_overview" => Some(ToolSpec { name: "node_overview", class: ToolClass::Read, risk: RiskLevel::Low }),
-        "service_status" => Some(ToolSpec { name: "service_status", class: ToolClass::Read, risk: RiskLevel::Low }),
-        "failed_units" => Some(ToolSpec { name: "failed_units", class: ToolClass::Read, risk: RiskLevel::Low }),
-        "journal_read" => Some(ToolSpec { name: "journal_read", class: ToolClass::Read, risk: RiskLevel::Low }),
-        "disk_usage" => Some(ToolSpec { name: "disk_usage", class: ToolClass::Read, risk: RiskLevel::Low }),
-        "top_processes" => Some(ToolSpec { name: "top_processes", class: ToolClass::Read, risk: RiskLevel::Low }),
-        "listening_ports" => Some(ToolSpec { name: "listening_ports", class: ToolClass::Read, risk: RiskLevel::Low }),
-        "firewall_summary" => Some(ToolSpec { name: "firewall_summary", class: ToolClass::Read, risk: RiskLevel::Low }),
-        "fail2ban_status" => Some(ToolSpec { name: "fail2ban_status", class: ToolClass::Read, risk: RiskLevel::Low }),
-        "config_read" => Some(ToolSpec { name: "config_read", class: ToolClass::Read, risk: RiskLevel::Low }),
-        "service_reload" => Some(ToolSpec { name: "service_reload", class: ToolClass::Mutate, risk: RiskLevel::Low }),
-        "fail2ban_unban" => Some(ToolSpec { name: "fail2ban_unban", class: ToolClass::Mutate, risk: RiskLevel::Low }),
-        "service_restart" => Some(ToolSpec { name: "service_restart", class: ToolClass::Mutate, risk: RiskLevel::High }),
-        "firewall_block_ip" => Some(ToolSpec { name: "firewall_block_ip", class: ToolClass::Mutate, risk: RiskLevel::High }),
-        "fail2ban_ban" => Some(ToolSpec { name: "fail2ban_ban", class: ToolClass::Mutate, risk: RiskLevel::High }),
+        "node_overview" => Some(ToolSpec {
+            name: "node_overview",
+            class: ToolClass::Read,
+            risk: RiskLevel::Low,
+        }),
+        "service_status" => Some(ToolSpec {
+            name: "service_status",
+            class: ToolClass::Read,
+            risk: RiskLevel::Low,
+        }),
+        "failed_units" => Some(ToolSpec {
+            name: "failed_units",
+            class: ToolClass::Read,
+            risk: RiskLevel::Low,
+        }),
+        "journal_read" => Some(ToolSpec {
+            name: "journal_read",
+            class: ToolClass::Read,
+            risk: RiskLevel::Low,
+        }),
+        "disk_usage" => Some(ToolSpec {
+            name: "disk_usage",
+            class: ToolClass::Read,
+            risk: RiskLevel::Low,
+        }),
+        "top_processes" => Some(ToolSpec {
+            name: "top_processes",
+            class: ToolClass::Read,
+            risk: RiskLevel::Low,
+        }),
+        "listening_ports" => Some(ToolSpec {
+            name: "listening_ports",
+            class: ToolClass::Read,
+            risk: RiskLevel::Low,
+        }),
+        "firewall_summary" => Some(ToolSpec {
+            name: "firewall_summary",
+            class: ToolClass::Read,
+            risk: RiskLevel::Low,
+        }),
+        "fail2ban_status" => Some(ToolSpec {
+            name: "fail2ban_status",
+            class: ToolClass::Read,
+            risk: RiskLevel::Low,
+        }),
+        "config_read" => Some(ToolSpec {
+            name: "config_read",
+            class: ToolClass::Read,
+            risk: RiskLevel::Low,
+        }),
+        "service_reload" => Some(ToolSpec {
+            name: "service_reload",
+            class: ToolClass::Mutate,
+            risk: RiskLevel::Low,
+        }),
+        "fail2ban_unban" => Some(ToolSpec {
+            name: "fail2ban_unban",
+            class: ToolClass::Mutate,
+            risk: RiskLevel::Low,
+        }),
+        "service_restart" => Some(ToolSpec {
+            name: "service_restart",
+            class: ToolClass::Mutate,
+            risk: RiskLevel::High,
+        }),
+        "firewall_block_ip" => Some(ToolSpec {
+            name: "firewall_block_ip",
+            class: ToolClass::Mutate,
+            risk: RiskLevel::High,
+        }),
+        "fail2ban_ban" => Some(ToolSpec {
+            name: "fail2ban_ban",
+            class: ToolClass::Mutate,
+            risk: RiskLevel::High,
+        }),
         _ => None,
     }
 }
@@ -78,21 +138,66 @@ fn tool_validators() -> &'static HashMap<&'static str, Validator> {
     static VALIDATORS: OnceLock<HashMap<&'static str, Validator>> = OnceLock::new();
     VALIDATORS.get_or_init(|| {
         let raw_schemas: [(&str, &str); 15] = [
-            ("node_overview", include_str!("../../schemas/tools/node_overview.json")),
-            ("service_status", include_str!("../../schemas/tools/service_status.json")),
-            ("failed_units", include_str!("../../schemas/tools/failed_units.json")),
-            ("journal_read", include_str!("../../schemas/tools/journal_read.json")),
-            ("disk_usage", include_str!("../../schemas/tools/disk_usage.json")),
-            ("top_processes", include_str!("../../schemas/tools/top_processes.json")),
-            ("listening_ports", include_str!("../../schemas/tools/listening_ports.json")),
-            ("firewall_summary", include_str!("../../schemas/tools/firewall_summary.json")),
-            ("fail2ban_status", include_str!("../../schemas/tools/fail2ban_status.json")),
-            ("config_read", include_str!("../../schemas/tools/config_read.json")),
-            ("service_reload", include_str!("../../schemas/tools/service_reload.json")),
-            ("fail2ban_unban", include_str!("../../schemas/tools/fail2ban_unban.json")),
-            ("service_restart", include_str!("../../schemas/tools/service_restart.json")),
-            ("firewall_block_ip", include_str!("../../schemas/tools/firewall_block_ip.json")),
-            ("fail2ban_ban", include_str!("../../schemas/tools/fail2ban_ban.json")),
+            (
+                "node_overview",
+                include_str!("../../schemas/tools/node_overview.json"),
+            ),
+            (
+                "service_status",
+                include_str!("../../schemas/tools/service_status.json"),
+            ),
+            (
+                "failed_units",
+                include_str!("../../schemas/tools/failed_units.json"),
+            ),
+            (
+                "journal_read",
+                include_str!("../../schemas/tools/journal_read.json"),
+            ),
+            (
+                "disk_usage",
+                include_str!("../../schemas/tools/disk_usage.json"),
+            ),
+            (
+                "top_processes",
+                include_str!("../../schemas/tools/top_processes.json"),
+            ),
+            (
+                "listening_ports",
+                include_str!("../../schemas/tools/listening_ports.json"),
+            ),
+            (
+                "firewall_summary",
+                include_str!("../../schemas/tools/firewall_summary.json"),
+            ),
+            (
+                "fail2ban_status",
+                include_str!("../../schemas/tools/fail2ban_status.json"),
+            ),
+            (
+                "config_read",
+                include_str!("../../schemas/tools/config_read.json"),
+            ),
+            (
+                "service_reload",
+                include_str!("../../schemas/tools/service_reload.json"),
+            ),
+            (
+                "fail2ban_unban",
+                include_str!("../../schemas/tools/fail2ban_unban.json"),
+            ),
+            (
+                "service_restart",
+                include_str!("../../schemas/tools/service_restart.json"),
+            ),
+            (
+                "firewall_block_ip",
+                include_str!("../../schemas/tools/firewall_block_ip.json"),
+            ),
+            (
+                "fail2ban_ban",
+                include_str!("../../schemas/tools/fail2ban_ban.json"),
+            ),
         ];
         let mut map = HashMap::new();
         for (name, src) in raw_schemas {
