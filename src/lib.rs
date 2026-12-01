@@ -16,6 +16,7 @@ pub mod events;
 pub mod jobs;
 pub mod monitor;
 pub mod notifications;
+pub mod ops;
 pub mod secrets;
 pub mod server;
 pub mod state;

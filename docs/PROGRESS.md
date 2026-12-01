@@ -18,7 +18,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 ## Checklist
 
 ### Stage A: Hub Core
-- [ ] **A1**: RBAC permissions (`ops.run`, `ops.approve`, `ops.audit.read`, `ops.nodes.manage`) and `node_scopes` with effective-access tests — *todo*
+- [x] **A1**: RBAC permissions (`ops.run`, `ops.approve`, `ops.audit.read`, `ops.nodes.manage`) and `node_scopes` with effective-access tests — *done* (`migrations/0029_ops_node_scopes.sql`, `src/ops/rbac.rs`)
 - [ ] **A2**: Migrations (`nodes`, `node_keys`, `enrollment_tokens`, `node_scopes`, `approvals`, `ops_audit`) + enrollment endpoints (`POST /api/ops/enrollment-tokens`, `POST /api/ops/nodes/{id}/revoke`, `GET /api/ops/nodes`) — *todo*
 - [ ] **A3**: WSS server for nodes (`hello`, `challenge`/`proof`, `heartbeat`, `action`, `result`, `revoke`), node registry, immediate revoke disconnect — *todo*
 - [ ] **A4**: Internal action dispatch (`schemas/` validation, RBAC + node scope, local tool class table, approval creation for mutate, signed `ActionEnvelope`, timeout, read audit) — *todo*
