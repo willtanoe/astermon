@@ -34,7 +34,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **B3**: Local LLM proxy on `127.0.0.1` (streaming pass-through, token budget, redaction, usage, audit, valid run token required) — *done* (`src/ops/llm_proxy.rs`)
 - [x] **B4**: Sidecar supervisor & hardened systemd unit template + CI tool visibility & version pin test — *done* (`src/ops/sidecar.rs`, `deploy/astermon-opencode-sidecar.service`)
 - [ ] **B5**: Run engine & API (`POST /api/ops/runs`, `GET /api/ops/runs/{id}/events`, `POST /api/ops/runs/{id}/cancel`, pause clock on approval, reconnect/resume) — *todo*
-- [ ] **B6**: Versioned system prompt file recorded per run — *todo*
+- [x] **B6**: Versioned system prompt file recorded per run — *done* (`prompts/ops-agent-v1.md`, `src/ops/prompt.rs`)
 - [ ] **B7**: Web Push subscribe endpoint & pending-approval notification (node, tool, args summary only) — *todo*
 - [ ] **B8**: End-to-end runtime tests with mock provider & mock node — *todo*
 
