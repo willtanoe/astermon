@@ -25,6 +25,7 @@
 # Node
 /frontend/node_modules/
 /frontend/dist/
+/spikes/s1/node_modules/
 npm-debug.log*
 
 # AI Agent subscription sign-ins: OAuth client credentials for Antigravity,
