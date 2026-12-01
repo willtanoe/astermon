@@ -101,83 +101,116 @@ pub fn verify_envelope_rust(verifying_key: &VerifyingKey, env: &ActionEnvelope) 
     verifying_key.verify(payload.as_bytes(), &sig).is_ok()
 }
 
-#[test]
-fn rust_signs_and_verifies_and_matches_shared_vectors() {
-    // Fixed deterministic test seed (spike-only test key) so vectors are reproducible.
-    let seed = [0x42u8; 32];
-    let signing_key = SigningKey::from_bytes(&seed);
-    let verifying_key = signing_key.verifying_key();
-    let hub_pubkey_b64 = B64.encode(verifying_key.to_bytes());
+fn test_signing_key() -> SigningKey {
+    SigningKey::from_bytes(&[0x42u8; 32])
+}
 
-    let issued_at = 1_796_137_200_000_i64;
-    let read_env = build_signed_envelope(
-        &signing_key,
+const ISSUED_AT: i64 = 1_796_137_200_000;
+
+fn sample_read_envelope(signing_key: &SigningKey) -> ActionEnvelope {
+    build_signed_envelope(
+        signing_key,
         "act_01J0000000000000000101",
         "web-01",
         "service_status",
         1,
         json!({"unit": "nginx.service"}),
         "nonce_read_0123456789abcdef",
-        issued_at,
-        issued_at + 60_000,
+        ISSUED_AT,
+        ISSUED_AT + 60_000,
         None,
-    );
-    assert!(verify_envelope_rust(&verifying_key, &read_env));
+    )
+}
 
-    let mutate_env = build_signed_envelope(
-        &signing_key,
+fn sample_mutate_envelope(signing_key: &SigningKey) -> ActionEnvelope {
+    build_signed_envelope(
+        signing_key,
         "act_01J0000000000000000102",
         "web-01",
         "service_restart",
         1,
         json!({"unit": "nginx.service"}),
         "nonce_mut_0123456789abcdef",
-        issued_at,
-        issued_at + 600_000,
+        ISSUED_AT,
+        ISSUED_AT + 600_000,
         Some("apr_01J0000000000000000201"),
-    );
-    assert!(verify_envelope_rust(&verifying_key, &mutate_env));
+    )
+}
 
-    // Negative vector: valid signature over a mismatched action_hash (compromised hub).
-    let mut bad_hash_env = read_env.clone();
-    bad_hash_env.nonce = "nonce_badhash_0123456789abcd".to_string();
-    bad_hash_env.action_hash = "0".repeat(64);
-    let bad_hash_sig = signing_key.sign(signing_payload(&bad_hash_env).as_bytes());
-    bad_hash_env.signature = B64.encode(bad_hash_sig.to_bytes());
-    assert!(!verify_envelope_rust(&verifying_key, &bad_hash_env));
+#[test]
+fn s2_read_envelope_signs_and_verifies() {
+    let sk = test_signing_key();
+    let vk = sk.verifying_key();
+    let env = sample_read_envelope(&sk);
+    assert!(verify_envelope_rust(&vk, &env));
+}
 
-    // Canonicalization cross-check sample (unsorted keys, nested objects, numbers, unicode).
+#[test]
+fn s2_mutate_envelope_signs_and_verifies() {
+    let sk = test_signing_key();
+    let vk = sk.verifying_key();
+    let env = sample_mutate_envelope(&sk);
+    assert!(verify_envelope_rust(&vk, &env));
+}
+
+#[test]
+fn s2_bad_hash_signed_envelope_is_rejected() {
+    let sk = test_signing_key();
+    let vk = sk.verifying_key();
+    let mut env = sample_read_envelope(&sk);
+    env.nonce = "nonce_badhash_0123456789abcd".to_string();
+    env.action_hash = "0".repeat(64);
+    let sig = sk.sign(signing_payload(&env).as_bytes());
+    env.signature = B64.encode(sig.to_bytes());
+    assert!(!verify_envelope_rust(&vk, &env));
+}
+
+#[test]
+fn s2_jcs_canonicalization_matches_shared_vector() {
     let jcs_sample = json!({
         "z": 1.0,
         "a": {"d": true, "b": [3, 1, 2], "c": "halo\n"},
         "m": null
     });
     let jcs_canonical = jcs(&jcs_sample);
-
-    // Check against committed cross-language vector file (or verify parity).
     let vector_path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("schemas/fixtures/s2-vectors.json");
+    let on_disk: Value = serde_json::from_str(&fs::read_to_string(&vector_path).unwrap()).unwrap();
+    assert_eq!(on_disk["jcs_canonical"].as_str().unwrap(), jcs_canonical);
+}
+
+#[test]
+fn s2_shared_vectors_file_matches_rust_output() {
+    let sk = test_signing_key();
+    let vk = sk.verifying_key();
+    let read_env = sample_read_envelope(&sk);
+    let mutate_env = sample_mutate_envelope(&sk);
+    let mut bad_hash_env = read_env.clone();
+    bad_hash_env.nonce = "nonce_badhash_0123456789abcd".to_string();
+    bad_hash_env.action_hash = "0".repeat(64);
+    let bad_hash_sig = sk.sign(signing_payload(&bad_hash_env).as_bytes());
+    bad_hash_env.signature = B64.encode(bad_hash_sig.to_bytes());
+
+    let jcs_sample = json!({
+        "z": 1.0,
+        "a": {"d": true, "b": [3, 1, 2], "c": "halo\n"},
+        "m": null
+    });
     let expected_doc = json!({
-        "hub_pubkey_b64": hub_pubkey_b64,
-        "now_ms": issued_at + 10_000,
+        "hub_pubkey_b64": B64.encode(vk.to_bytes()),
+        "now_ms": ISSUED_AT + 10_000,
         "jcs_sample": jcs_sample,
-        "jcs_canonical": jcs_canonical,
+        "jcs_canonical": jcs(&jcs_sample),
         "read_envelope": read_env,
         "mutate_envelope": mutate_env,
         "bad_hash_signed_envelope": bad_hash_env,
     });
-    if !vector_path.exists() {
-        fs::write(
-            &vector_path,
-            serde_json::to_string_pretty(&expected_doc).unwrap() + "\n",
-        )
-        .unwrap();
-    } else {
-        let on_disk: Value =
-            serde_json::from_str(&fs::read_to_string(&vector_path).unwrap()).unwrap();
-        assert_eq!(
-            on_disk, expected_doc,
-            "s2-vectors.json must match Rust output"
-        );
-    }
+
+    let vector_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("schemas/fixtures/s2-vectors.json");
+    let on_disk: Value = serde_json::from_str(&fs::read_to_string(&vector_path).unwrap()).unwrap();
+    assert_eq!(
+        on_disk, expected_doc,
+        "s2-vectors.json must match Rust output"
+    );
 }
