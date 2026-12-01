@@ -1,0 +1,375 @@
+//! Append-only hash-chained `ops_audit` ledger, query filters, and chain verification.
+
+use std::sync::OnceLock;
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use sqlx::{Row, SqlitePool};
+use tokio::sync::Mutex;
+
+use crate::{
+    auth::AuthUser,
+    db::now_ms,
+    error::{AppError, AppResult},
+    ops::{
+        envelope::jcs,
+        rbac::{evaluate_node_permission, has_any_ops_permission, OpsPerm},
+    },
+};
+
+pub const GENESIS_HASH: &str = "GENESIS";
+
+fn append_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
+#[derive(Debug, Clone)]
+pub struct NewAuditEntry<'a> {
+    pub user_id: Option<i64>,
+    pub run_id: Option<&'a str>,
+    pub node_id: Option<&'a str>,
+    pub tool: Option<&'a str>,
+    pub action_hash: Option<&'a str>,
+    pub approval_id: Option<&'a str>,
+    pub event_type: &'a str,
+    pub status: &'a str,
+    pub summary: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditRecord {
+    pub seq: i64,
+    pub ts: i64,
+    pub user_id: Option<i64>,
+    pub run_id: Option<String>,
+    pub node_id: Option<String>,
+    pub tool: Option<String>,
+    pub action_hash: Option<String>,
+    pub approval_id: Option<String>,
+    pub event_type: String,
+    pub status: String,
+    pub summary: String,
+    pub prev_hash: String,
+    pub hash: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditQuery {
+    pub node_id: Option<String>,
+    pub tool: Option<String>,
+    pub event_type: Option<String>,
+    pub run_id: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditVerifyResult {
+    pub valid: bool,
+    pub checked_rows: usize,
+    pub first_broken_seq: Option<i64>,
+    pub reason: Option<String>,
+    pub latest_hash: Option<String>,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn compute_audit_hash(
+    prev_hash: &str,
+    ts: i64,
+    user_id: Option<i64>,
+    run_id: Option<&str>,
+    node_id: Option<&str>,
+    tool: Option<&str>,
+    action_hash: Option<&str>,
+    approval_id: Option<&str>,
+    event_type: &str,
+    status: &str,
+    summary: &str,
+) -> String {
+    let canonical = jcs(&json!({
+        "prev_hash": prev_hash,
+        "ts": ts,
+        "user_id": user_id,
+        "run_id": run_id,
+        "node_id": node_id,
+        "tool": tool,
+        "action_hash": action_hash,
+        "approval_id": approval_id,
+        "event_type": event_type,
+        "status": status,
+        "summary": summary,
+    }));
+    hex::encode(Sha256::digest(canonical.as_bytes()))
+}
+
+pub async fn append_audit(db: &SqlitePool, entry: NewAuditEntry<'_>) -> AppResult<i64> {
+    let _guard = append_lock().lock().await;
+    let mut tx = db.begin().await?;
+
+    let prev_hash: String =
+        sqlx::query_scalar("SELECT hash FROM ops_audit ORDER BY seq DESC LIMIT 1")
+            .fetch_optional(&mut *tx)
+            .await?
+            .unwrap_or_else(|| GENESIS_HASH.to_string());
+
+    let ts = now_ms();
+    let hash = compute_audit_hash(
+        &prev_hash,
+        ts,
+        entry.user_id,
+        entry.run_id,
+        entry.node_id,
+        entry.tool,
+        entry.action_hash,
+        entry.approval_id,
+        entry.event_type,
+        entry.status,
+        entry.summary,
+    );
+
+    let res = sqlx::query(
+        "INSERT INTO ops_audit
+         (ts, user_id, run_id, node_id, tool, action_hash, approval_id, event_type, status, summary, prev_hash, hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(ts)
+    .bind(entry.user_id)
+    .bind(entry.run_id)
+    .bind(entry.node_id)
+    .bind(entry.tool)
+    .bind(entry.action_hash)
+    .bind(entry.approval_id)
+    .bind(entry.event_type)
+    .bind(entry.status)
+    .bind(entry.summary)
+    .bind(&prev_hash)
+    .bind(&hash)
+    .execute(&mut *tx)
+    .await?;
+
+    let seq = res.last_insert_rowid();
+    tx.commit().await?;
+    Ok(seq)
+}
+
+pub async fn query_audit(
+    db: &SqlitePool,
+    user: &AuthUser,
+    filter: AuditQuery,
+) -> AppResult<Vec<AuditRecord>> {
+    if !has_any_ops_permission(db, user, OpsPerm::AuditRead).await? {
+        return Err(AppError::Forbidden("missing ops.audit.read permission"));
+    }
+
+    let limit = filter.limit.unwrap_or(100).clamp(1, 500);
+    let rows = sqlx::query(
+        "SELECT seq, ts, user_id, run_id, node_id, tool, action_hash, approval_id,
+                event_type, status, summary, prev_hash, hash
+         FROM ops_audit
+         WHERE (? IS NULL OR node_id = ?)
+           AND (? IS NULL OR tool = ?)
+           AND (? IS NULL OR event_type = ?)
+           AND (? IS NULL OR run_id = ?)
+         ORDER BY seq DESC
+         LIMIT ?",
+    )
+    .bind(&filter.node_id)
+    .bind(&filter.node_id)
+    .bind(&filter.tool)
+    .bind(&filter.tool)
+    .bind(&filter.event_type)
+    .bind(&filter.event_type)
+    .bind(&filter.run_id)
+    .bind(&filter.run_id)
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
+
+    let mut out = Vec::new();
+    for row in rows {
+        let node_id: Option<String> = row.get("node_id");
+        if let Some(ref nid) = node_id {
+            if !evaluate_node_permission(db, user.id, user.is_admin(), nid, OpsPerm::AuditRead)
+                .await?
+                .allowed
+            {
+                continue;
+            }
+        }
+        out.push(AuditRecord {
+            seq: row.get("seq"),
+            ts: row.get("ts"),
+            user_id: row.get("user_id"),
+            run_id: row.get("run_id"),
+            node_id,
+            tool: row.get("tool"),
+            action_hash: row.get("action_hash"),
+            approval_id: row.get("approval_id"),
+            event_type: row.get("event_type"),
+            status: row.get("status"),
+            summary: row.get("summary"),
+            prev_hash: row.get("prev_hash"),
+            hash: row.get("hash"),
+        });
+    }
+    Ok(out)
+}
+
+pub async fn verify_audit_chain(db: &SqlitePool) -> AppResult<AuditVerifyResult> {
+    let rows = sqlx::query(
+        "SELECT seq, ts, user_id, run_id, node_id, tool, action_hash, approval_id,
+                event_type, status, summary, prev_hash, hash
+         FROM ops_audit
+         ORDER BY seq ASC",
+    )
+    .fetch_all(db)
+    .await?;
+
+    let mut expected_prev = GENESIS_HASH.to_string();
+    let mut checked = 0usize;
+
+    for row in rows {
+        let seq: i64 = row.get("seq");
+        let ts: i64 = row.get("ts");
+        let user_id: Option<i64> = row.get("user_id");
+        let run_id: Option<String> = row.get("run_id");
+        let node_id: Option<String> = row.get("node_id");
+        let tool: Option<String> = row.get("tool");
+        let action_hash: Option<String> = row.get("action_hash");
+        let approval_id: Option<String> = row.get("approval_id");
+        let event_type: String = row.get("event_type");
+        let status: String = row.get("status");
+        let summary: String = row.get("summary");
+        let prev_hash: String = row.get("prev_hash");
+        let hash: String = row.get("hash");
+
+        if prev_hash != expected_prev {
+            return Ok(AuditVerifyResult {
+                valid: false,
+                checked_rows: checked,
+                first_broken_seq: Some(seq),
+                reason: Some(format!(
+                    "prev_hash mismatch at seq {seq}: expected {expected_prev}, got {prev_hash}"
+                )),
+                latest_hash: Some(expected_prev),
+            });
+        }
+
+        let recomputed = compute_audit_hash(
+            &prev_hash,
+            ts,
+            user_id,
+            run_id.as_deref(),
+            node_id.as_deref(),
+            tool.as_deref(),
+            action_hash.as_deref(),
+            approval_id.as_deref(),
+            &event_type,
+            &status,
+            &summary,
+        );
+        if recomputed != hash {
+            return Ok(AuditVerifyResult {
+                valid: false,
+                checked_rows: checked,
+                first_broken_seq: Some(seq),
+                reason: Some(format!("hash mismatch at seq {seq}")),
+                latest_hash: Some(expected_prev),
+            });
+        }
+
+        expected_prev = hash;
+        checked += 1;
+    }
+
+    Ok(AuditVerifyResult {
+        valid: true,
+        checked_rows: checked,
+        first_broken_seq: None,
+        reason: None,
+        latest_hash: (checked > 0).then_some(expected_prev),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn audit_chain_is_append_only_and_detects_corruption() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = crate::db::connect(&dir.path().join("audit.db"), 2)
+            .await
+            .unwrap();
+
+        let s1 = append_audit(
+            &pool,
+            NewAuditEntry {
+                user_id: Some(1),
+                run_id: None,
+                node_id: Some("node_a"),
+                tool: Some("service_status"),
+                action_hash: Some("h1"),
+                approval_id: None,
+                event_type: "tool_read",
+                status: "ok",
+                summary: "checked nginx",
+            },
+        )
+        .await
+        .unwrap();
+        let s2 = append_audit(
+            &pool,
+            NewAuditEntry {
+                user_id: Some(1),
+                run_id: None,
+                node_id: Some("node_a"),
+                tool: Some("service_reload"),
+                action_hash: Some("h2"),
+                approval_id: Some("apr_1"),
+                event_type: "tool_mutate",
+                status: "ok",
+                summary: "reloaded nginx",
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(s1, 1);
+        assert_eq!(s2, 2);
+
+        let res = verify_audit_chain(&pool).await.unwrap();
+        assert!(res.valid);
+        assert_eq!(res.checked_rows, 2);
+
+        // Triggers block UPDATE and DELETE.
+        assert!(
+            sqlx::query("UPDATE ops_audit SET summary = 'tampered' WHERE seq = 1")
+                .execute(&pool)
+                .await
+                .is_err()
+        );
+        assert!(
+            sqlx::query("DELETE FROM ops_audit WHERE seq = 2")
+                .execute(&pool)
+                .await
+                .is_err()
+        );
+
+        // Appending a row with a forged prev_hash/hash breaks chain verification.
+        sqlx::query(
+            "INSERT INTO ops_audit (ts, event_type, status, summary, prev_hash, hash)
+             VALUES (123, 'tool_read', 'ok', 'bad', 'WRONG_PREV', 'WRONG_HASH')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let broken = verify_audit_chain(&pool).await.unwrap();
+        assert!(!broken.valid);
+        assert_eq!(broken.first_broken_seq, Some(3));
+    }
+}

@@ -18,6 +18,7 @@ use crate::{
     db::now_ms,
     error::{AppError, AppResult},
     ops::{
+        audit::{append_audit, NewAuditEntry},
         envelope::{
             build_signed_envelope, compute_action_hash, jcs, tool_spec, validate_tool_args,
             RiskLevel, ToolClass, TOOL_VERSION,
@@ -200,14 +201,6 @@ async fn record_read_audit(
     action_hash: &str,
     result: &ActionResultPayload,
 ) -> AppResult<()> {
-    let prev_hash: String = sqlx::query_scalar(
-        "SELECT hash FROM ops_audit ORDER BY seq DESC LIMIT 1",
-    )
-    .fetch_optional(db)
-    .await?
-    .unwrap_or_else(|| "GENESIS".to_string());
-
-    let ts = now_ms();
     let status = if result.ok { "ok" } else { "error" };
     let summary = json!({
         "action_id": result.action_id,
@@ -216,30 +209,21 @@ async fn record_read_audit(
         "duration_ms": result.duration_ms,
     })
     .to_string();
-    let hash = compute_action_hash(node_id, tool, TOOL_VERSION, &json!({
-        "prev_hash": prev_hash,
-        "ts": ts,
-        "action_hash": action_hash,
-        "status": status,
-        "summary": summary,
-    }));
 
-    sqlx::query(
-        "INSERT INTO ops_audit
-         (ts, user_id, run_id, node_id, tool, action_hash, approval_id, event_type, status, summary, prev_hash, hash)
-         VALUES (?, ?, ?, ?, ?, ?, NULL, 'tool_read', ?, ?, ?, ?)",
+    append_audit(
+        db,
+        NewAuditEntry {
+            user_id: Some(user_id),
+            run_id,
+            node_id: Some(node_id),
+            tool: Some(tool),
+            action_hash: Some(action_hash),
+            approval_id: None,
+            event_type: "tool_read",
+            status,
+            summary: &summary,
+        },
     )
-    .bind(ts)
-    .bind(user_id)
-    .bind(run_id)
-    .bind(node_id)
-    .bind(tool)
-    .bind(action_hash)
-    .bind(status)
-    .bind(&summary)
-    .bind(&prev_hash)
-    .bind(&hash)
-    .execute(db)
     .await?;
 
     Ok(())

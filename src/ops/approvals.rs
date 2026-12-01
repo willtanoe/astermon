@@ -12,6 +12,7 @@ use crate::{
     db::now_ms,
     error::{AppError, AppResult},
     ops::{
+        audit::{append_audit, NewAuditEntry},
         dispatch::{execute_signed_envelope, DispatchContext},
         envelope::compute_action_hash,
         rbac::{evaluate_node_permission, require_node_permission, OpsPerm},
@@ -251,6 +252,21 @@ pub async fn decide_and_execute(
     }
 
     if decision == "deny" {
+        append_audit(
+            ctx.db,
+            NewAuditEntry {
+                user_id: Some(ctx.user.id),
+                run_id: row.get::<Option<String>, _>("run_id").as_deref(),
+                node_id: Some(&node_id),
+                tool: Some(&tool),
+                action_hash: Some(&action_hash),
+                approval_id: Some(approval_id),
+                event_type: "approval_denied",
+                status: "denied",
+                summary: req.reason.as_deref().unwrap_or("denied by operator"),
+            },
+        )
+        .await?;
         return Ok(ApprovalDecisionOutcome {
             approval_id: approval_id.to_string(),
             status: "denied".into(),
@@ -283,6 +299,29 @@ pub async fn decide_and_execute(
     if consumed.rows_affected() != 1 {
         return Err(AppError::Conflict("approval already consumed or expired".into()));
     }
+
+    let summary = serde_json::json!({
+        "action_id": result.action_id,
+        "ok": result.ok,
+        "exit_code": result.exit_code,
+        "duration_ms": result.duration_ms,
+    })
+    .to_string();
+    append_audit(
+        ctx.db,
+        NewAuditEntry {
+            user_id: Some(ctx.user.id),
+            run_id: row.get::<Option<String>, _>("run_id").as_deref(),
+            node_id: Some(&node_id),
+            tool: Some(&tool),
+            action_hash: Some(&action_hash),
+            approval_id: Some(approval_id),
+            event_type: "tool_mutate",
+            status: if result.ok { "ok" } else { "error" },
+            summary: &summary,
+        },
+    )
+    .await?;
 
     Ok(ApprovalDecisionOutcome {
         approval_id: approval_id.to_string(),

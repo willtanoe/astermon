@@ -13,6 +13,7 @@ use crate::{
     error::{AppError, AppResult},
     ops::{
         approvals::{self, ApprovalDecisionRequest},
+        audit::{self, AuditQuery},
         dispatch::{DispatchContext, DEFAULT_ACTION_TIMEOUT},
         nodes,
         rbac::{has_any_ops_permission, require_node_permission, OpsPerm},
@@ -27,6 +28,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/ops/nodes/{id}/revoke", post(revoke_node))
         .route("/api/ops/approvals", get(list_approvals))
         .route("/api/ops/approvals/{id}/decision", post(decide_approval))
+        .route("/api/ops/audit", get(list_audit))
+        .route("/api/ops/audit/verify", get(verify_audit))
 }
 
 #[derive(Debug, Deserialize)]
@@ -107,4 +110,21 @@ async fn decide_approval(
     )
     .await?;
     Ok(Json(json!(outcome)))
+}
+
+async fn list_audit(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<AuditQuery>,
+) -> AppResult<Json<Value>> {
+    let items = audit::query_audit(&state.db, &user, q).await?;
+    Ok(Json(json!({ "items": items })))
+}
+
+async fn verify_audit(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    if !has_any_ops_permission(&state.db, &user, OpsPerm::AuditRead).await? {
+        return Err(AppError::Forbidden("missing ops.audit.read permission"));
+    }
+    let res = audit::verify_audit_chain(&state.db).await?;
+    Ok(Json(json!(res)))
 }
