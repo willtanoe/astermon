@@ -66,8 +66,9 @@ function readBody(req) {
 // 1. Mock MCP server with per-session Bearer token enforcement
 // ---------------------------------------------------------------------------
 const SESSION_TOKENS = new Map([
-  ["session-A", "tok_session_A_secret"],
-  ["session-B", "tok_session_B_secret"],
+  ["session-A", { token: "tok_session_A_secret", ended: false, expiresAt: Date.now() + 300_000 }],
+  ["session-B", { token: "tok_session_B_secret", ended: false, expiresAt: Date.now() + 300_000 }],
+  ["session-C-expired", { token: "tok_session_C_expired", ended: false, expiresAt: Date.now() - 1_000 }],
 ]);
 const mcpCalls = [];
 
@@ -79,10 +80,15 @@ const mcpServer = http.createServer(async (req, res) => {
   }
   const sessionId = url.searchParams.get("session") || "";
   const auth = req.headers.authorization || "";
-  const expected = SESSION_TOKENS.get(sessionId);
-  if (!expected || auth !== `Bearer ${expected}`) {
+  const entry = SESSION_TOKENS.get(sessionId);
+  if (
+    !entry ||
+    entry.ended ||
+    Date.now() >= entry.expiresAt ||
+    auth !== `Bearer ${entry.token}`
+  ) {
     res.writeHead(401, { "Content-Type": "application/json" }).end(
-      JSON.stringify({ error: "unauthorized: invalid token for session" }),
+      JSON.stringify({ error: "unauthorized: invalid, ended, or expired session token" }),
     );
     return;
   }
@@ -252,7 +258,7 @@ const mcpPort = mcpServer.address().port;
 const llmPort = llmServer.address().port;
 
 // Verify token from session A is rejected for session B on MCP server.
-const rejectRes = await fetch(`http://127.0.0.1:${mcpPort}/mcp?session=session-B`, {
+  const rejectRes = await fetch(`http://127.0.0.1:${mcpPort}/mcp?session=session-B`, {
   method: "POST",
   headers: {
     "Content-Type": "application/json",
@@ -261,6 +267,17 @@ const rejectRes = await fetch(`http://127.0.0.1:${mcpPort}/mcp?session=session-B
   body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
 });
 assert.equal(rejectRes.status, 401, "session A token must be rejected for session B");
+
+// Verify expired token is rejected.
+const expiredRes = await fetch(`http://127.0.0.1:${mcpPort}/mcp?session=session-C-expired`, {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    Authorization: "Bearer tok_session_C_expired",
+  },
+  body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+});
+assert.equal(expiredRes.status, 401, "expired session token must be rejected");
 
 // Pick a free port for opencode serve
 const ocProbe = http.createServer();
@@ -447,6 +464,18 @@ try {
   });
   const msgBody = await msgRes.text();
 
+  // End session A run and verify its token is rejected afterwards.
+  SESSION_TOKENS.get("session-A").ended = true;
+  const endedRes = await fetch(`http://127.0.0.1:${mcpPort}/mcp?session=session-A`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer tok_session_A_secret",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+  });
+  assert.equal(endedRes.status, 401, "session A token must be rejected after run ends");
+
   // Also sample sockets right after message
   const ssAfter = execFileSync("ss", ["-tnp"], { encoding: "utf8" })
     .split("\n")
@@ -468,6 +497,8 @@ try {
         llm_models_called: llmRequests.map((r) => r.model),
         mcp_calls: mcpCalls,
         session_a_token_on_session_b_status: rejectRes.status,
+        session_c_expired_token_status: expiredRes.status,
+        session_a_after_end_status: endedRes.status,
         msg_status: msgRes.status,
         msg_preview: msgBody.slice(0, 400),
         ss_before: ssSockets,
