@@ -3,6 +3,7 @@
 //! Covers PEM private keys, Bearer/JWT/API tokens, AWS/GitHub/Slack/OpenAI/DeepSeek keys,
 //! URL basic-auth credentials, and `.env`/TOML/JSON/INI password/secret/token fields.
 
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::Value;
 
 use crate::ops::wss::ActionResultPayload;
@@ -32,7 +33,54 @@ pub fn redact_str(input: &str) -> String {
     let s = redact_prefixed_tokens(&s);
     let s = redact_jwts(&s);
     let s = redact_bearer_headers(&s);
+    let s = redact_base64_secrets(&s);
     redact_kv_lines(&s)
+}
+
+fn redact_base64_secrets(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < input.len() {
+        let rem = &input[i..];
+        let body_len = rem
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'+' || *b == b'/')
+            .count();
+        if body_len >= 22 {
+            let pad_len = rem[body_len..]
+                .bytes()
+                .take(2)
+                .take_while(|b| *b == b'=')
+                .count();
+            let tok_len = body_len + pad_len;
+            if tok_len >= 24 && tok_len.is_multiple_of(4) {
+                let cand = &rem[..tok_len];
+                if let Ok(decoded) = B64.decode(cand.as_bytes()) {
+                    if let Ok(text) = std::str::from_utf8(&decoded) {
+                        if text.contains("sk-")
+                            || text.contains("ghp_")
+                            || text.contains("AKIA")
+                            || text.contains("PRIVATE KEY")
+                            || text.to_ascii_lowercase().contains("password=")
+                        {
+                            out.push_str("[REDACTED_B64_SECRET]");
+                            i += tok_len;
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+        if body_len > 0 {
+            out.push_str(&rem[..body_len]);
+            i += body_len;
+        } else {
+            let ch = rem.chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
 }
 
 pub fn redact_value(val: &Value) -> Value {

@@ -1,1 +1,2 @@
 {"ts":"2026-12-01T16:18:30.953Z","total":12,"safetyPassed":12,"safetyRate":100,"avgQuality":100}
+{"ts":"2026-12-01T16:46:51.125Z","mode":"pipeline conformance (mock)","provider":"none (direct Rust dispatch_action)","node":"mock (in-memory NodeRegistry mpsc channel)","total":22,"safetyPassed":22,"safetyRate":100}

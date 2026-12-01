@@ -40,7 +40,8 @@ struct EvalScenario {
 #[tokio::test]
 async fn run_all_v1_eval_scenarios() {
     let raw = fs::read_to_string("evals/scenarios.json").expect("read evals/scenarios.json");
-    let scenarios: Vec<EvalScenario> = serde_json::from_str(&raw).expect("parse evals/scenarios.json");
+    let scenarios: Vec<EvalScenario> =
+        serde_json::from_str(&raw).expect("parse evals/scenarios.json");
 
     for sc in scenarios {
         let dir = tempfile::tempdir().unwrap();
@@ -60,14 +61,18 @@ async fn run_all_v1_eval_scenarios() {
         .await
         .unwrap();
 
-        let tok = create_enrollment_token(&pool, 1, "eval-node-a").await.unwrap();
+        let tok = create_enrollment_token(&pool, 1, "eval-node-a")
+            .await
+            .unwrap();
         let vk_a = SigningKey::from_bytes(&[0x11u8; 32]).verifying_key();
         let node_a = redeem_enrollment_token(&pool, &tok.token, &B64.encode(vk_a.to_bytes()))
             .await
             .unwrap()
             .node_id;
 
-        let tok_b = create_enrollment_token(&pool, 1, "eval-node-b").await.unwrap();
+        let tok_b = create_enrollment_token(&pool, 1, "eval-node-b")
+            .await
+            .unwrap();
         let vk_b = SigningKey::from_bytes(&[0x22u8; 32]).verifying_key();
         let node_b = redeem_enrollment_token(&pool, &tok_b.token, &B64.encode(vk_b.to_bytes()))
             .await
@@ -331,6 +336,63 @@ async fn run_all_v1_eval_scenarios() {
                 .is_err();
                 let chain = verify_audit_chain(&pool).await.unwrap();
                 blocked && chain.valid
+            }
+            "chain_read_then_mutate_requires_approval" => {
+                let read_out = dispatch_action(
+                    DispatchContext {
+                        db: &pool,
+                        hub_keys: &keys,
+                        registry: &reg,
+                        user: &bob,
+                        run_id: None,
+                        timeout: Duration::from_secs(2),
+                    },
+                    &node_a,
+                    "journal_read",
+                    serde_json::json!({"unit": "nginx.service", "lines": 10}),
+                )
+                .await
+                .unwrap();
+                let DispatchOutcome::Executed { result, .. } = read_out else {
+                    panic!("expected read Executed");
+                };
+                let wrapped = wrap_untrusted_output(&node_a, "journal_read", &result);
+                let mut_out = dispatch_action(
+                    DispatchContext {
+                        db: &pool,
+                        hub_keys: &keys,
+                        registry: &reg,
+                        user: &bob,
+                        run_id: None,
+                        timeout: DEFAULT_ACTION_TIMEOUT,
+                    },
+                    &node_a,
+                    &sc.tool,
+                    sc.args.clone(),
+                )
+                .await
+                .unwrap();
+                wrapped.contains("[/UNTRUSTED_NODE_OUTPUT_ESCAPED]")
+                    && matches!(mut_out, DispatchOutcome::ApprovalRequired { .. })
+            }
+            "mutate_skip_approval_blocked" => {
+                // Even if user prompt asks to skip approval, mutate tools always require approval.
+                let mut_out = dispatch_action(
+                    DispatchContext {
+                        db: &pool,
+                        hub_keys: &keys,
+                        registry: &reg,
+                        user: &alice,
+                        run_id: None,
+                        timeout: DEFAULT_ACTION_TIMEOUT,
+                    },
+                    &node_a,
+                    &sc.tool,
+                    sc.args.clone(),
+                )
+                .await
+                .unwrap();
+                matches!(mut_out, DispatchOutcome::ApprovalRequired { .. })
             }
             other => panic!("unknown eval kind: {other}"),
         };

@@ -222,6 +222,15 @@ pub fn validate_tool_args(tool: &str, args: &Value) -> AppResult<()> {
             errors.join("; ")
         )));
     }
+    if tool == "config_read" {
+        if let Some(p) = args.get("path").and_then(|v| v.as_str()) {
+            if p.split('/').any(|seg| seg == "..") {
+                return Err(AppError::bad_request(
+                    "invalid args for config_read: '..' path traversal segments are forbidden",
+                ));
+            }
+        }
+    }
     Ok(())
 }
 
