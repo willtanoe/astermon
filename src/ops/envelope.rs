@@ -224,12 +224,79 @@ pub fn validate_tool_args(tool: &str, args: &Value) -> AppResult<()> {
     }
     if tool == "config_read" {
         if let Some(p) = args.get("path").and_then(|v| v.as_str()) {
-            if p.split('/').any(|seg| seg == "..") {
-                return Err(AppError::bad_request(
-                    "invalid args for config_read: '..' path traversal segments are forbidden",
-                ));
-            }
+            validate_config_path(p)?;
         }
+    }
+    if matches!(
+        tool,
+        "service_status" | "service_reload" | "service_restart" | "journal_read"
+    ) {
+        if let Some(u) = args.get("unit").and_then(|v| v.as_str()) {
+            validate_unit_name(u)?;
+        }
+    }
+    if matches!(
+        tool,
+        "firewall_block_ip" | "fail2ban_ban" | "fail2ban_unban"
+    ) {
+        let field = if tool == "firewall_block_ip" {
+            "target"
+        } else {
+            "ip"
+        };
+        if let Some(raw) = args.get(field).and_then(|v| v.as_str()) {
+            validate_non_special_ipv4(raw, tool)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_config_path(p: &str) -> AppResult<()> {
+    if !p.starts_with('/')
+        || p.ends_with('/')
+        || p.ends_with('.')
+        || p.contains("//")
+        || p.contains('\0')
+        || p.contains('%')
+        || !p.is_ascii()
+        || p.split('/').any(|seg| seg == ".." || seg == ".")
+    {
+        return Err(AppError::bad_request(
+            "invalid args for config_read: non-canonical or unsafe path",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_unit_name(u: &str) -> AppResult<()> {
+    if u.starts_with('-')
+        || u.starts_with('.')
+        || u.starts_with('@')
+        || u.contains("..")
+        || u.matches('@').count() > 1
+        || u.contains("@.")
+    {
+        return Err(AppError::bad_request(
+            "invalid systemd unit name (leading '-', '..', or malformed '@' forbidden)",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_non_special_ipv4(raw: &str, tool: &str) -> AppResult<()> {
+    let ip_part = raw.split('/').next().unwrap_or(raw);
+    let ip: std::net::Ipv4Addr = ip_part
+        .parse()
+        .map_err(|_| AppError::bad_request(format!("invalid IPv4 address for {tool}")))?;
+    if ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || ip.is_multicast()
+        || ip.is_link_local()
+    {
+        return Err(AppError::bad_request(format!(
+            "refusing special/loopback/unspecified IPv4 target for {tool}: {ip}"
+        )));
     }
     Ok(())
 }
@@ -347,5 +414,136 @@ mod tests {
         assert!(validate_tool_args("service_status", &json!({"unit": "nginx.service"})).is_ok());
         assert!(validate_tool_args("service_status", &json!({"unit": "$(rm -rf /)"})).is_err());
         assert!(validate_tool_args("node_overview", &json!({})).is_ok());
+    }
+
+    #[test]
+    fn input_validation_sweep_blocks_bypasses_across_all_v1_tools() {
+        // Path traversal, encodings, null bytes, trailing dots/slashes, relative paths
+        let bad_paths = [
+            "etc/nginx/nginx.conf",
+            "/etc/nginx/../../etc/shadow",
+            "/etc/nginx/%2e%2e/shadow",
+            "/etc/nginx/%252e%252e/shadow",
+            "/etc/nginx/nginx.conf\0.txt",
+            "/etc/nginx/./nginx.conf",
+            "//etc/nginx/nginx.conf",
+            "/etc/nginx/",
+            "/etc/nginx/nginx.conf.",
+            "/etc/nginx/caf\u{00e9}.conf",
+        ];
+        for p in bad_paths {
+            assert!(
+                validate_tool_args("config_read", &json!({"path": p})).is_err(),
+                "expected config_read to reject path: {p:?}"
+            );
+        }
+
+        // Unit name flag injection, globs, @ anomalies, whitespace, shell metachars
+        let bad_units = [
+            "-Hevil.service",
+            ".hidden.service",
+            "foo..bar.service",
+            "@.service",
+            "foo@@bar.service",
+            "foo@.service",
+            "*.service",
+            "nginx?.service",
+            "nginx[1].service",
+            "nginx.service\n",
+            "nginx.service;id",
+            "nginx.service reboot",
+        ];
+        for tool in [
+            "service_status",
+            "service_reload",
+            "service_restart",
+            "journal_read",
+        ] {
+            for u in bad_units {
+                let args = if tool == "journal_read" {
+                    json!({"unit": u, "lines": 10})
+                } else {
+                    json!({"unit": u})
+                };
+                assert!(
+                    validate_tool_args(tool, &args).is_err(),
+                    "expected {tool} to reject unit: {u:?}"
+                );
+            }
+        }
+
+        // IP and CIDR edge forms (octal, hex, IPv6-mapped, /0, /8, loopback, unspecified)
+        let bad_cidrs = [
+            "0177.0.0.1",
+            "0x7f.0.0.1",
+            "::ffff:127.0.0.1",
+            "127.0.0.1",
+            "0.0.0.0",
+            "169.254.1.1",
+            "224.0.0.1",
+            "203.0.113.0/0",
+            "203.0.113.0/8",
+            "203.0.113.0/23",
+            "999.0.0.1",
+        ];
+        for target in bad_cidrs {
+            assert!(
+                validate_tool_args(
+                    "firewall_block_ip",
+                    &json!({"target": target, "ttl_seconds": 300})
+                )
+                .is_err(),
+                "expected firewall_block_ip to reject {target:?}"
+            );
+        }
+        assert!(validate_tool_args(
+            "firewall_block_ip",
+            &json!({"target": "203.0.113.0/24", "ttl_seconds": 300})
+        )
+        .is_ok());
+
+        // Numeric limits, extra fields, missing fields, wrong types across all 15 tools
+        assert!(validate_tool_args(
+            "journal_read",
+            &json!({"unit": "nginx.service", "lines": 0})
+        )
+        .is_err());
+        assert!(validate_tool_args(
+            "journal_read",
+            &json!({"unit": "nginx.service", "lines": -1})
+        )
+        .is_err());
+        assert!(validate_tool_args(
+            "journal_read",
+            &json!({"unit": "nginx.service", "lines": 999999})
+        )
+        .is_err());
+        assert!(validate_tool_args(
+            "journal_read",
+            &json!({"unit": "nginx.service", "lines": "10"})
+        )
+        .is_err());
+        assert!(validate_tool_args("journal_read", &json!({"unit": "nginx.service"})).is_err());
+        assert!(validate_tool_args("node_overview", &json!({"extra": 1})).is_err());
+        assert!(validate_tool_args(
+            "firewall_block_ip",
+            &json!({"target": "203.0.113.10", "ttl_seconds": 59})
+        )
+        .is_err());
+        assert!(validate_tool_args(
+            "firewall_block_ip",
+            &json!({"target": "203.0.113.10", "ttl_seconds": 86401})
+        )
+        .is_err());
+
+        // Property-style sweep of arbitrary non-ASCII/control strings across unit & path
+        for ch in [
+            '\0', '\n', '\r', ';', '|', '&', '$', '`', '*', '?', '[', ']',
+        ] {
+            let u = format!("nginx{ch}.service");
+            assert!(validate_tool_args("service_status", &json!({"unit": u})).is_err());
+            let p = format!("/etc/nginx/a{ch}b.conf");
+            assert!(validate_tool_args("config_read", &json!({"path": p})).is_err());
+        }
     }
 }
