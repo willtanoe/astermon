@@ -263,7 +263,6 @@ fi
 
 log "Astermon uninstaller$([ "$DRY_RUN" -eq 1 ] && printf ' (dry run)')"
 log "data directory:    $DATA_DIR"
-log "storage directory: $STORAGE_DIR"
 log "purge data:        $([ "$PURGE" -eq 1 ] && printf yes || printf no)"
 log "service accounts:  $([ "$REMOVE_USER" -eq 1 ] && printf 'remove' || printf 'keep')"
 
@@ -297,11 +296,6 @@ fi
 remove_file "$MAIN_DROPIN_DIR/10-astermon-paths.conf"
 if [ -d "$MAIN_DROPIN_DIR" ] && [ "$DRY_RUN" -eq 0 ]; then
     run rmdir "$MAIN_DROPIN_DIR" 2>/dev/null || true
-fi
-
-# App Center's login-shell PATH entry (only the script Astermon wrote).
-if [ -f "$PROFILE_SCRIPT" ] && head -n 1 "$PROFILE_SCRIPT" | grep -q '^# Managed by Astermon'; then
-    remove_file "$PROFILE_SCRIPT"
 fi
 remove_tree "$RUNTIME_DIR"
 
