@@ -1,0 +1,203 @@
+//! OpenCode `1.19.6` sidecar supervisor and isolated config generator.
+//!
+//! Never executes shell strings — always uses `tokio::process::Command` with explicit argv.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+use tokio::process::{Child, Command};
+
+use crate::error::{AppError, AppResult};
+
+pub const PINNED_OPENCODE_VERSION: &str = "1.19.6";
+
+/// Built-in OpenCode tools explicitly disabled so only `astermon-tools` MCP is visible.
+pub const DISABLED_BUILTIN_TOOLS: &[&str] = &[
+    "bash",
+    "edit",
+    "write",
+    "read",
+    "glob",
+    "grep",
+    "list",
+    "webfetch",
+    "websearch",
+    "task",
+    "todowrite",
+    "todoread",
+    "skill",
+    "question",
+    "patch",
+];
+
+pub fn build_opencode_config(
+    llm_proxy_url: &str,
+    mcp_url: &str,
+    run_token: &str,
+    model_id: &str,
+) -> Value {
+    let mut disabled_map = serde_json::Map::new();
+    for tool in DISABLED_BUILTIN_TOOLS {
+        disabled_map.insert((*tool).to_string(), Value::Bool(false));
+    }
+
+    json!({
+        "$schema": "https://opencode.ai/config.json",
+        "autoupdate": false,
+        "share": "disabled",
+        "model": format!("astermon-local/{model_id}"),
+        "tools": disabled_map,
+        "provider": {
+            "astermon-local": {
+                "npm": "@ai-sdk/openai-compatible",
+                "name": "Astermon Local Proxy",
+                "options": {
+                    "baseURL": llm_proxy_url,
+                    "apiKey": run_token,
+                },
+                "models": {
+                    model_id: {
+                        "name": model_id
+                    }
+                }
+            }
+        },
+        "mcp": {
+            "astermon-tools": {
+                "type": "remote",
+                "url": mcp_url,
+                "headers": {
+                    "Authorization": format!("Bearer {run_token}")
+                },
+                "enabled": true
+            }
+        }
+    })
+}
+
+pub fn sidecar_env(config_path: &Path) -> [(&'static str, String); 5] {
+    [
+        ("OPENCODE_CONFIG", config_path.display().to_string()),
+        ("OPENCODE_DISABLE_MODELS_FETCH", "true".to_string()),
+        ("OPENCODE_DISABLE_AUTOUPDATE", "true".to_string()),
+        ("OPENCODE_DISABLE_LSP_DOWNLOAD", "true".to_string()),
+        ("OPENCODE_DISABLE_DEFAULT_PLUGINS", "true".to_string()),
+    ]
+}
+
+pub fn check_version_output(raw: &str) -> AppResult<()> {
+    let trimmed = raw.trim();
+    if trimmed
+        .split_whitespace()
+        .any(|tok| tok.trim_start_matches('v') == PINNED_OPENCODE_VERSION)
+    {
+        Ok(())
+    } else {
+        Err(AppError::internal(format!(
+            "opencode version mismatch: expected {PINNED_OPENCODE_VERSION}, got '{trimmed}'"
+        )))
+    }
+}
+
+pub fn resolve_opencode_bin() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("ASTERMON_OPENCODE_BIN") {
+        let pb = PathBuf::from(p);
+        if pb.exists() {
+            return Some(pb);
+        }
+    }
+    let spike_bin = PathBuf::from("spikes/s1/node_modules/.bin/opencode");
+    if spike_bin.exists() {
+        return Some(spike_bin);
+    }
+    let usr_bin = PathBuf::from("/usr/local/bin/opencode");
+    if usr_bin.exists() {
+        return Some(usr_bin);
+    }
+    None
+}
+
+pub async fn verify_opencode_version(bin: &Path) -> AppResult<()> {
+    let out = Command::new(bin)
+        .arg("--version")
+        .output()
+        .await
+        .map_err(|e| AppError::internal(format!("failed to run opencode --version: {e}")))?;
+    if !out.status.success() {
+        return Err(AppError::internal("opencode --version returned non-zero"));
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    check_version_output(&stdout)
+}
+
+pub fn spawn_opencode_run(
+    bin: &Path,
+    config_path: &Path,
+    workdir: &Path,
+    prompt: &str,
+) -> AppResult<Child> {
+    let mut cmd = Command::new(bin);
+    cmd.arg("run")
+        .arg("--pure")
+        .arg("--format")
+        .arg("json")
+        .arg(prompt)
+        .current_dir(workdir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+
+    for (k, v) in sidecar_env(config_path) {
+        cmd.env(k, v);
+    }
+
+    cmd.spawn()
+        .map_err(|e| AppError::internal(format!("failed to spawn opencode sidecar: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opencode_config_pins_guardrails_and_hides_builtins() {
+        let cfg = build_opencode_config(
+            "http://127.0.0.1:4100/v1",
+            "http://127.0.0.1:4101/mcp",
+            "rtok_test",
+            "deepseek-chat",
+        );
+        assert_eq!(cfg["autoupdate"], false);
+        assert_eq!(cfg["share"], "disabled");
+
+        let tools = cfg["tools"].as_object().unwrap();
+        for builtin in DISABLED_BUILTIN_TOOLS {
+            assert_eq!(tools.get(*builtin), Some(&Value::Bool(false)));
+        }
+        assert!(!tools.contains_key("shell_command"));
+        assert_eq!(
+            cfg["provider"]["astermon-local"]["options"]["baseURL"],
+            "http://127.0.0.1:4100/v1"
+        );
+        assert_eq!(
+            cfg["mcp"]["astermon-tools"]["url"],
+            "http://127.0.0.1:4101/mcp"
+        );
+    }
+
+    #[test]
+    fn version_pin_accepts_1_19_6_and_rejects_others() {
+        assert!(check_version_output("1.19.6\n").is_ok());
+        assert!(check_version_output("opencode v1.19.6").is_ok());
+        assert!(check_version_output("1.20.0").is_err());
+        assert!(check_version_output("1.18.9").is_err());
+    }
+
+    #[tokio::test]
+    async fn ci_opencode_binary_matches_pinned_version_when_present() {
+        if let Some(bin) = resolve_opencode_bin() {
+            verify_opencode_version(&bin).await.unwrap();
+        }
+    }
+}
