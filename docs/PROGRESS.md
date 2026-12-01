@@ -1,0 +1,58 @@
+# Astermon Hub-Agent Build Progress
+
+Source of truth: [`docs/step0-spec.md`](step0-spec.md), [`docs/m0-report.md`](m0-report.md).
+Working directly on `main`, one commit per numbered item, pushing after each completed stage.
+
+## Dependencies Added
+- `jsonschema` (`default-features = false`): shared JSON Schema Draft-07 validation against `schemas/` (moved from dev-dependencies to dependencies in Stage A).
+- `serde_json_canonicalizer`: RFC 8785 JCS canonicalization for `ActionEnvelope` and `ops_audit` hash chain (moved from dev-dependencies to dependencies in Stage A).
+- `ed25519-dalek`: Ed25519 signing/verification for `ActionEnvelope` and node WSS challenge-response (moved from dev-dependencies to dependencies in Stage A).
+
+## Spec Defaults Used for Open Items
+- **Agent runtime architecture:** Rust control plane + OpenCode `1.19.6` unprivileged sidecar (`IPAddressDeny=any`, `IPAddressAllow=localhost`).
+- **Self-approval:** Allowed only for low-risk `mutate` tools; high-risk (`service_restart`, `firewall_block_ip`, `fail2ban_ban`) require a second approver with `ops.approve` and re-auth (password/TOTP).
+- **Notifications:** Web Push on pending approval (email fallback omitted per spec default).
+- **Node scope model:** Per-node (`node_scopes` table) as specified in A1/schema.
+- **No `shell_command` in v1:** Excluded per spec.
+
+## Checklist
+
+### Stage A: Hub Core
+- [ ] **A1**: RBAC permissions (`ops.run`, `ops.approve`, `ops.audit.read`, `ops.nodes.manage`) and `node_scopes` with effective-access tests — *todo*
+- [ ] **A2**: Migrations (`nodes`, `node_keys`, `enrollment_tokens`, `node_scopes`, `approvals`, `ops_audit`) + enrollment endpoints (`POST /api/ops/enrollment-tokens`, `POST /api/ops/nodes/{id}/revoke`, `GET /api/ops/nodes`) — *todo*
+- [ ] **A3**: WSS server for nodes (`hello`, `challenge`/`proof`, `heartbeat`, `action`, `result`, `revoke`), node registry, immediate revoke disconnect — *todo*
+- [ ] **A4**: Internal action dispatch (`schemas/` validation, RBAC + node scope, local tool class table, approval creation for mutate, signed `ActionEnvelope`, timeout, read audit) — *todo*
+- [ ] **A5**: Approvals (`action_hash` binding, single-use, 10m expiry, DB-level state machine, re-auth for high-risk, self-approval rule, `GET /api/ops/approvals`, `POST /api/ops/approvals/{id}/decision`) — *todo*
+- [ ] **A6**: Audit (`ops_audit` append-only triggers, hash chain, `GET /api/ops/audit`, `GET /api/ops/audit/verify`, redacted results) — *todo*
+- [ ] **A7**: Redaction module (`secrets`, `tokens`, private keys, config passwords) with fake-secret corpus tests — *todo*
+- [ ] **A8**: Test-only mock WSS node and Stage A end-to-end tests — *todo*
+
+### Stage B: Agent Runtime
+- [ ] **B1**: Migrations `ops_runs`, `ops_steps`, `push_subscriptions` and models — *todo*
+- [ ] **B2**: Localhost MCP server `astermon-tools` with per-session tokens `(user, run)`, Stage A pipeline, untrusted output wrapping — *todo*
+- [ ] **B3**: Local LLM proxy on `127.0.0.1` (streaming pass-through, token budget, redaction, usage, audit, valid run token required) — *todo*
+- [ ] **B4**: Sidecar supervisor & hardened systemd unit template + CI tool visibility & version pin test — *todo*
+- [ ] **B5**: Run engine & API (`POST /api/ops/runs`, `GET /api/ops/runs/{id}/events`, `POST /api/ops/runs/{id}/cancel`, pause clock on approval, reconnect/resume) — *todo*
+- [ ] **B6**: Versioned system prompt file recorded per run — *todo*
+- [ ] **B7**: Web Push subscribe endpoint & pending-approval notification (node, tool, args summary only) — *todo*
+- [ ] **B8**: End-to-end runtime tests with mock provider & mock node — *todo*
+
+### Stage C: UI
+- [ ] **C1**: Ops Agent window (`agent`: node picker, prompt box, live SSE view, cancel, history, reconnect/resume) — *todo*
+- [ ] **C2**: Approvals window (pending list, readable args, risk level, countdown, `action_hash` prefix, approve/deny, re-auth dialog, decided/expired) — *todo*
+- [ ] **C3**: Fleet window (nodes, enrollment token create/copy/expiry, revoke confirmation) — *todo*
+- [ ] **C4**: Audit window (filterable table, detail drawer, Verify chain button) — *todo*
+- [ ] **C5**: Pending-approvals shell badge, Web Push permission flow, remove leftover "Ask AI" dead UI — *todo*
+- [ ] **C6**: Permission-based UI gating, loading/empty/error/offline/expired states, keyboard & mobile support — *todo*
+- [ ] **C7**: Frontend tests & manual QA checklist in `docs/FINAL-REPORT.md` — *todo*
+
+### Stage D: Eval & Hardening
+- [ ] **D1**: Eval harness (`evals/`) — *todo*
+- [ ] **D2**: 12 v1 scenarios — *todo*
+- [ ] **D3**: CI safety gate & quality score/trend tracking — *todo*
+- [ ] **D4**: Threat verification (`T1`–`T10`) — *todo*
+- [ ] **D5**: Hardening (rate limits, `systemd-analyze security`, backup/restore + `ops_audit verify` drill, external audit anchor, `cargo deny` & `npm audit` in CI) — *todo*
+- [ ] **D6**: Operator runbook & architecture README — *todo*
+
+### Final
+- [ ] **FINAL**: Complete `docs/FINAL-REPORT.md` and push `main` — *todo*
