@@ -139,6 +139,12 @@ pub struct NodeRegistry {
     pending_actions: Arc<Mutex<HashMap<(String, String), oneshot::Sender<ActionResultPayload>>>>,
 }
 
+impl std::fmt::Debug for NodeRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NodeRegistry").finish()
+    }
+}
+
 impl NodeRegistry {
     pub fn new() -> Self {
         Self::default()
@@ -152,7 +158,7 @@ impl NodeRegistry {
         self.sessions.read().await.keys().cloned().collect()
     }
 
-    async fn register(
+    pub(crate) async fn register(
         &self,
         node_id: &str,
         session_id: String,
@@ -579,13 +585,6 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
             .node_registry
             .unregister_if_match(&nid, &session_id)
             .await;
-        let _ = sqlx::query(
-            "UPDATE nodes SET status = CASE WHEN status = 'revoked' THEN 'revoked' ELSE 'offline' END
-             WHERE id = ?",
-        )
-        .bind(&nid)
-        .execute(&state.db)
-        .await;
     }
 
     let _ = close_tx.send(true);
@@ -645,7 +644,7 @@ async fn mark_node_online(
     let tools_json = serde_json::to_string(supported_tools).unwrap_or_else(|_| "[]".into());
     sqlx::query(
         "UPDATE nodes
-         SET status = 'online', agent_version = ?, supported_tools = ?, last_seen_at = ?
+         SET agent_version = ?, supported_tools = ?, last_seen_at = ?
          WHERE id = ? AND status != 'revoked'",
     )
     .bind(agent_version)
