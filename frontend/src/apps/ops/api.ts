@@ -1,0 +1,194 @@
+// Shared API client and formatting helpers for Ops Hub windows (agent, approvals, fleet, audit).
+
+import type { ApiClient } from "../../core/api";
+
+export interface OpsNode {
+  id: string;
+  label: string;
+  status: string;
+  online: boolean;
+  agentVersion: string;
+  supportedTools: string[];
+  lastSeenAt: number | null;
+  createdAt: number;
+  revokedAt: number | null;
+}
+
+export interface CreatedEnrollmentToken {
+  id: string;
+  token: string;
+  label: string;
+  expiresAt: number;
+}
+
+export interface OpsApproval {
+  id: string;
+  runId: string | null;
+  nodeId: string;
+  tool: string;
+  toolVersion: number;
+  args: Record<string, unknown>;
+  actionHash: string;
+  riskLevel: "low" | "high" | string;
+  requestedBy: number;
+  requestedByUsername: string | null;
+  status: "pending" | "approved" | "denied" | "expired" | "consumed" | string;
+  decidedBy: number | null;
+  decisionReason: string | null;
+  createdAt: number;
+  expiresAt: number;
+  decidedAt: number | null;
+  consumedAt: number | null;
+}
+
+export interface OpsRun {
+  id: string;
+  userId: number;
+  nodeId: string;
+  prompt: string;
+  promptVersion: string;
+  status: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  activeMs: number;
+  pausedAt: number | null;
+  finalSummary: string | null;
+  error: string | null;
+  createdAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+}
+
+export interface OpsStep {
+  id: number;
+  runId: string;
+  seq: number;
+  stepType: string;
+  tool: string | null;
+  args: unknown;
+  output: unknown;
+  approvalId: string | null;
+  status: string;
+  createdAt: number;
+}
+
+export interface OpsAuditRecord {
+  seq: number;
+  ts: number;
+  userId: number | null;
+  runId: string | null;
+  nodeId: string | null;
+  tool: string | null;
+  actionHash: string | null;
+  approvalId: string | null;
+  eventType: string;
+  status: string;
+  summary: string;
+  prevHash: string;
+  hash: string;
+}
+
+export interface AuditVerifyResult {
+  valid: boolean;
+  checkedRows: number;
+  firstBrokenSeq: number | null;
+  reason: string | null;
+  latestHash: string | null;
+}
+
+export function isTerminalRunStatus(status: string): boolean {
+  return status === "completed" || status === "failed" || status === "cancelled" || status === "timed_out";
+}
+
+export function shortHash(hash: string | null | undefined, len = 12): string {
+  if (!hash) return "—";
+  return hash.length > len ? `${hash.slice(0, len)}…` : hash;
+}
+
+export function formatCountdown(expiresAt: number, now = Date.now()): string {
+  const diff = Math.max(0, Math.floor((expiresAt - now) / 1000));
+  if (diff <= 0) return "Expired";
+  const mins = Math.floor(diff / 60);
+  const secs = diff % 60;
+  return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+}
+
+export function formatArgsSummary(args: unknown): string {
+  if (args == null) return "{}";
+  try {
+    return JSON.stringify(args, null, 2);
+  } catch {
+    return String(args);
+  }
+}
+
+export async function listOpsNodes(api: ApiClient): Promise<OpsNode[]> {
+  const res = await api.get<{ items: OpsNode[] }>("/api/ops/nodes");
+  return res.items ?? [];
+}
+
+export async function createEnrollmentToken(api: ApiClient, label: string): Promise<CreatedEnrollmentToken> {
+  return api.post<CreatedEnrollmentToken>("/api/ops/enrollment-tokens", { label });
+}
+
+export async function revokeOpsNode(api: ApiClient, nodeId: string): Promise<void> {
+  await api.post(`/api/ops/nodes/${encodeURIComponent(nodeId)}/revoke`, {});
+}
+
+export async function listApprovals(api: ApiClient, status?: string): Promise<OpsApproval[]> {
+  const q = status ? `?status=${encodeURIComponent(status)}` : "";
+  const res = await api.get<{ items: OpsApproval[] }>(`/api/ops/approvals${q}`);
+  return res.items ?? [];
+}
+
+export async function decideApproval(
+  api: ApiClient,
+  approvalId: string,
+  decision: "approve" | "deny",
+  reason?: string,
+  password?: string,
+): Promise<{ status: string }> {
+  return api.post(`/api/ops/approvals/${encodeURIComponent(approvalId)}/decision`, {
+    decision,
+    reason: reason || undefined,
+    password: password || undefined,
+  });
+}
+
+export async function listRuns(api: ApiClient): Promise<OpsRun[]> {
+  const res = await api.get<{ items: OpsRun[] }>("/api/ops/runs");
+  return res.items ?? [];
+}
+
+export async function getRunDetail(api: ApiClient, runId: string): Promise<{ run: OpsRun; steps: OpsStep[] }> {
+  return api.get(`/api/ops/runs/${encodeURIComponent(runId)}`);
+}
+
+export async function startOpsRun(api: ApiClient, nodeId: string, prompt: string): Promise<OpsRun> {
+  const res = await api.post<{ run: OpsRun }>("/api/ops/runs", { nodeId, prompt });
+  return res.run;
+}
+
+export async function cancelOpsRun(api: ApiClient, runId: string): Promise<OpsRun> {
+  const res = await api.post<{ run: OpsRun }>(`/api/ops/runs/${encodeURIComponent(runId)}/cancel`, {});
+  return res.run;
+}
+
+export async function listOpsAudit(
+  api: ApiClient,
+  filter: { nodeId?: string; tool?: string; eventType?: string; runId?: string },
+): Promise<OpsAuditRecord[]> {
+  const params = new URLSearchParams();
+  if (filter.nodeId) params.set("nodeId", filter.nodeId);
+  if (filter.tool) params.set("tool", filter.tool);
+  if (filter.eventType) params.set("eventType", filter.eventType);
+  if (filter.runId) params.set("runId", filter.runId);
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  const res = await api.get<{ items: OpsAuditRecord[] }>(`/api/ops/audit${qs}`);
+  return res.items ?? [];
+}
+
+export async function verifyAuditChain(api: ApiClient): Promise<AuditVerifyResult> {
+  return api.get<AuditVerifyResult>("/api/ops/audit/verify");
+}

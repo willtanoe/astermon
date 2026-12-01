@@ -39,7 +39,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **B8**: End-to-end runtime tests with mock provider & mock node — *done* (`tests/ops_stage_b_e2e.rs`, `frontend/src/core/sse.ts`)
 
 ### Stage C: UI
-- [ ] **C1**: Ops Agent window (`agent`: node picker, prompt box, live SSE view, cancel, history, reconnect/resume) — *todo*
+- [x] **C1**: Ops Agent window (`agent`: node picker, prompt box, live SSE view, cancel, history, reconnect/resume) — *done* (`frontend/src/apps/agent/index.ts`, `frontend/src/apps/ops/api.ts`)
 - [ ] **C2**: Approvals window (pending list, readable args, risk level, countdown, `action_hash` prefix, approve/deny, re-auth dialog, decided/expired) — *todo*
 - [ ] **C3**: Fleet window (nodes, enrollment token create/copy/expiry, revoke confirmation) — *todo*
 - [ ] **C4**: Audit window (filterable table, detail drawer, Verify chain button) — *todo*
