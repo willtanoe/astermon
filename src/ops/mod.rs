@@ -5,6 +5,7 @@ pub mod audit;
 pub mod dispatch;
 pub mod envelope;
 pub mod hub_keys;
+pub mod llm_proxy;
 pub mod mcp;
 pub mod nodes;
 pub mod rbac;

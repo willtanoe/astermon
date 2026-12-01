@@ -31,7 +31,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 ### Stage B: Agent Runtime
 - [x] **B1**: Migrations `ops_runs`, `ops_steps`, `push_subscriptions` and models — *done* (`migrations/0031_ops_runtime.sql`, `src/ops/runs.rs`)
 - [x] **B2**: Localhost MCP server `astermon-tools` with per-session tokens `(user, run)`, Stage A pipeline, untrusted output wrapping — *done* (`src/ops/mcp.rs`, `src/state.rs`)
-- [ ] **B3**: Local LLM proxy on `127.0.0.1` (streaming pass-through, token budget, redaction, usage, audit, valid run token required) — *todo*
+- [x] **B3**: Local LLM proxy on `127.0.0.1` (streaming pass-through, token budget, redaction, usage, audit, valid run token required) — *done* (`src/ops/llm_proxy.rs`)
 - [ ] **B4**: Sidecar supervisor & hardened systemd unit template + CI tool visibility & version pin test — *todo*
 - [ ] **B5**: Run engine & API (`POST /api/ops/runs`, `GET /api/ops/runs/{id}/events`, `POST /api/ops/runs/{id}/cancel`, pause clock on approval, reconnect/resume) — *todo*
 - [ ] **B6**: Versioned system prompt file recorded per run — *todo*
