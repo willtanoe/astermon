@@ -91,12 +91,31 @@ sudo systemctl list-timers astermon-backup.timer
 sudo journalctl -u astermon-backup.service -n 50 --no-pager
 ```
 
-### Offsite copy
+### Offsite copy & encryption
 
-`/var/lib/astermon/backups` holds local snapshots only (owned by `astermon:astermon`, mode `0700`). Copy them off-host regularly alongside `/etc/astermon/astermon.toml` and `/var/lib/astermon/secret.key`, encrypted in transit and at rest:
+`/var/lib/astermon/backups` holds local snapshots only (owned by `astermon:astermon`, mode `0700`).
+
+To encrypt automated backups on disk before copying them off-host, set `ASTERMON_BACKUP_AGE_RECIPIENT` to an [`age`](https://age-encryption.org) public key in `/etc/astermon/astermon.env` (mode `0600`, `root:astermon`):
 
 ```bash
-# Example: pull encrypted offsite copy with restic/borg or rsync over SSH from a backup host
+# /etc/astermon/astermon.env
+ASTERMON_BACKUP_AGE_RECIPIENT=age1examplepublickey...
+```
+
+When `ASTERMON_BACKUP_AGE_RECIPIENT` is set (and `age` is installed), `astermon-backup.service` encrypts each snapshot to `astermon-db-YYYYMMDD-HHMMSS.sqlite.age` (mode `0600`), removes the unencrypted `.sqlite` file, and retains the newest 14 `.sqlite.age` files. Keep the corresponding `age` private key off-host.
+
+If you encrypt during offsite transfer instead (or include `/etc/astermon/astermon.toml` and `/var/lib/astermon/secret.key`):
+
+```bash
+# Encrypt a bundle with age before uploading offsite
+tar -cf - -C /var/lib/astermon backups secret.key -C /etc/astermon astermon.toml \
+  | age -r age1examplepublickey... -o "/tmp/astermon-offsite-$(date +%Y%m%d).tar.age"
+
+# Alternative: symmetric or recipient-key GPG encryption
+tar -cf - -C /var/lib/astermon backups secret.key -C /etc/astermon astermon.toml \
+  | gpg --symmetric --cipher-algo AES256 -o "/tmp/astermon-offsite-$(date +%Y%m%d).tar.gpg"
+
+# Example: pull encrypted offsite copy with rsync over SSH from a backup host
 rsync -a --chmod=F600 backup-source:/var/lib/astermon/backups/ /srv/offsite/astermon/db/
 ```
 
@@ -104,9 +123,6 @@ rsync -a --chmod=F600 backup-source:/var/lib/astermon/backups/ /srv/offsite/aste
 > session state, and encrypted configuration. Always encrypt offsite backups at rest
 > and restrict access. Losing `secret.key` invalidates sessions and makes encrypted
 > secrets unrecoverable.
-3. Encrypt off-site copies; never commit archives to a Git repository.
-4. Restore-test quarterly on a scratch host (see below).
-5. Before **every** upgrade: `sudo -u astermon astermon backup --scope db,config --note "pre-upgrade"`.
 
 ### Manual SQLite safety (when the built-in backup is unavailable)
 

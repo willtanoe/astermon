@@ -681,7 +681,7 @@ After=local-fs.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/astermon backup-db --keep 14
+ExecStart=/bin/sh -eu -c 'out=$(/usr/local/bin/astermon backup-db --keep 14); if [ -n "${ASTERMON_BACKUP_AGE_RECIPIENT:-}" ]; then age -r "$ASTERMON_BACKUP_AGE_RECIPIENT" -o "${out}.age.tmp" "$out"; chmod 0600 "${out}.age.tmp"; mv -f "${out}.age.tmp" "${out}.age"; rm -f "$out"; ls -1t "$(dirname "$out")"/astermon-db-*.sqlite.age 2>/dev/null | tail -n +15 | xargs -r rm -f --; fi'
 
 User=astermon
 Group=astermon
