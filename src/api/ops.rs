@@ -1,7 +1,7 @@
 //! HTTP API handlers for `/api/ops/*`.
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     routing::{get, post},
     Json, Router,
 };
@@ -12,6 +12,8 @@ use crate::{
     auth::AuthUser,
     error::{AppError, AppResult},
     ops::{
+        approvals::{self, ApprovalDecisionRequest},
+        dispatch::{DispatchContext, DEFAULT_ACTION_TIMEOUT},
         nodes,
         rbac::{has_any_ops_permission, require_node_permission, OpsPerm},
     },
@@ -23,6 +25,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/ops/enrollment-tokens", post(create_enrollment_token))
         .route("/api/ops/nodes", get(list_nodes))
         .route("/api/ops/nodes/{id}/revoke", post(revoke_node))
+        .route("/api/ops/approvals", get(list_approvals))
+        .route("/api/ops/approvals/{id}/decision", post(decide_approval))
 }
 
 #[derive(Debug, Deserialize)]
@@ -67,4 +71,40 @@ async fn revoke_node(
         .disconnect_and_revoke(&id, "node revoked by operator")
         .await;
     Ok(Json(json!({ "ok": true, "nodeId": id })))
+}
+
+#[derive(Debug, Deserialize)]
+struct ApprovalsQuery {
+    status: Option<String>,
+}
+
+async fn list_approvals(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ApprovalsQuery>,
+) -> AppResult<Json<Value>> {
+    let items = approvals::list_approvals_for_user(&state.db, &user, q.status.as_deref()).await?;
+    Ok(Json(json!({ "items": items })))
+}
+
+async fn decide_approval(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(req): Json<ApprovalDecisionRequest>,
+) -> AppResult<Json<Value>> {
+    let outcome = approvals::decide_and_execute(
+        DispatchContext {
+            db: &state.db,
+            hub_keys: &state.hub_keys,
+            registry: &state.node_registry,
+            user: &user,
+            run_id: None,
+            timeout: DEFAULT_ACTION_TIMEOUT,
+        },
+        &id,
+        req,
+    )
+    .await?;
+    Ok(Json(json!(outcome)))
 }

@@ -1,5 +1,6 @@
 //! Hub-Agent ops control plane modules (Stage A & B).
 
+pub mod approvals;
 pub mod dispatch;
 pub mod envelope;
 pub mod hub_keys;
