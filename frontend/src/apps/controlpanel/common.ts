@@ -8,8 +8,6 @@ import { formatBytes, relativeTime } from "../../core/format";
 import type {
   AccessRuleSource,
   AppRule,
-  FolderLevel,
-  FolderRule,
   Role,
   User,
 } from "../../core/types";
@@ -421,13 +419,6 @@ export function createSaveWorkflow<T>(options: SaveWorkflowOptions<T>): SaveWork
 // Access policy helpers (docs/GROUPS.md)
 // ---------------------------------------------------------------------------
 
-export const FOLDER_RULE_OPTIONS: Array<{ value: FolderRule; label: string }> = [
-  { value: "inherit", label: "Inherit" },
-  { value: "none", label: "No Access" },
-  { value: "read", label: "Read Only" },
-  { value: "write", label: "Read & Write" },
-];
-
 export const APP_RULE_OPTIONS: Array<{ value: AppRule; label: string }> = [
   { value: "inherit", label: "Inherit" },
   { value: "none", label: "No Access" },
@@ -447,32 +438,6 @@ export const ALWAYS_ALLOWED_APPS = new Set<string>(["controlpanel"]);
 
 export function appLabel(appId: string): string {
   return RULE_APPS.find((app) => app.id === appId)?.label ?? appId;
-}
-
-export function folderLevelLabel(level: FolderLevel): string {
-  switch (level) {
-    case "admin":
-      return "Admin";
-    case "write":
-      return "Read & Write";
-    case "read":
-      return "Read Only";
-    default:
-      return "No Access";
-  }
-}
-
-export function folderLevelTone(level: FolderLevel): Tone {
-  switch (level) {
-    case "admin":
-      return "info";
-    case "write":
-      return "ok";
-    case "read":
-      return "warn";
-    default:
-      return "error";
-  }
 }
 
 /** Normalised provenance for an access source (tolerates `kind` vs `type`). */

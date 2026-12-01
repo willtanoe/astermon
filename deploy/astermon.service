@@ -28,8 +28,8 @@ EnvironmentFile=-/etc/astermon/astermon.env
 # silently starting with defaults.
 # Config is read once at startup: `systemctl restart astermon.service` after edits.
 
-# Files written by the server are 0640/0750: no access for other users.
-UMask=0027
+# Files written by the server are 0600/0700: no access for group or other users.
+UMask=0077
 
 # CPU/memory guardrails. Tune with a drop-in, e.g.
 #   /etc/systemd/system/astermon.service.d/20-memory.conf
@@ -58,6 +58,7 @@ ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 ProtectProc=invisible
+ProcSubset=pid
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=yes
 RestrictRealtime=yes
@@ -65,10 +66,13 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-# Block genuinely dangerous syscall groups without whitelisting everything
-# (a whitelist such as @system-service can break new runtimes; switch to it via
-# a drop-in only after testing on your distribution).
-SystemCallFilter=~@mount @swap @reboot @obsolete @raw-io @cpu-emulation
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @mount @swap @reboot @obsolete @raw-io @cpu-emulation
+
+# Optional network egress/ingress firewalling via systemd (uncomment and add
+# your VPN/management subnet and reverse-proxy IP if desired):
+# IPAddressDeny=any
+# IPAddressAllow=localhost 100.64.0.0/10
 
 [Install]
 WantedBy=multi-user.target

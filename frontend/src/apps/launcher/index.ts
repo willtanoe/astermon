@@ -5,7 +5,7 @@
 
 import { APP_DRAG_TYPE, type AppContext, type AppDefinition } from "../../core/app";
 import { h } from "../../core/dom";
-import { appIconSvg, iconSvg } from "../../core/icons";
+import { appIconSvg } from "../../core/icons";
 import { contextMenu, type ContextMenuEntry } from "../../core/ui";
 
 export const LAUNCHER_ID = "launcher";
@@ -34,20 +34,13 @@ function mountLauncher(ctx: AppContext): void {
     placeholder: "Search apps",
     ariaLabel: "Search apps",
   });
-  const moreButton = h(
-    "button",
-    { class: "btn btn-ghost btn-sm", type: "button", title: "Install more apps in App Center" },
-    iconSvg("package", 14),
-    h("span", {}, "Get more apps"),
-  );
-  moreButton.addEventListener("click", () => ctx.openApp("packages", { view: "all" }));
   const grid = h("div", { class: "launcher-grid", role: "list", ariaLabel: "Applications" });
   const empty = h("div", { class: "launcher-empty", hidden: true });
   const hint = h("div", { class: "launcher-hint" }, "Drag an app to the desktop or the taskbar.");
 
   ctx.root.classList.add("launcher-app");
   ctx.root.append(
-    h("div", { class: "app-toolbar launcher-toolbar", role: "toolbar", ariaLabel: "Applications" }, search, h("div", { class: "app-toolbar-spacer" }), moreButton),
+    h("div", { class: "app-toolbar launcher-toolbar", role: "toolbar", ariaLabel: "Applications" }, search, h("div", { class: "app-toolbar-spacer" })),
     h("div", { class: "launcher-body" }, grid, empty, hint),
   );
 
@@ -71,18 +64,7 @@ function mountLauncher(ctx: AppContext): void {
         ? { label: "Unpin from taskbar", icon: "unpin", onClick: () => desktop.unpin(app.id) }
         : { label: "Pin to taskbar", icon: "pin", onClick: () => desktop.pin(app.id) },
     ];
-    if (app.id !== "packages" && canOpenPackageCenter()) {
-      items.push("separator", {
-        label: "Show in App Center",
-        icon: "package",
-        onClick: () => ctx.openApp("packages", { app: app.id }),
-      });
-    }
     return items;
-  }
-
-  function canOpenPackageCenter(): boolean {
-    return ctx.desktop.apps().some((app) => app.id === "packages");
   }
 
   function tile(app: AppDefinition): HTMLElement {
@@ -139,12 +121,11 @@ function mountLauncher(ctx: AppContext): void {
   function render(force = false): void {
     const all = apps();
     const shown = all.filter(matches);
-    const nextSignature = `${query}|${shown.map((app) => app.id).join(",")}|${canOpenPackageCenter()}`;
+    const nextSignature = `${query}|${shown.map((app) => app.id).join(",")}`;
     if (!force && nextSignature === signature) return;
     signature = nextSignature;
     const focused = (document.activeElement as HTMLElement | null)?.dataset?.app;
     grid.replaceChildren(...shown.map(tile));
-    moreButton.hidden = !canOpenPackageCenter();
     empty.hidden = shown.length > 0;
     empty.textContent = all.length === 0 ? "No apps are available for your account." : `No apps match “${query.trim()}”.`;
     hint.hidden = shown.length === 0;

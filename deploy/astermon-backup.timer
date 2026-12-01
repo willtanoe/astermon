@@ -1,0 +1,12 @@
+[Unit]
+Description=Astermon — Daily SQLite database backup timer
+Documentation=https://github.com/willtanoe/astermon/blob/main/docs/OPERATIONS.md
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=15m
+Persistent=true
+Unit=astermon-backup.service
+
+[Install]
+WantedBy=timers.target

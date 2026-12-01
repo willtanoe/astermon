@@ -17,11 +17,9 @@ pub mod jobs;
 pub mod logs;
 pub mod monitor;
 pub mod notifications;
-pub mod packages;
 pub mod settings;
 pub mod system;
 pub mod users;
-pub mod webstorage;
 
 /// Build the complete application router (API + embedded frontend).
 pub fn router(state: AppState) -> Router {
@@ -44,7 +42,6 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .merge(notifications::routes())
         .merge(desktop::routes())
         .merge(monitor::routes())
-        .merge(webstorage::routes())
         .merge(extra)
         .route("/api/events", get(events::stream))
         .route_layer(middleware::from_fn_with_state(

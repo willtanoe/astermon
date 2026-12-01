@@ -68,54 +68,74 @@ Watch these growth factors:
 
 ## Backup
 
-### What is in a backup archive
+### Automated daily SQLite backup (`astermon-backup.timer`)
 
-`astermon backup` produces a self-contained `tar.gz` with a `manifest.json` (format
-version, schema version, scope, per-file SHA-256) and, depending on `--scope`:
-
-| Scope | Contents |
-| --- | --- |
-| `db` | Consistent SQLite snapshot (`VACUUM INTO`, includes committed WAL data) |
-| `config` | `/etc/astermon/astermon.toml`, `/etc/astermon/astermon.env` (if present) and `secret.key` |
-| `users` | Copy of user homes, shared folders and Mail's messages (`<data_dir>/mail`) |
-| `apps` | Managed application definitions (compose files + encrypted env metadata) |
-
-Default scopes: `db,config`. Default output directory: `/var/lib/astermon/backups`.
+`astermon-backup.timer` runs `astermon-backup.service` daily as `astermon:astermon`
+with the same systemd sandboxing as `astermon.service`. It executes:
 
 ```bash
-# create a backup (add users/apps for a full backup)
-sudo -u astermon astermon backup --scope db,config --out /var/lib/astermon/backups --note "before upgrade"
-
-# verify an archive without restoring it
-sudo -u astermon astermon restore --from /var/lib/astermon/backups/astermon-...tar.gz --dry-run
+sudo -u astermon astermon backup-db --keep 14
 ```
 
-> **Sensitive material:** `config`-scope backups include `secret.key`, and
-> full backups include user files. Treat archives like production credentials:
-> store them off the server (pull them with a backup agent or `rsync`), encrypt
-> them at rest, and restrict access. Losing `secret.key` invalidates sessions
-> and makes encrypted app secrets unrecoverable; leaking it compromises those
-> same secrets.
+What `astermon backup-db` does:
+1. Ensures `<data_dir>/backups` (`/var/lib/astermon/backups`) exists with mode `0700`.
+2. Creates a consistent online snapshot via SQLite `VACUUM INTO` (including committed WAL data) into a temporary file.
+3. Verifies the snapshot with `PRAGMA integrity_check` before atomically renaming it to `astermon-db-YYYYMMDD-HHMMSS.sqlite` (mode `0600`).
+4. Retains the newest 14 backups (`--keep 14`) and removes older copies.
 
-### Scheduled backups
+Check timer/service status:
 
-The Backup Center exposes one schedule row (created disabled by default:
-daily at **03:00 server-local time**, retention 7 archives, scopes `db,config`).
-Enable it in the UI or via the API (`GET/PUT /api/backups/schedule`). Frequency
-is `hourly`, `daily` or `weekly`; `retention_count` keeps the newest N archives
-and deletes older ones (rows and files).
+```bash
+sudo systemctl status astermon-backup.timer
+sudo systemctl list-timers astermon-backup.timer
+sudo journalctl -u astermon-backup.service -n 50 --no-pager
+```
 
-Schedules use the **server's local timezone** (`chrono::Local`). A container
-with `TZ=UTC` will run "03:00" in UTC — set the host timezone deliberately.
+### Offsite copy & encryption
 
-### Backup best practice
+`/var/lib/astermon/backups` holds local snapshots only (owned by `astermon:astermon`, mode `0700`).
 
-1. Enable the scheduled backup for `db,config`.
-2. Add an off-server copy job (pull `/var/lib/astermon/backups` with restic/borg/
-   `rsync` from another host) and keep at least one backup off-host.
-3. Encrypt off-site copies; never commit archives to a Git repository.
-4. Restore-test quarterly on a scratch host (see below).
-5. Before **every** upgrade: `sudo -u astermon astermon backup --scope db,config --note "pre-upgrade"`.
+To encrypt automated backups on disk before copying them off-host, set `ASTERMON_BACKUP_AGE_RECIPIENT` to an [`age`](https://age-encryption.org) public key in `/etc/astermon/astermon.env` (mode `0600`, `root:astermon`):
+
+```bash
+# /etc/astermon/astermon.env
+ASTERMON_BACKUP_AGE_RECIPIENT=age1examplepublickey...
+```
+
+When `ASTERMON_BACKUP_AGE_RECIPIENT` is set and `age` is installed, `astermon-backup.service` encrypts each snapshot to `astermon-db-YYYYMMDD-HHMMSS.sqlite.age` (mode `0600`), removes the unencrypted `.sqlite` file, and retains the newest 14 `.sqlite.age` files. If `age` is missing or encryption fails, the unit logs an error, preserves the plaintext `.sqlite` backup, and exits non-zero. Keep the corresponding `age` private key off-host.
+
+Manual verification of encrypted backup success and failure paths:
+
+```bash
+# Success path (with valid recipient in /etc/astermon/astermon.env)
+sudo systemctl start astermon-backup.service
+sudo ls -la /var/lib/astermon/backups/*.sqlite.age
+
+# Failure path (temporarily set an invalid recipient in /etc/astermon/astermon.env)
+# astermon-backup.service must fail (non-zero exit), log an error, and keep the .sqlite file:
+sudo systemctl start astermon-backup.service || sudo journalctl -u astermon-backup.service -n 20 --no-pager
+sudo ls -la /var/lib/astermon/backups/*.sqlite
+```
+
+If you encrypt during offsite transfer instead (or include `/etc/astermon/astermon.toml` and `/var/lib/astermon/secret.key`):
+
+```bash
+# Encrypt a bundle with age before uploading offsite
+tar -cf - -C /var/lib/astermon backups secret.key -C /etc/astermon astermon.toml \
+  | age -r age1examplepublickey... -o "/tmp/astermon-offsite-$(date +%Y%m%d).tar.age"
+
+# Alternative: symmetric or recipient-key GPG encryption
+tar -cf - -C /var/lib/astermon backups secret.key -C /etc/astermon astermon.toml \
+  | gpg --symmetric --cipher-algo AES256 -o "/tmp/astermon-offsite-$(date +%Y%m%d).tar.gpg"
+
+# Example: pull encrypted offsite copy with rsync over SSH from a backup host
+rsync -a --chmod=F600 backup-source:/var/lib/astermon/backups/ /srv/offsite/astermon/db/
+```
+
+> **Sensitive material:** `astermon.db` and `secret.key` contain account credentials,
+> session state, and encrypted configuration. Always encrypt offsite backups at rest
+> and restrict access. Losing `secret.key` invalidates sessions and makes encrypted
+> secrets unrecoverable.
 
 ### Manual SQLite safety (when the built-in backup is unavailable)
 

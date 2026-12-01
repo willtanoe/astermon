@@ -88,13 +88,10 @@ pub async fn stream(
                 })
                 .to_string(),
             );
-        // Container inventory is limited to administrators and accounts that
-        // may use Applications (audit finding F8).
-        let can_see_containers = crate::api::monitor::can_see_containers(&state, &user).await;
         let monitor = Event::default()
             .event("monitor")
             .id(hello_seq.to_string())
-            .data(crate::monitor::redact_for(can_see_containers, &snapshot).to_string());
+            .data(snapshot.to_string());
         if monitor_allowed {
             futures::stream::iter(vec![Ok::<Event, Infallible>(hello), Ok(monitor)])
         } else {
@@ -215,16 +212,7 @@ async fn deliverable(
     user: &AuthUser,
     event: crate::events::Event,
 ) -> Option<Event> {
-    let in_scope = match event.scope.share_id() {
-        // Shared-folder events reach whoever may read the folder *now*
-        // (administrators included), decided by the same cached,
-        // generation-aware evaluator that guards the File Station API.
-        Some(share_id) => access::folder_access_by_id(db, user, share_id)
-            .await
-            .map(|access| access.allowed())
-            .unwrap_or(false),
-        None => event.scope.allows(user.id, user.is_admin()),
-    };
+    let in_scope = event.scope.share_id().is_none() && event.scope.allows(user.id, user.is_admin());
     if !in_scope {
         return None;
     }
@@ -233,25 +221,11 @@ async fn deliverable(
     if !access::event_allowed(db, user, &event.kind, &event.data).await {
         return None;
     }
-    // Monitor samples are published once for everyone; redact the container
-    // inventory per connection with the account's *current* Applications
-    // access (cached, generation-aware), so a revocation applies to the very
-    // next sample without reconnecting.
-    let payload = if event.kind == "monitor" {
-        let can_see = user.is_admin()
-            || access::app_access(db, user, "applications")
-                .await
-                .map(|access| access.allowed)
-                .unwrap_or(false);
-        crate::monitor::redact_for(can_see, &event.data)
-    } else {
-        event.data
-    };
     Some(
         Event::default()
             .event(event.kind)
             .id(event.seq.to_string())
-            .data(serde_json::to_string(&payload).unwrap_or_else(|_| "null".into())),
+            .data(serde_json::to_string(&event.data).unwrap_or_else(|_| "null".into())),
     )
 }
 

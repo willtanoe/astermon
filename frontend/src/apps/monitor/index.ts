@@ -14,7 +14,6 @@ import {
 import { iconSvg } from "../../core/icons";
 import type {
   ComponentHealth,
-  ContainerMetric,
   MonitorDisk,
   MonitorSnapshot,
   Permissions,
@@ -27,11 +26,6 @@ import { createLiveIndicator, type LiveIndicator } from "../../components/live";
 import { banner, renderLoadFailure } from "../../components/states";
 
 const SERIES_POINTS = 60;
-
-/** Monitor payload extension: container inventory is operator-only (F8). */
-interface MonitorSnapshotView extends MonitorSnapshot {
-  containersRestricted?: boolean;
-}
 const MIN_RENDER_GAP_MS = 1000;
 
 /** `docker.changed` payload (docs/REALTIME.md). */
@@ -66,7 +60,6 @@ class MonitorApp {
   private readonly bannerHost: HTMLElement;
   private readonly summaryHost: HTMLElement;
   private readonly disksHost: HTMLElement;
-  private readonly containersHost: HTMLElement;
   private readonly componentsHost: HTMLElement;
   private readonly ticker: HTMLElement;
   private readonly staleBadge: HTMLElement;
@@ -90,10 +83,8 @@ class MonitorApp {
   private renderTimer = 0;
   private unsubMonitor: (() => void) | null = null;
   private monitorController: AbortController | null = null;
-  private fallbackContainers: ContainerMetric[] | null = null;
   private fallbackComponents: ComponentHealth[] | null = null;
   private fallbackFetched = false;
-  private containersRestricted = false;
   private disposed = false;
 
   private readonly series: MonitorSeries = { cpu: [], memory: [], swap: [], rx: [], tx: [] };
@@ -134,7 +125,6 @@ class MonitorApp {
     this.bannerHost = h("div", { class: "mon-banners" });
     this.summaryHost = h("div", { class: "mon-summary" });
     this.disksHost = h("section", { class: "mon-section" });
-    this.containersHost = h("section", { class: "mon-section" });
     this.componentsHost = h("section", { class: "mon-section" });
     this.contentHost = h(
       "div",
@@ -142,7 +132,6 @@ class MonitorApp {
       this.bannerHost,
       this.summaryHost,
       this.disksHost,
-      this.containersHost,
       this.componentsHost,
     );
 
@@ -294,8 +283,6 @@ class MonitorApp {
     if (snapshot.ts && snapshot.ts > 0) this.latestReceivedAt = Date.now();
     if (snapshot.host) {
       this.lastGood = snapshot;
-      const restricted = (snapshot as MonitorSnapshotView).containersRestricted;
-      this.containersRestricted = restricted === true;
       this.unavailableReasonText = snapshot.unavailable ? snapshot.reason ?? "" : "";
       this.fatalError = null;
     } else if (snapshot.unavailable) {
@@ -376,28 +363,6 @@ class MonitorApp {
     if (this.fallbackFetched || this.disposed) return;
     this.fallbackFetched = true;
     const snapshot = this.lastGood;
-    if (!snapshot?.containers) {
-      try {
-        const payload = await this.ctx.api.get<ContainerMetric[] | { containers?: ContainerMetric[]; items?: ContainerMetric[] }>(
-          "/api/monitor/containers",
-        );
-        if (this.disposed) return;
-        if (Array.isArray(payload)) {
-          this.fallbackContainers = payload;
-        } else if (payload && typeof payload === "object") {
-          const view = payload as {
-            containers?: ContainerMetric[];
-            items?: ContainerMetric[];
-            containersRestricted?: boolean;
-          };
-          if (view.containersRestricted === true) this.containersRestricted = true;
-          if (Array.isArray(view.containers)) this.fallbackContainers = view.containers;
-          else if (Array.isArray(view.items)) this.fallbackContainers = view.items;
-        }
-      } catch {
-        this.fallbackContainers = [];
-      }
-    }
     if (!snapshot?.components) {
       try {
         const payload = await this.ctx.api.get<{ components?: ComponentHealth[] } | ComponentHealth[]>("/api/system/components");
@@ -446,8 +411,6 @@ class MonitorApp {
     if (snap?.network) {
       lines.push(`Network: ${formatSpeed(snap.network.rxBytesPerSec)} in, ${formatSpeed(snap.network.txBytesPerSec)} out`);
     }
-    const busy = [...(snap?.containers ?? [])].sort((a, b) => b.cpuPercent - a.cpuPercent).slice(0, 8);
-    for (const c of busy) lines.push(`Container ${c.name}: CPU ${formatPercent(c.cpuPercent, 1)}, memory ${formatBytes(c.memoryBytes)}`);
     for (const c of snap?.components ?? []) if (c.status !== "ok") lines.push(`Component ${c.name}: ${c.status}${c.detail ? ` (${c.detail})` : ""}`);
     const reading = lines.length ? `Resource Monitor shows now:\n${lines.map((l) => `- ${l}`).join("\n")}\n\n` : "";
     return `About my Astermon server's resources. ${reading}`;
@@ -497,8 +460,6 @@ class MonitorApp {
     this.renderBanners();
     this.renderSummary(snapshot);
     this.renderDisks(snapshot.disks ?? []);
-    const containers = snapshot.containers ?? this.fallbackContainers ?? [];
-    this.renderContainers(containers);
     const components = snapshot.components ?? this.fallbackComponents ?? [];
     this.renderComponents(components);
     this.renderTicker();
@@ -533,7 +494,6 @@ class MonitorApp {
         this.bannerHost,
         this.summaryHost,
         this.disksHost,
-        this.containersHost,
         this.componentsHost,
       );
     }
@@ -746,60 +706,6 @@ class MonitorApp {
       );
     }
     this.disksHost.appendChild(
-      h("div", { class: "table-wrap mon-table-wrap" }, h("table", { class: "table" }, h("thead", {}, head), body)),
-    );
-  }
-
-  private renderContainers(containers: ContainerMetric[]): void {
-    clear(this.containersHost);
-    const header = h(
-      "div",
-      { class: "mon-section-head" },
-      h("h3", { class: "mon-section-title" }, this.containersRestricted ? "Containers" : `Containers (${containers.length})`),
-      h("span", { class: "small muted" }, "Docker resource usage, separate from host totals"),
-    );
-    this.containersHost.appendChild(header);
-    if (this.containersRestricted) {
-      this.containersHost.appendChild(
-        h(
-          "div",
-          { class: "mon-restricted-note small muted" },
-          "Container details are available to administrators and Applications users.",
-        ),
-      );
-      return;
-    }
-    if (containers.length === 0) {
-      this.containersHost.appendChild(
-        h(
-          "div",
-          { class: "mon-empty small muted" },
-          "Docker integration is disabled on this server, so no container metrics are collected.",
-        ),
-      );
-      return;
-    }
-    const head = h("tr", {}, h("th", {}, "Container"), h("th", { class: "num" }, "CPU"), h("th", { class: "num" }, "Memory"));
-    const body = h("tbody");
-    for (const container of containers.slice(0, 100)) {
-      const fill = h("div", { class: "progress-bar" });
-      const cpu = clampPercent(container.cpuPercent);
-      fill.style.width = `${Math.min(100, cpu).toFixed(1)}%`;
-      body.appendChild(
-        h(
-          "tr",
-          {},
-          h("td", { class: "mono" }, container.name),
-          h(
-            "td",
-            { class: "num mon-container-cpu" },
-            h("div", { class: "mon-container-cell" }, h("div", { class: "progress mon-container-bar" }, fill), h("span", { class: "small" }, formatPercent(cpu, 1))),
-          ),
-          h("td", { class: "num" }, formatBytes(container.memoryBytes)),
-        ),
-      );
-    }
-    this.containersHost.appendChild(
       h("div", { class: "table-wrap mon-table-wrap" }, h("table", { class: "table" }, h("thead", {}, head), body)),
     );
   }

@@ -26,7 +26,6 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_CONFIG_PATH: &str = "/etc/astermon/astermon.toml";
 pub const DEFAULT_DATA_DIR: &str = "/var/lib/astermon";
 pub const DEFAULT_BIND: &str = "127.0.0.1:8720";
-pub const DEFAULT_WORKER_SOCKET: &str = "/run/astermon/worker.sock";
 pub const DEFAULT_SESSION_TTL_HOURS: i64 = 168;
 pub const DEFAULT_MONITOR_INTERVAL_SECS: u64 = 5;
 pub const DEFAULT_DB_MAX_CONNECTIONS: u32 = 8;
@@ -68,21 +67,6 @@ pub struct FileConfig {
     pub setup_token_required: Option<bool>,
     /// Keep this false unless Astermon is behind a reverse proxy you control.
     pub trust_forwarded_headers: Option<bool>,
-    /// App Center catalog (signed). `https://…` or a local `file:///…` mirror.
-    pub packages_catalog_url: Option<String>,
-    /// Extra trusted catalog keys, `"<key-id>:<base64 Ed25519 public key>"`
-    /// (for mirrors and test catalogs). The official key is always trusted.
-    pub packages_catalog_keys: Option<Vec<String>>,
-    /// Automatic catalog/update check interval in minutes (0 disables).
-    pub packages_check_interval_minutes: Option<u64>,
-    /// Optional GitHub token for "Install from GitHub" API lookups.
-    pub packages_github_token: Option<String>,
-    /// Put the App Center defaults on every login shell's PATH
-    /// (`/etc/profile.d/astermon-packages.sh`, written by `astermon packages path sync`).
-    pub packages_shell_path: Option<bool>,
-    /// Also link the defaults into /usr/local/bin so sudo, services and
-    /// scripts run them (needs `packages_shell_path`; root-run link step).
-    pub packages_system_wide: Option<bool>,
 }
 
 /// Fully resolved configuration.
@@ -100,12 +84,6 @@ pub struct Config {
     pub job_concurrency: usize,
     pub setup_token_required: bool,
     pub trust_forwarded_headers: bool,
-    pub packages_catalog_url: String,
-    pub packages_catalog_keys: Vec<String>,
-    pub packages_check_interval_minutes: u64,
-    pub packages_github_token: Option<String>,
-    pub packages_shell_path: bool,
-    pub packages_system_wide: bool,
     /// Config file that was actually loaded, if any.
     pub loaded_from: Option<PathBuf>,
 }
@@ -273,57 +251,6 @@ impl Config {
         )?
         .unwrap_or(!trusted_proxies.is_empty());
 
-        let packages_catalog_url =
-            get_str(file.packages_catalog_url, "ASTERMON_PACKAGES_CATALOG_URL")
-                .unwrap_or_else(|| crate::packages::catalog::OFFICIAL_CATALOG_URL.to_string());
-        if !(packages_catalog_url.starts_with("https://")
-            || packages_catalog_url.starts_with("file:///"))
-        {
-            return Err(ConfigError::Invalid(
-                "packages_catalog_url must be an https:// or file:/// URL".into(),
-            ));
-        }
-        let packages_catalog_keys: Vec<String> = get_str(
-            file.packages_catalog_keys.map(|v| v.join(",")),
-            "ASTERMON_PACKAGES_CATALOG_KEYS",
-        )
-        .map(|raw| {
-            raw.split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-        for key in &packages_catalog_keys {
-            crate::packages::catalog::parse_trusted_key(key).map_err(ConfigError::Invalid)?;
-        }
-        let packages_check_interval_minutes = parse_env_num(
-            &env,
-            "ASTERMON_PACKAGES_CHECK_INTERVAL_MINUTES",
-            file.packages_check_interval_minutes,
-        )?
-        .unwrap_or(0);
-        if packages_check_interval_minutes > 7 * 24 * 60 {
-            return Err(ConfigError::Invalid(
-                "packages_check_interval_minutes must be between 0 and 10080".into(),
-            ));
-        }
-        let packages_github_token =
-            get_str(file.packages_github_token, "ASTERMON_PACKAGES_GITHUB_TOKEN");
-        let packages_shell_path = parse_env_bool(
-            &env,
-            "ASTERMON_PACKAGES_SHELL_PATH",
-            file.packages_shell_path,
-        )?
-        .unwrap_or(false);
-        let packages_system_wide = parse_env_bool(
-            &env,
-            "ASTERMON_PACKAGES_SYSTEM_WIDE",
-            file.packages_system_wide,
-        )?
-        .unwrap_or(false);
-
         if data_dir.as_os_str().is_empty() {
             return Err(ConfigError::Invalid("data_dir must not be empty".into()));
         }
@@ -341,12 +268,6 @@ impl Config {
             job_concurrency,
             setup_token_required,
             trust_forwarded_headers,
-            packages_catalog_url,
-            packages_catalog_keys,
-            packages_check_interval_minutes,
-            packages_github_token,
-            packages_shell_path,
-            packages_system_wide,
             loaded_from,
         })
     }
@@ -360,10 +281,6 @@ impl Config {
     pub fn apps_dir(&self) -> PathBuf {
         self.data_dir.join("apps")
     }
-    /// App Center root: `<data_dir>/packages`.
-    pub fn packages_dir(&self) -> PathBuf {
-        self.data_dir.join("packages")
-    }
     pub fn secret_path(&self) -> PathBuf {
         self.data_dir.join("secret.key")
     }
@@ -374,15 +291,7 @@ impl Config {
         for dir in [self.data_dir.clone(), self.backup_dir(), self.apps_dir()] {
             std::fs::create_dir_all(&dir)?;
         }
-        // Data dir contains secrets: 0750. With the Package Center shell PATH,
-        // others keep the traverse bit (no listing, no reading): resetting it
-        // would hide every installed runtime from other users until the next
-        // `astermon packages path sync`.
-        let traverse = if self.packages_shell_path { 0o001 } else { 0 };
-        let _ = std::fs::set_permissions(
-            &self.data_dir,
-            std::fs::Permissions::from_mode(0o750 | traverse),
-        );
+        let _ = std::fs::set_permissions(&self.data_dir, std::fs::Permissions::from_mode(0o750));
         Ok(())
     }
 }
@@ -461,20 +370,7 @@ pub fn warnings(cfg: &Config) -> Vec<String> {
     if !cfg.secure_cookies && cfg.public_url.as_deref() == Some("https://") {
         out.push("secure_cookies is disabled while public_url is HTTPS".into());
     }
-    if cfg.packages_system_wide && !cfg.packages_shell_path {
-        out.push(
-            "packages_system_wide needs packages_shell_path; the App Center defaults are not linked into /usr/local/bin"
-                .into(),
-        );
-    }
     out
-}
-
-impl Config {
-    /// Whether the App Center defaults are linked into /usr/local/bin.
-    pub fn packages_links_enabled(&self) -> bool {
-        self.packages_shell_path && self.packages_system_wide
-    }
 }
 
 /// Serialize a config to TOML; used by the installer/doctor to render examples.
@@ -493,12 +389,6 @@ pub fn to_toml_example(cfg: &Config) -> String {
         job_concurrency: usize,
         setup_token_required: bool,
         trust_forwarded_headers: bool,
-        packages_catalog_url: &'a str,
-        packages_catalog_keys: &'a [String],
-        packages_check_interval_minutes: u64,
-        packages_shell_path: bool,
-        packages_system_wide: bool,
-        // packages_github_token is a secret and is never written here.
     }
     let ex = Example {
         bind: cfg.bind.to_string(),
@@ -513,11 +403,6 @@ pub fn to_toml_example(cfg: &Config) -> String {
         job_concurrency: cfg.job_concurrency,
         setup_token_required: cfg.setup_token_required,
         trust_forwarded_headers: cfg.trust_forwarded_headers,
-        packages_catalog_url: &cfg.packages_catalog_url,
-        packages_catalog_keys: &cfg.packages_catalog_keys,
-        packages_check_interval_minutes: cfg.packages_check_interval_minutes,
-        packages_shell_path: cfg.packages_shell_path,
-        packages_system_wide: cfg.packages_system_wide,
     };
     let body = toml::to_string_pretty(&ex).unwrap_or_default();
     format!(
@@ -563,41 +448,22 @@ mod tests {
     fn ensure_dirs_keeps_the_traverse_bit_for_the_package_shell_path() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let config = |shell: bool, system_wide: bool| {
-            Config::from_parts(
-                None,
-                FileConfig {
-                    data_dir: Some(dir.path().join("data")),
-                    packages_shell_path: Some(shell),
-                    packages_system_wide: Some(system_wide),
-                    ..Default::default()
-                },
-                no_env,
-            )
+        let cfg = Config::from_parts(
+            None,
+            FileConfig {
+                data_dir: Some(dir.path().join("data")),
+                ..Default::default()
+            },
+            no_env,
+        )
+        .unwrap();
+        cfg.ensure_dirs().unwrap();
+        let mode = std::fs::metadata(dir.path().join("data"))
             .unwrap()
-        };
-        let mode = || {
-            std::fs::metadata(dir.path().join("data"))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777
-        };
-        let on = config(true, true);
-        on.ensure_dirs().unwrap();
-        assert_eq!(mode(), 0o751);
-        assert!(on.packages_links_enabled());
-        assert!(warnings(&on)
-            .iter()
-            .all(|w| !w.contains("packages_system_wide")));
-        let off = config(false, true);
-        off.ensure_dirs().unwrap();
-        assert_eq!(mode(), 0o750);
-        assert!(!off.packages_links_enabled(), "needs the shell PATH");
-        assert!(warnings(&off)
-            .iter()
-            .any(|w| w.contains("packages_system_wide")));
-        assert!(!config(true, false).packages_links_enabled());
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o750);
     }
 
     #[test]
@@ -650,11 +516,5 @@ mod tests {
         let text = to_toml_example(&cfg);
         let parsed: FileConfig = toml::from_str(&text).unwrap();
         assert_eq!(parsed.bind.as_deref(), Some(DEFAULT_BIND));
-        assert_eq!(
-            parsed.packages_catalog_url.as_deref(),
-            Some(crate::packages::catalog::OFFICIAL_CATALOG_URL)
-        );
-        assert_eq!(parsed.packages_check_interval_minutes, Some(0));
-        assert!(!text.contains("packages_github_token"));
     }
 }

@@ -38,7 +38,6 @@ impl TestServer {
                 secure_cookies: Some(false),
                 setup_token_required: Some(true),
                 trusted_proxies: Some(vec!["127.0.0.1/32".into()]),
-                packages_check_interval_minutes: Some(0),
                 ..Default::default()
             },
             |_| None,
@@ -612,7 +611,6 @@ async fn metrics_is_not_public() {
     for path in [
         "/api/monitor/snapshot",
         "/api/monitor/history",
-        "/api/monitor/containers",
         "/api/events",
         "/api/system/components",
     ] {
@@ -1065,7 +1063,6 @@ async fn groups_crud_membership_events_and_delete_retention() {
     assert_eq!(status, StatusCode::OK, "create group: {body}");
     let group_id = body["id"].as_i64().expect("group id");
     assert_eq!(body["memberCount"], 2);
-    assert_eq!(body["folderRuleCount"], 0);
     assert_eq!(body["appRuleCount"], 1);
     assert_eq!(body["members"][0]["username"], "alice");
 
@@ -1160,13 +1157,13 @@ async fn groups_crud_membership_events_and_delete_retention() {
             "PUT",
             &format!("/api/users/{}/access-rules", bob.user_id),
             Some(json!({
-                "appRules": [{"appId": "packages", "rule": "allow"}]
+                "appRules": [{"appId": "logs", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "direct rules: {direct}");
-    assert_eq!(direct["appRules"][0]["appId"], "packages");
+    assert_eq!(direct["appRules"][0]["appId"], "logs");
 
     // Invalid policy input is rejected.
     let (status, _, _) = server
@@ -1264,6 +1261,9 @@ async fn effective_access_precedence_and_legacy_fallback() {
     let _alice = server.login("alice", USER_PASSWORD).await;
 
     let alice_id = _alice.user_id;
+    astermon::access::set_app_installed(&server.state.db, "agent", true)
+        .await
+        .unwrap();
     let (status, _, viewers) = server
         .request(
             "POST",
@@ -1285,7 +1285,7 @@ async fn effective_access_precedence_and_legacy_fallback() {
                 "name": "Project Editors",
                 "members": [alice_id],
                 "appRules": [
-                    {"appId": "packages", "rule": "allow"},
+                    {"appId": "agent", "rule": "allow"},
                     {"appId": "monitor", "rule": "allow"}
                 ]
             })),
@@ -1303,27 +1303,26 @@ async fn effective_access_precedence_and_legacy_fallback() {
             .unwrap_or_else(|| panic!("missing app {id}: {apps:?}"))
     };
     assert_eq!(app("monitor")["allowed"], false);
-    assert_eq!(app("packages")["allowed"], true);
-    assert_eq!(app("packages")["readOnly"], false);
-    assert_eq!(app("agent")["allowed"], false);
+    assert_eq!(app("agent")["allowed"], true);
+    assert_eq!(app("agent")["readOnly"], false);
 
     // A direct application denial overrides the group allow.
     let (status, _, _) = server
         .request(
             "PUT",
             &format!("/api/users/{alice_id}/access-rules"),
-            Some(json!({"appRules": [{"appId": "packages", "rule": "none"}]})),
+            Some(json!({"appRules": [{"appId": "agent", "rule": "none"}]})),
             admin.headers_with_csrf(),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
     let body = effective_access_for(&server, &admin, alice_id).await;
     let apps = body["apps"].as_array().unwrap();
-    let packages = apps
+    let agent = apps
         .iter()
-        .find(|entry| entry["appId"] == "packages")
+        .find(|entry| entry["appId"] == "agent")
         .unwrap();
-    assert_eq!(packages["allowed"], false);
+    assert_eq!(agent["allowed"], false);
 }
 
 /// 0021: sign-ins to one plan (same kind, address and owner) become
@@ -1599,37 +1598,6 @@ async fn migration_0004_applies_additively_and_preserves_legacy_access() {
         .await
         .expect("groups");
     assert_eq!(groups, 0);
-
-    // Effective access after the upgrade is exactly the legacy ACL.
-    let user = astermon::auth::AuthUser {
-        id: user_id,
-        username: "legacy".into(),
-        display_name: "Legacy User".into(),
-        role: Role::User,
-        session_id: String::new(),
-        quota_bytes: 0,
-        must_change_password: false,
-    };
-    let access = astermon::access::folder_access_by_name(&pool, &user, "Legacy Share")
-        .await
-        .expect("folder access");
-    assert_eq!(access.level, Some(astermon::access::Perm::Write));
-    assert_eq!(access.fallback.as_deref(), Some("legacy-acl"));
-
-    // Invalid legacy share names are hidden, admins still bypass.
-    let admin = astermon::auth::AuthUser {
-        id: 1,
-        username: "admin".into(),
-        display_name: "Admin".into(),
-        role: Role::Admin,
-        session_id: String::new(),
-        quota_bytes: 0,
-        must_change_password: false,
-    };
-    let admin_access = astermon::access::folder_access_by_name(&pool, &admin, "Legacy Share")
-        .await
-        .expect("admin access");
-    assert_eq!(admin_access.level, Some(astermon::access::Perm::Admin));
     pool.close().await;
 }
 
@@ -1654,6 +1622,9 @@ async fn group_members_page_and_deletion_impact() {
                 .id,
         );
     }
+    astermon::access::set_app_installed(&server.state.db, "agent", true)
+        .await
+        .unwrap();
     let (status, _, group) = server
         .request(
             "POST",
@@ -1661,7 +1632,7 @@ async fn group_members_page_and_deletion_impact() {
             Some(json!({
                 "name": "Project Editors",
                 "members": ids,
-                "appRules": [{"appId": "packages", "rule": "allow"}]
+                "appRules": [{"appId": "agent", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -1743,12 +1714,11 @@ async fn group_members_page_and_deletion_impact() {
         .await;
     assert_eq!(status, StatusCode::OK, "{impact}");
     assert_eq!(impact["members"], 30);
-    assert_eq!(impact["folderRules"], 0);
     assert_eq!(impact["appRules"], 1);
     let first = &impact["users"][0];
     let changes = first["changes"].as_array().unwrap();
     assert!(changes.iter().any(|c| c["kind"] == "app"
-        && c["resourceId"] == "packages"
+        && c["resourceId"] == "agent"
         && c["before"] == "allowed"
         && c["after"] == "none"));
     // The preview never changes anything.
@@ -1812,7 +1782,7 @@ async fn forced_password_change_is_enforced_server_side() {
 }
 
 // ---------------------------------------------------------------------------
-// Desktop reliability: shared-folder updates across accounts
+// Desktop reliability: realtime updates across accounts
 // ---------------------------------------------------------------------------
 
 /// Open `/api/events` for a session and return the streaming body; events
@@ -1859,13 +1829,16 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
         .create_user("admin", ADMIN_PASSWORD, Role::Admin)
         .await;
     let admin = server.login("admin", ADMIN_PASSWORD).await;
+    astermon::access::set_app_installed(&server.state.db, "agent", true)
+        .await
+        .unwrap();
     let (status, _, group) = server
         .request(
             "POST",
             "/api/groups",
             Some(json!({
                 "name": "Designers",
-                "appRules": [{"appId": "packages", "rule": "allow"}]
+                "appRules": [{"appId": "agent", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -1969,7 +1942,7 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
             .unwrap_or_else(|| panic!("missing app {id}: {access}"))
     };
     assert_eq!(app("monitor")["allowed"], false);
-    assert_eq!(app("packages")["allowed"], true, "granted by the group");
+    assert_eq!(app("agent")["allowed"], true, "granted by the group");
 
     // The forced password change applies at the first sign-in.
     let erin = server.login("erin", "Erin-Password-123!").await;
@@ -2295,111 +2268,6 @@ async fn access_decisions_are_not_shared_between_servers() {
     assert_eq!(status, StatusCode::OK, "{body}");
 }
 
-#[tokio::test]
-async fn window_sessions_show_one_window_and_end() {
-    let server = TestServer::start().await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    let id = server.user_id("alice").await;
-    let host = astermon::apphost::host_api::routes().with_state(server.state.clone());
-    let call = |method: &str, uri: String| {
-        let host = host.clone();
-        let request = Request::builder()
-            .method(method)
-            .uri(uri)
-            .body(Body::empty())
-            .expect("request");
-        async move {
-            let response = host.oneshot(request).await.expect("response");
-            let status = response.status();
-            let bytes = response
-                .into_body()
-                .collect()
-                .await
-                .expect("body")
-                .to_bytes();
-            (
-                status,
-                serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
-            )
-        }
-    };
-    let (status, made) = call("POST", format!("/v1/users/{id}/window-sessions")).await;
-    assert_eq!(status, StatusCode::OK, "{made}");
-    let session_id = made["sessionId"].as_str().expect("session id").to_string();
-    let cookie = format!(
-        "{}={}",
-        made["cookie"].as_str().expect("cookie name"),
-        made["token"].as_str().expect("token")
-    );
-    let mut window = HeaderMap::new();
-    window.insert(header::COOKIE, cookie.parse().unwrap());
-
-    // It signs the window in as the account, and says it is a window's.
-    let (status, _, me) = server
-        .request("GET", "/api/auth/me", None, window.clone())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{me}");
-    assert_eq!(me["user"]["id"], id);
-    assert_eq!(me["window"], true);
-    // The person's own sessions are not.
-    let alice = server.login("alice", USER_PASSWORD).await;
-    let (_, _, mine) = server
-        .request("GET", "/api/auth/me", None, alice.headers())
-        .await;
-    assert!(mine.get("window").is_none(), "{mine}");
-
-    // The window changes things from Astermon's own address on the server.
-    let mut changing = window.clone();
-    changing.insert(
-        "x-csrf-token",
-        me["csrfToken"].as_str().unwrap().parse().unwrap(),
-    );
-    let local = astermon::apphost::host_api::local_url(server.state.config.bind);
-    changing.insert(header::ORIGIN, local.parse().unwrap());
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            "/api/appearance",
-            Some(json!({"theme": "dark"})),
-            changing,
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-
-    // Its end ends only window sessions: the person's own stays.
-    let own: String = sqlx::query_scalar("SELECT id FROM sessions WHERE user_id = ? AND id != ?")
-        .bind(id)
-        .bind(&session_id)
-        .fetch_one(&server.state.db)
-        .await
-        .unwrap();
-    let (status, closed) = call("DELETE", format!("/v1/users/{id}/window-sessions/{own}")).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(closed["closed"], false);
-    let (status, closed) = call(
-        "DELETE",
-        format!("/v1/users/{id}/window-sessions/{session_id}"),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(closed["closed"], true);
-    let (status, _, _) = server.request("GET", "/api/auth/me", None, window).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (status, _, _) = server
-        .request("GET", "/api/auth/me", None, alice.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK);
-
-    // A turned-off account gets none.
-    sqlx::query("UPDATE users SET active = 0 WHERE id = ?")
-        .bind(id)
-        .execute(&server.state.db)
-        .await
-        .unwrap();
-    let (status, _) = call("POST", format!("/v1/users/{id}/window-sessions")).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-}
-
 /// Control Panel → Update: administrators see this version and the latest
 /// release (looked up in the background); installing goes through the root
 /// terminal helper, and without one Astermon says how to update by hand.
@@ -2486,4 +2354,436 @@ async fn control_panel_is_always_available_to_users_with_restricted_endpoints() 
             "non-admin must stay forbidden from {method} {path}"
         );
     }
+}
+
+#[tokio::test]
+async fn app_level_policy_is_locked_across_cleanup() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    server.create_user("alice", USER_PASSWORD, Role::User).await;
+    server
+        .create_user("bob", "Bob-Password-123!", Role::User)
+        .await;
+    server
+        .create_user("carol", "Carol-Password-123!", Role::User)
+        .await;
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+    let alice = server.login("alice", USER_PASSWORD).await;
+    let bob = server.login("bob", "Bob-Password-123!").await;
+    let carol = server.login("carol", "Carol-Password-123!").await;
+
+    // 1. Admin effective access: all installed apps allowed, not read-only.
+    let admin_access = effective_access_for(&server, &admin, admin.user_id).await;
+    for row in admin_access["apps"].as_array().unwrap() {
+        if row["appId"] == "agent" {
+            assert_eq!(row["allowed"], false, "uninstalled app {} must be closed", row["appId"]);
+        } else {
+            assert_eq!(row["allowed"], true, "admin must allow {}", row["appId"]);
+        }
+        assert_eq!(row["readOnly"], false, "admin must not be read-only {}", row["appId"]);
+    }
+    let (status, _, _) = server
+        .request("GET", "/api/monitor/snapshot", None, admin.headers())
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = server
+        .request("GET", "/api/logs", None, admin.headers())
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 2. Group member: group denies "logs" for alice.
+    let (status, _, group) = server
+        .request(
+            "POST",
+            "/api/groups",
+            Some(json!({
+                "name": "NoLogs",
+                "members": [alice.user_id],
+                "appRules": [{"appId": "logs", "rule": "none"}]
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{group}");
+    let alice_access = effective_access_for(&server, &admin, alice.user_id).await;
+    let alice_app = |id: &str| {
+        alice_access["apps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["appId"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(alice_app("logs")["allowed"], false);
+    assert_eq!(alice_app("monitor")["allowed"], true);
+    assert!(alice_app("logs")["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["kind"] == "group" && s["groupName"] == "NoLogs" && s["rule"] == "none"));
+
+    // enforce_app_policy: alice denied on /api/logs, allowed on /api/monitor/snapshot.
+    let (status, _, body) = server
+        .request("GET", "/api/logs", None, alice.headers())
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, _, _) = server
+        .request("GET", "/api/monitor/snapshot", None, alice.headers())
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 3. Direct user policy: bob has direct deny on "monitor", allow on "logs".
+    let (status, _, _) = server
+        .request(
+            "PUT",
+            &format!("/api/users/{}/access-rules", bob.user_id),
+            Some(json!({
+                "appRules": [
+                    {"appId": "monitor", "rule": "none"},
+                    {"appId": "logs", "rule": "allow"}
+                ]
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let bob_access = effective_access_for(&server, &admin, bob.user_id).await;
+    let bob_monitor = bob_access["apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["appId"] == "monitor")
+        .unwrap();
+    assert_eq!(bob_monitor["allowed"], false);
+    assert!(bob_monitor["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["kind"] == "direct" && s["rule"] == "none"));
+    let (status, _, _) = server
+        .request("GET", "/api/monitor/snapshot", None, bob.headers())
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, _) = server
+        .request("GET", "/api/logs", None, bob.headers())
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Direct allow on "logs" for alice does NOT override group deny on "logs" (explicit none wins).
+    let (status, _, _) = server
+        .request(
+            "PUT",
+            &format!("/api/users/{}/access-rules", alice.user_id),
+            Some(json!({"appRules": [{"appId": "logs", "rule": "allow"}]})),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = server
+        .request("GET", "/api/logs", None, alice.headers())
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // 4. Disabled user: carol deactivated -> API requests rejected (401), effective access still computes.
+    let (status, _, _) = server
+        .request(
+            "PATCH",
+            &format!("/api/users/{}", carol.user_id),
+            Some(json!({"active": false})),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = server
+        .request("GET", "/api/monitor/snapshot", None, carol.headers())
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let carol_access = effective_access_for(&server, &admin, carol.user_id).await;
+    let carol_monitor = carol_access["apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["appId"] == "monitor")
+        .unwrap();
+    assert_eq!(carol_monitor["allowed"], true);
+}
+
+#[tokio::test]
+async fn sse_events_enforce_app_level_policy() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    server
+        .create_user("carol", "Carol-Password-123!", Role::User)
+        .await;
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+    let carol = server.login("carol", "Carol-Password-123!").await;
+
+    // Deny monitor for carol: monitor SSE events must not be delivered.
+    let (status, _, _) = server
+        .request(
+            "PUT",
+            &format!("/api/users/{}/access-rules", carol.user_id),
+            Some(json!({"appRules": [{"appId": "monitor", "rule": "none"}]})),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let body = open_sse(&server, &carol).await;
+    server.state.events.publish("monitor", json!({"ts": 1}));
+    let seen = collect_sse(body, std::time::Duration::from_millis(250)).await;
+    assert!(
+        !seen.contains("event: monitor"),
+        "denied app must not receive monitor events: {seen}"
+    );
+
+    // Restore default app rules: monitor SSE events resume.
+    let (status, _, _) = server
+        .request(
+            "PUT",
+            &format!("/api/users/{}/access-rules", carol.user_id),
+            Some(json!({"appRules": []})),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let body = open_sse(&server, &carol).await;
+    server.state.events.publish("monitor", json!({"ts": 2}));
+    server.state.events.begin_shutdown();
+    let seen = collect_sse(body, std::time::Duration::from_secs(2)).await;
+    assert!(
+        seen.contains("event: monitor"),
+        "restored app receives monitor events: {seen}"
+    );
+}
+
+#[tokio::test]
+async fn effective_access_matches_api_decisions_for_every_account() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    for name in ["ada", "ben", "cara", "dina"] {
+        server.create_user(name, USER_PASSWORD, Role::User).await;
+    }
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+    let ada = server.login("ada", USER_PASSWORD).await;
+    let ben = server.login("ben", USER_PASSWORD).await;
+    let cara = server.login("cara", USER_PASSWORD).await;
+    let dina = server.login("dina", USER_PASSWORD).await;
+
+    astermon::access::set_app_installed(&server.state.db, "agent", true)
+        .await
+        .unwrap();
+
+    // Group member (ada): granted agent; denied user (cara): denied monitor & logs.
+    let (status, _, _) = server
+        .request(
+            "POST",
+            "/api/groups",
+            Some(json!({
+                "name": "Agent Operators",
+                "members": [ada.user_id],
+                "appRules": [{"appId": "agent", "rule": "allow"}]
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = server
+        .request(
+            "POST",
+            "/api/groups",
+            Some(json!({
+                "name": "Restricted Viewers",
+                "members": [cara.user_id],
+                "appRules": [
+                    {"appId": "monitor", "rule": "none"},
+                    {"appId": "logs", "rule": "none"}
+                ]
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Direct-policy user (ben): monitor denied directly, agent allowed directly.
+    let (status, _, _) = server
+        .request(
+            "PUT",
+            &format!("/api/users/{}/access-rules", ben.user_id),
+            Some(json!({
+                "appRules": [
+                    {"appId": "monitor", "rule": "none"},
+                    {"appId": "agent", "rule": "allow"}
+                ]
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Disabled user (dina): deactivated after login.
+    let (status, _, _) = server
+        .request(
+            "PATCH",
+            &format!("/api/users/{}", dina.user_id),
+            Some(json!({"active": false})),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    for (label, session, is_admin, is_active) in [
+        ("admin", &admin, true, true),
+        ("ada", &ada, false, true),
+        ("ben", &ben, false, true),
+        ("cara", &cara, false, true),
+        ("dina", &dina, false, false),
+    ] {
+        let review = effective_access_for(&server, &admin, session.user_id).await;
+        let apps = review["apps"].as_array().unwrap();
+        assert_eq!(apps.len(), 4, "{label}: {review}");
+
+        let auth_user = astermon::auth::AuthUser {
+            id: session.user_id,
+            username: label.into(),
+            display_name: label.into(),
+            role: if is_admin { Role::Admin } else { Role::User },
+            quota_bytes: 0,
+            must_change_password: false,
+            session_id: String::new(),
+        };
+
+        for entry in apps {
+            let app_id = entry["appId"].as_str().unwrap();
+            let allowed = entry["allowed"].as_bool().unwrap();
+            let decided = astermon::access::app_access(&server.state.db, &auth_user, app_id)
+                .await
+                .unwrap();
+            assert_eq!(
+                allowed, decided.allowed,
+                "{label} {app_id} effective-access vs app_access"
+            );
+
+            match app_id {
+                "monitor" => {
+                    let (status, _, _) = server
+                        .request("GET", "/api/monitor/snapshot", None, session.headers())
+                        .await;
+                    let expected = if !is_active {
+                        StatusCode::UNAUTHORIZED
+                    } else if allowed {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::FORBIDDEN
+                    };
+                    assert_eq!(status, expected, "{label} monitor");
+                }
+                "logs" => {
+                    let (status, _, _) = server
+                        .request("GET", "/api/logs", None, session.headers())
+                        .await;
+                    let expected = if !is_active {
+                        StatusCode::UNAUTHORIZED
+                    } else if allowed {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::FORBIDDEN
+                    };
+                    assert_eq!(status, expected, "{label} logs");
+                }
+                "controlpanel" => {
+                    // controlpanel is always allowed for active accounts; admin
+                    // endpoints stay role-gated.
+                    assert!(allowed, "{label} controlpanel always allowed in policy");
+                    let (me_status, _, _) = server
+                        .request("GET", "/api/auth/me", None, session.headers())
+                        .await;
+                    assert_eq!(
+                        me_status,
+                        if is_active {
+                            StatusCode::OK
+                        } else {
+                            StatusCode::UNAUTHORIZED
+                        },
+                        "{label} /api/auth/me"
+                    );
+                    let (users_status, _, _) = server
+                        .request("GET", "/api/users", None, session.headers())
+                        .await;
+                    let expected_users = if !is_active {
+                        StatusCode::UNAUTHORIZED
+                    } else if is_admin {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::FORBIDDEN
+                    };
+                    assert_eq!(users_status, expected_users, "{label} /api/users");
+                }
+                "agent" => {
+                    let expected_allowed = matches!(label, "admin" | "ada" | "ben");
+                    assert_eq!(allowed, expected_allowed, "{label} agent");
+                }
+                other => panic!("unexpected app {other}"),
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn demoted_admin_loses_admin_privileges() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    server
+        .create_user("frank", USER_PASSWORD, Role::Admin)
+        .await;
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+    let frank = server.login("frank", USER_PASSWORD).await;
+
+    astermon::access::set_app_installed(&server.state.db, "agent", true)
+        .await
+        .unwrap();
+
+    // Demote frank from admin to user.
+    let (status, _, body) = server
+        .request(
+            "PATCH",
+            &format!("/api/users/{}", frank.user_id),
+            Some(json!({"role": "user"})),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Both the existing session and a fresh login must lose admin privileges.
+    let frank_fresh = server.login("frank", USER_PASSWORD).await;
+    for sess in [&frank, &frank_fresh] {
+        for path in ["/api/users", "/api/groups", "/api/settings"] {
+            let (status, _, _) = server.request("GET", path, None, sess.headers()).await;
+            assert_eq!(
+                status,
+                StatusCode::FORBIDDEN,
+                "demoted admin must not access {path}"
+            );
+        }
+    }
+
+    // Effective access must not keep any implicit admin bypass for non-default apps.
+    let review = effective_access_for(&server, &admin, frank.user_id).await;
+    let agent = review["apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["appId"] == "agent")
+        .unwrap();
+    assert_eq!(agent["allowed"], false, "{review}");
 }

@@ -24,7 +24,6 @@ import type {
   GroupRef,
   Page,
   SessionInfo,
-  Share,
   SystemInfo,
   User,
   UserSessionList,
@@ -50,7 +49,6 @@ import {
   type EffectiveAccessPanel,
   type EntityPicker,
   type PickerOption,
-  type ShareRef,
 } from "./access-ui";
 import { renderGroupsView } from "./groups";
 
@@ -551,17 +549,7 @@ async function renderUsersView(tab: TabRenderContext): Promise<() => void> {
   async function openCreateModalAsync(): Promise<void> {
     if (creating) return;
     creating = true;
-    // Shared folders feed the direct-rule editor; groups load inside the picker.
     const problems: string[] = [];
-    let shares: ShareRef[] = [];
-    try {
-      shares = asArray<Share>(await ctx.api.get<Share[]>("/api/shares")).map((share) => ({
-        shareName: share.name,
-        shareId: share.id,
-      }));
-    } catch (error) {
-      problems.push(`Shared folders: ${apiErrorMessage(error)}`);
-    }
 
     // ---------------------------------------------------------------- account
     const username = h("input", { class: "input", type: "text", autocomplete: "off", spellcheck: false, dataset: { createField: "username" } });
@@ -617,8 +605,7 @@ async function renderUsersView(tab: TabRenderContext): Promise<() => void> {
 
     // ---------------------------------------------------------------- direct rules
     const rulesEditor = renderDirectRulesEditor({
-      shares,
-      rules: { folderRules: [], appRules: [] },
+      rules: { appRules: [] },
       onChange: () => updateCounts(),
     });
     const ruleCount = h("span", { class: "small muted", dataset: { createCount: "rules" } });
@@ -627,7 +614,7 @@ async function renderUsersView(tab: TabRenderContext): Promise<() => void> {
       const groups = groupPicker.selectedIds().length;
       groupCount.textContent = groups === 0 ? "None selected" : `${plural(groups, "group")} selected`;
       const rules = rulesEditor.collect();
-      const total = rules.folderRules.length + rules.appRules.length;
+      const total = rules.appRules.length;
       ruleCount.textContent = total === 0 ? "Everything inherits" : plural(total, "direct rule");
     }
     updateCounts();
@@ -763,13 +750,12 @@ async function renderUsersView(tab: TabRenderContext): Promise<() => void> {
                 active: activeSwitch.isChecked(),
                 mustChangePassword: forceChange.isChecked(),
                 groupIds,
-                folderRules: rules.folderRules,
                 appRules: rules.appRules,
               });
               const extras = [
                 groupIds.length > 0 ? plural(groupIds.length, "group") : "",
-                rules.folderRules.length + rules.appRules.length > 0
-                  ? plural(rules.folderRules.length + rules.appRules.length, "direct rule")
+                rules.appRules.length > 0
+                  ? plural(rules.appRules.length, "direct rule")
                   : "",
               ].filter(Boolean);
               ctx.toast.success(`User ${name} created${extras.length > 0 ? ` · ${extras.join(" · ")}` : ""}`);
@@ -807,7 +793,6 @@ async function renderUsersView(tab: TabRenderContext): Promise<() => void> {
 
   function normalizeRuleSignature(rules: AccessRules): string {
     return JSON.stringify({
-      folders: [...(rules.folderRules ?? [])].sort((a, b) => a.shareName.localeCompare(b.shareName)),
       apps: [...(rules.appRules ?? [])].sort((a, b) => a.appId.localeCompare(b.appId)),
     });
   }
@@ -904,7 +889,6 @@ async function renderUsersView(tab: TabRenderContext): Promise<() => void> {
     // -------------------------------------------------------------- direct overrides
     let baselineRules = normalizeRuleSignature(accessData.rules);
     let rulesEditor = renderDirectRulesEditor({
-      shares: accessData.shares,
       rules: accessData.rules,
       onChange: () => markDirty(),
     });
@@ -1039,7 +1023,7 @@ async function renderUsersView(tab: TabRenderContext): Promise<() => void> {
         }
         baselineMembership = JSON.stringify([...fresh.membershipIds].sort((a, b) => a - b));
         baselineRules = normalizeRuleSignature(fresh.rules);
-        rulesEditor = renderDirectRulesEditor({ shares: fresh.shares, rules: fresh.rules, onChange: () => markDirty() });
+        rulesEditor = renderDirectRulesEditor({ rules: fresh.rules, onChange: () => markDirty() });
         rulesHost.replaceChildren(rulesEditor.el);
         savedSignature = signature();
       }

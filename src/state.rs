@@ -28,9 +28,6 @@ pub struct AppState {
     pub events: EventBus,
     pub jobs: Arc<JobManager>,
     pub monitor: Arc<crate::monitor::Monitor>,
-    pub packages: Arc<crate::packages::PackageManager>,
-    /// Package Center apps Astermon runs (see `crate::apphost`).
-    pub apps: crate::apphost::AppHost,
     pub started_at: i64,
     pub login_ip_limiter: Arc<RateLimiter>,
     pub login_user_limiter: Arc<RateLimiter>,
@@ -52,14 +49,6 @@ impl AppState {
         let monitor = crate::monitor::Monitor::new(&config)?;
 
         let config = Arc::new(config);
-        let packages = crate::packages::PackageManager::new(
-            config.clone(),
-            db.clone(),
-            events.clone(),
-            jobs.clone(),
-        );
-        // Restores the catalog check state and starts the periodic checker.
-        packages.start().await;
         // Background maintenance: retention + session cleanup + monitor sampling.
         spawn_maintenance(
             db.clone(),
@@ -76,8 +65,6 @@ impl AppState {
             events,
             jobs,
             monitor,
-            packages,
-            apps: crate::apphost::AppHost::new(),
             started_at: now_ms(),
             login_ip_limiter: Arc::new(RateLimiter::new(10, Duration::from_secs(300))),
             login_user_limiter: Arc::new(RateLimiter::new(10, Duration::from_secs(900))),

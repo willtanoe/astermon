@@ -25,9 +25,7 @@ LIB_DIR="/usr/local/lib/astermon"
 UNIT_DIR="/etc/systemd/system"
 RUNTIME_DIR="/run/astermon"
 MAIN_DROPIN_DIR="/etc/systemd/system/astermon.service.d"
-UNITS="astermon.service"
-LINK_UNITS="astermon-packages-links.path astermon-packages-links.service"
-PROFILE_SCRIPT="/etc/profile.d/astermon-packages.sh"
+UNITS="astermon.service astermon-backup.timer astermon-backup.service"
 
 ASTERMON_PURGE=${ASTERMON_PURGE:-0}
 ASTERMON_ASSUME_YES=${ASTERMON_ASSUME_YES:-0}
@@ -265,58 +263,8 @@ fi
 
 log "Astermon uninstaller$([ "$DRY_RUN" -eq 1 ] && printf ' (dry run)')"
 log "data directory:    $DATA_DIR"
-log "storage directory: $STORAGE_DIR"
 log "purge data:        $([ "$PURGE" -eq 1 ] && printf yes || printf no)"
 log "service accounts:  $([ "$REMOVE_USER" -eq 1 ] && printf 'remove' || printf 'keep')"
-
-# ---------------------------------------------------------------------------
-# App Center system-wide commands (packages_system_wide): stop the
-# watcher, remove Astermon's links in /usr/local/bin and put back what it moved
-# aside. Only files Astermon wrote are touched.
-# ---------------------------------------------------------------------------
-LINKS_BIN="/usr/local/bin"
-PACKAGES_BIN="$DATA_DIR/packages/bin"
-for _unit in $LINK_UNITS; do
-    if [ -f "$UNIT_DIR/$_unit" ] && head -n 1 "$UNIT_DIR/$_unit" | grep -q '^# Managed by Astermon'; then
-        if [ "$DRY_RUN" -eq 1 ]; then
-            log "dry run: would stop, disable and remove $_unit"
-        else
-            systemctl_maybe disable --now "$_unit"
-            remove_file "$UNIT_DIR/$_unit"
-        fi
-    fi
-done
-for _link in "$LINKS_BIN"/*; do
-    [ -L "$_link" ] || continue
-    _name=${_link##*/}
-    if [ "$(readlink "$_link")" = "$PACKAGES_BIN/$_name" ]; then
-        remove_file "$_link"
-    fi
-done
-for _aside in "$LINKS_BIN"/.astermon-displaced.*; do
-    [ -e "$_aside" ] || [ -L "$_aside" ] || continue
-    _name=${_aside##*/.astermon-displaced.}
-    if [ -e "$LINKS_BIN/$_name" ] || [ -L "$LINKS_BIN/$_name" ]; then
-        warn "kept $_aside: $LINKS_BIN/$_name exists again"
-    elif [ "$DRY_RUN" -eq 1 ]; then
-        log "dry run: would put $LINKS_BIN/$_name back"
-    else
-        run mv -- "$_aside" "$LINKS_BIN/$_name"
-        log "put back: $LINKS_BIN/$_name"
-    fi
-done
-
-# ---------------------------------------------------------------------------
-# Terminal app: stop the helper (this ends every open shell) and remove it.
-# ---------------------------------------------------------------------------
-if [ -f "$UNIT_DIR/$TERMINAL_UNIT" ] && head -n 1 "$UNIT_DIR/$TERMINAL_UNIT" | grep -q '^# Managed by Astermon'; then
-    if [ "$DRY_RUN" -eq 1 ]; then
-        log "dry run: would stop, disable and remove $TERMINAL_UNIT"
-    else
-        systemctl_maybe disable --now "$TERMINAL_UNIT"
-        remove_file "$UNIT_DIR/$TERMINAL_UNIT"
-    fi
-fi
 
 # ---------------------------------------------------------------------------
 # Stop and remove services
@@ -348,11 +296,6 @@ fi
 remove_file "$MAIN_DROPIN_DIR/10-astermon-paths.conf"
 if [ -d "$MAIN_DROPIN_DIR" ] && [ "$DRY_RUN" -eq 0 ]; then
     run rmdir "$MAIN_DROPIN_DIR" 2>/dev/null || true
-fi
-
-# App Center's login-shell PATH entry (only the script Astermon wrote).
-if [ -f "$PROFILE_SCRIPT" ] && head -n 1 "$PROFILE_SCRIPT" | grep -q '^# Managed by Astermon'; then
-    remove_file "$PROFILE_SCRIPT"
 fi
 remove_tree "$RUNTIME_DIR"
 

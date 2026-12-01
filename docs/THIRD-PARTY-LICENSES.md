@@ -4,19 +4,26 @@ Astermon itself is MIT licensed (see [LICENSE](../LICENSE)). This file lists the
 
 **Generated file — do not edit manually.** Regenerate with `scripts/generate-third-party-licenses.sh` after changing `Cargo.lock`.
 
-The locked dependency graph (`Cargo.lock`) contains 330 third-party Rust crates, including crates used only for specific platforms or for tests; only the subset required by the Linux release build is linked into the binary. Each crate remains under the license declared by its authors; the full license texts are available in the upstream crate packages. Package-level license metadata follows the SPDX expressions reported by each crate.
+The locked dependency graph (`Cargo.lock`) contains 311 third-party Rust crates, including crates used only for specific platforms or for tests; only the subset required by the Linux release build is linked into the binary. Each crate remains under the license declared by its authors; the full license texts are available in the upstream crate packages. Package-level license metadata follows the SPDX expressions reported by each crate.
 
 Frontend build tooling (Vite, TypeScript and their transitive dependencies) is used only to build `frontend/dist` and is not distributed inside the binary; their exact versions and licenses are pinned in `frontend/package-lock.json`.
+
+The web interface embedded in the binary bundles these frontend libraries (loaded only when a container terminal is opened); their license notice is kept in the bundled file:
+
+| Package | Version | License | Copyright |
+| --- | --- | --- | --- |
+| `@xterm/xterm` | 6.0.0 | MIT | The xterm.js authors; SourceLair Private Company; Christopher Jeffrey |
+| `@xterm/addon-fit` | 0.11.0 | MIT | The xterm.js authors |
 
 ## License summary
 
 | License expression | Packages |
 | --- | ---: |
-| MIT OR Apache-2.0 | 184 |
-| MIT | 54 |
-| Apache-2.0 OR MIT | 24 |
+| MIT OR Apache-2.0 | 175 |
+| MIT | 49 |
+| Apache-2.0 OR MIT | 23 |
 | Unicode-3.0 | 18 |
-| MIT/Apache-2.0 | 10 |
+| MIT/Apache-2.0 | 7 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 5 |
 | Unlicense OR MIT | 5 |
 | Zlib OR Apache-2.0 OR MIT | 5 |
@@ -34,7 +41,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | Apache-2.0 OR ISC OR MIT | 1 |
 | Apache-2.0/MIT | 1 |
 | BSD-3-Clause | 1 |
-| CC0-1.0 OR MIT-0 OR Apache-2.0 | 1 |
 | CDLA-Permissive-2.0 | 1 |
 | MIT AND BSD-3-Clause | 1 |
 | MIT OR Zlib OR Apache-2.0 | 1 |
@@ -49,7 +55,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `aes-gcm` | 0.10.3 | Apache-2.0 OR MIT | <https://github.com/RustCrypto/AEADs> |
 | `aho-corasick` | 1.1.5 | Unlicense OR MIT | <https://github.com/BurntSushi/aho-corasick> |
 | `allocator-api2` | 0.2.21 | MIT OR Apache-2.0 | <https://github.com/zakarumych/allocator-api2> |
-| `android_system_properties` | 0.1.6 | MIT OR Apache-2.0 | <https://github.com/nical/android_system_properties> |
 | `anstream` | 1.0.0 | MIT OR Apache-2.0 | <https://github.com/rust-cli/anstyle.git> |
 | `anstyle` | 1.0.14 | MIT OR Apache-2.0 | <https://github.com/rust-cli/anstyle.git> |
 | `anstyle-parse` | 1.0.0 | MIT OR Apache-2.0 | <https://github.com/rust-cli/anstyle.git> |
@@ -57,7 +62,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `anstyle-wincon` | 3.0.11 | MIT OR Apache-2.0 | <https://github.com/rust-cli/anstyle.git> |
 | `argon2` | 0.6.0 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/password-hashes> |
 | `async-compression` | 0.4.52 | MIT OR Apache-2.0 | <https://github.com/Nullus157/async-compression> |
-| `async-trait` | 0.1.92 | MIT OR Apache-2.0 | <https://github.com/dtolnay/async-trait> |
 | `atoi` | 2.0.0 | MIT | <https://github.com/pacman82/atoi-rs> |
 | `atomic-waker` | 1.1.2 | Apache-2.0 OR MIT | <https://github.com/smol-rs/atomic-waker> |
 | `autocfg` | 1.5.1 | Apache-2.0 OR MIT | <https://github.com/cuviper/autocfg> |
@@ -77,9 +81,7 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `bytes` | 1.12.1 | MIT | <https://github.com/tokio-rs/bytes> |
 | `cc` | 1.11.1 | MIT OR Apache-2.0 | <https://github.com/rust-lang/cc-rs> |
 | `cfg-if` | 1.0.5 | MIT OR Apache-2.0 | <https://github.com/rust-lang/cfg-if> |
-| `cfg_aliases` | 0.2.2 | MIT | <https://github.com/katharostech/cfg_aliases> |
 | `chacha20` | 0.10.2 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/stream-ciphers> |
-| `chrono` | 0.4.45 | MIT OR Apache-2.0 | <https://github.com/chronotope/chrono> |
 | `cipher` | 0.4.4 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/traits> |
 | `clap` | 4.6.7 | MIT OR Apache-2.0 | <https://github.com/clap-rs/clap> |
 | `clap_builder` | 4.6.7 | MIT OR Apache-2.0 | <https://github.com/clap-rs/clap> |
@@ -90,8 +92,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `compression-codecs` | 0.4.47 | MIT OR Apache-2.0 | <https://github.com/Nullus157/async-compression> |
 | `compression-core` | 0.4.34 | MIT OR Apache-2.0 | <https://github.com/Nullus157/async-compression> |
 | `const-oid` | 0.10.2 | Apache-2.0 OR MIT | <https://github.com/RustCrypto/formats> |
-| `constant_time_eq` | 0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 | <https://crates.io/crates/constant_time_eq/0.6.2> |
-| `core-foundation-sys` | 0.8.7 | MIT OR Apache-2.0 | <https://github.com/servo/core-foundation-rs> |
 | `cpufeatures` | 0.2.17 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/utils> |
 | `cpufeatures` | 0.3.1 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/utils> |
 | `crc` | 3.4.0 | MIT OR Apache-2.0 | <https://github.com/mrhooray/crc-rs.git> |
@@ -115,7 +115,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `etcetera` | 0.11.0 | MIT OR Apache-2.0 | <https://github.com/lunacookies/etcetera> |
 | `event-listener` | 5.4.2 | Apache-2.0 OR MIT | <https://github.com/smol-rs/event-listener> |
 | `fastrand` | 2.5.0 | Apache-2.0 OR MIT | <https://github.com/smol-rs/fastrand> |
-| `filetime` | 0.2.29 | MIT/Apache-2.0 | <https://github.com/alexcrichton/filetime> |
 | `find-msvc-tools` | 0.1.15 | MIT OR Apache-2.0 | <https://github.com/rust-lang/cc-rs> |
 | `flate2` | 1.1.11 | MIT OR Apache-2.0 | <https://github.com/rust-lang/flate2-rs> |
 | `flume` | 0.12.0 | Apache-2.0/MIT | <https://github.com/zesterer/flume> |
@@ -153,8 +152,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `hybrid-array` | 0.4.15 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/hybrid-array> |
 | `hyper` | 1.12.0 | MIT | <https://github.com/hyperium/hyper> |
 | `hyper-util` | 0.1.21 | MIT | <https://github.com/hyperium/hyper-util> |
-| `iana-time-zone` | 0.1.65 | MIT OR Apache-2.0 | <https://github.com/strawlab/iana-time-zone> |
-| `iana-time-zone-haiku` | 0.1.2 | MIT OR Apache-2.0 | <https://github.com/strawlab/iana-time-zone> |
 | `icu_collections` | 2.4.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | `icu_locale_core` | 2.4.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | `icu_normalizer` | 2.4.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
@@ -177,7 +174,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `litemap` | 0.8.3 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | `lock_api` | 0.4.14 | MIT OR Apache-2.0 | <https://github.com/Amanieu/parking_lot> |
 | `log` | 0.4.35 | MIT OR Apache-2.0 | <https://github.com/rust-lang/log> |
-| `lzma-sys` | 0.1.20 | MIT/Apache-2.0 | <https://github.com/alexcrichton/xz2-rs> |
 | `matchers` | 0.2.0 | MIT | <https://github.com/hawkw/matchers> |
 | `matchit` | 0.8.4 | MIT AND BSD-3-Clause | <https://github.com/ibraheemdev/matchit> |
 | `md-5` | 0.11.0 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/hashes> |
@@ -186,7 +182,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `mime_guess` | 2.0.5 | MIT | <https://github.com/abonander/mime_guess> |
 | `miniz_oxide` | 0.9.1 | MIT OR Zlib OR Apache-2.0 | <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide> |
 | `mio` | 1.2.4 | MIT | <https://github.com/tokio-rs/mio> |
-| `nix` | 0.32.0 | MIT | <https://github.com/nix-rust/nix> |
 | `ntapi` | 0.4.3 | Apache-2.0 OR MIT | <https://github.com/MSxDOS/ntapi> |
 | `nu-ansi-term` | 0.50.3 | MIT | <https://github.com/nushell/nu-ansi-term> |
 | `num-traits` | 0.2.19 | MIT OR Apache-2.0 | <https://github.com/rust-num/num-traits> |
@@ -270,7 +265,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `sync_wrapper` | 1.0.2 | Apache-2.0 | <https://github.com/Actyx/sync_wrapper> |
 | `synstructure` | 0.14.0 | MIT | <https://github.com/mystor/synstructure> |
 | `sysinfo` | 0.40.1 | MIT | <https://github.com/GuillaumeGomez/sysinfo> |
-| `tar` | 0.4.46 | MIT OR Apache-2.0 | <https://github.com/composefs/tar-rs> |
 | `tempfile` | 3.27.0 | MIT OR Apache-2.0 | <https://github.com/Stebalien/tempfile> |
 | `thiserror` | 2.0.21 | MIT OR Apache-2.0 | <https://github.com/dtolnay/thiserror> |
 | `thiserror-impl` | 2.0.21 | MIT OR Apache-2.0 | <https://github.com/dtolnay/thiserror> |
@@ -295,9 +289,7 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `tracing-core` | 0.1.36 | MIT | <https://github.com/tokio-rs/tracing> |
 | `tracing-log` | 0.2.0 | MIT | <https://github.com/tokio-rs/tracing> |
 | `tracing-subscriber` | 0.3.23 | MIT | <https://github.com/tokio-rs/tracing> |
-| `try-lock` | 0.2.5 | MIT | <https://github.com/seanmonstar/try-lock> |
 | `tungstenite` | 0.29.0 | MIT OR Apache-2.0 | <https://github.com/snapview/tungstenite-rs> |
-| `typed-path` | 0.13.0 | MIT OR Apache-2.0 | <https://github.com/chipsenkbeil/typed-path> |
 | `typenum` | 1.20.1 | MIT OR Apache-2.0 | <https://github.com/paholg/typenum> |
 | `unicase` | 2.10.0 | MIT OR Apache-2.0 | <https://github.com/seanmonstar/unicase> |
 | `unicode-bidi` | 0.3.18 | MIT OR Apache-2.0 | <https://github.com/servo/unicode-bidi> |
@@ -318,7 +310,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `vcpkg` | 0.2.15 | MIT/Apache-2.0 | <https://github.com/mcgoo/vcpkg-rs> |
 | `version_check` | 0.9.5 | MIT/Apache-2.0 | <https://github.com/SergioBenitez/version_check> |
 | `walkdir` | 2.5.0 | Unlicense/MIT | <https://github.com/BurntSushi/walkdir> |
-| `want` | 0.3.2 | MIT | <https://github.com/seanmonstar/want> |
 | `wasi` | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | <https://github.com/bytecodealliance/wasi> |
 | `wasip2` | 1.0.4+wasi-0.2.12 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | <https://github.com/bytecodealliance/wasi-rs> |
 | `wasm-bindgen` | 0.2.130 | MIT OR Apache-2.0 | <https://github.com/wasm-bindgen/wasm-bindgen> |
@@ -357,8 +348,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `winnow` | 1.0.5 | MIT | <https://github.com/winnow-rs/winnow> |
 | `wit-bindgen` | 0.57.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | <https://github.com/bytecodealliance/wit-bindgen> |
 | `writeable` | 0.6.4 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
-| `xattr` | 1.7.0 | MIT OR Apache-2.0 | <https://github.com/Stebalien/xattr> |
-| `xz2` | 0.1.7 | MIT/Apache-2.0 | <https://github.com/alexcrichton/xz2-rs> |
 | `yoke` | 0.8.4 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | `yoke-derive` | 0.8.4 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | `zerocopy` | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | <https://github.com/google/zerocopy> |
@@ -366,10 +355,8 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `zerofrom` | 0.1.8 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | `zerofrom-derive` | 0.1.8 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | `zeroize` | 1.9.1 | Apache-2.0 OR MIT | <https://github.com/RustCrypto/utils> |
-| `zeroize_derive` | 1.5.0 | Apache-2.0 OR MIT | <https://github.com/RustCrypto/utils> |
 | `zerotrie` | 0.2.5 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | `zerovec` | 0.11.9 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | `zerovec-derive` | 0.11.7 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
-| `zip` | 9.8.2 | MIT | <https://github.com/zip-rs/zip2> |
 | `zlib-rs` | 0.6.8 | Zlib | <https://github.com/trifectatechfoundation/zlib-rs> |
 | `zmij` | 1.0.23 | MIT | <https://github.com/dtolnay/zmij> |

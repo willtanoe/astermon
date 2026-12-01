@@ -1,8 +1,7 @@
 // Desktop shell: wallpaper, application icon grid, window layer, taskbar, tray,
 // panels (start menu / account / status / clock), context menus and shortcuts.
 
-import { appsForPermissions, findApp, isAppAllowed, isAppInstalled, permissionsSignature, setPackageApps } from "../apps/registry";
-import { fetchPackageWindows, packageAppDefinition } from "../core/package-apps";
+import { appsForPermissions, findApp, isAppAllowed, isAppInstalled, permissionsSignature } from "../apps/registry";
 import { APP_DRAG_TYPE, type AppContext, type AppDefinition, type AppRequestHandler, type DesktopActions } from "../core/app";
 import { rectToStage, stageSize } from "../core/display";
 import { h } from "../core/dom";
@@ -1629,52 +1628,6 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
     }),
   );
   updateTray();
-
-  // Package Center apps installed, updated or removed: the launcher, the
-  // taskbar and open windows follow (a removed app's windows close).
-  let packagesTimer: number | undefined;
-  async function refreshPackageApps(): Promise<void> {
-    const windows = await fetchPackageWindows(deps.api);
-    if (disposed) return;
-    const before = new Map(windows.map((w) => [w.appId, findApp(w.appId)?.packageVersion]));
-    if (!setPackageApps(windows.map(packageAppDefinition))) return;
-    enforceEffectiveAccess();
-    for (const w of windows) {
-      const was = before.get(w.appId);
-      if (was && was !== w.version) reopenWindows(w.appId);
-    }
-  }
-
-  /**
-   * An app's package changed version (updated in App Center or from the app
-   * itself): its open windows open again on the new version, where they
-   * were and with what they kept (parameters, scroll, typed text, dialogs).
-   */
-  function reopenWindows(appId: string): void {
-    for (const info of wm.list()) {
-      if (info.appId !== appId) continue;
-      const entry = captureWindow(info.id, appId);
-      if (!entry) continue;
-      wm.close(info.id);
-      openApp(appId, entry.params, { key: entry.key, placement: placementOf(entry), view: entry.view, dialogs: entry.dialogs });
-      if (info.focused) {
-        const fresh = wm.findWindow(appId);
-        if (fresh) wm.focus(fresh.id);
-      }
-    }
-  }
-  disposers.push(
-    realtime.on("package.changed", () => {
-      if (packagesTimer !== undefined) window.clearTimeout(packagesTimer);
-      packagesTimer = window.setTimeout(() => {
-        packagesTimer = undefined;
-        void refreshPackageApps();
-      }, 400);
-    }),
-    () => {
-      if (packagesTimer !== undefined) window.clearTimeout(packagesTimer);
-    },
-  );
 
   // --------------------------------------------------- session-expiry flow
   if (me.user.mustChangePassword) {
