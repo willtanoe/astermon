@@ -326,6 +326,13 @@ pub fn verify_envelope_rust(verifying_key: &VerifyingKey, env: &ActionEnvelope) 
     verifying_key.verify(payload.as_bytes(), &sig).is_ok()
 }
 
+pub fn verify_envelope_at(verifying_key: &VerifyingKey, env: &ActionEnvelope, now_ms: i64) -> bool {
+    if now_ms >= env.expires_at {
+        return false;
+    }
+    verify_envelope_rust(verifying_key, env)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

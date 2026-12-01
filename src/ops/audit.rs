@@ -110,6 +110,21 @@ pub async fn export_audit_anchor(
     })
 }
 
+pub async fn verify_against_anchor(db: &SqlitePool, anchor: &AuditAnchor) -> AppResult<bool> {
+    let chain = verify_audit_chain(db).await?;
+    if !chain.valid {
+        return Ok(false);
+    }
+    let row = sqlx::query("SELECT hash FROM ops_audit WHERE seq = ?")
+        .bind(anchor.seq)
+        .fetch_optional(db)
+        .await?;
+    match row {
+        Some(r) => Ok(r.get::<String, _>("hash") == anchor.hash),
+        None => Ok(anchor.seq == 0 && anchor.hash == GENESIS_HASH),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn compute_audit_hash(
     prev_hash: &str,
