@@ -41,6 +41,9 @@ if (realSrc.endsWith(".js") || fs.readFileSync(realSrc, { encoding: "utf8" }).sl
   fs.copyFileSync(realSrc, ocBin);
 }
 fs.chmodSync(ocBin, 0o755);
+try {
+  execFileSync("chcon", ["-t", "bin_t", ocBin], { stdio: "ignore" });
+} catch {}
 fs.chownSync(homeDir, NOBODY_UID, NOBODY_GID);
 fs.chownSync(projDir, NOBODY_UID, NOBODY_GID);
 
@@ -327,29 +330,65 @@ fs.writeFileSync(ocConfigPath, JSON.stringify(ocConfig, null, 2));
 fs.chmodSync(ocConfigPath, 0o644);
 
 const ocLogs = [];
-const ocProc = spawn(
-  ocBin,
-  ["serve", "--pure", "--print-logs", "--log-level", "INFO", "--hostname", "127.0.0.1", "--port", String(ocPort)],
-  {
-    cwd: projDir,
-    uid: NOBODY_UID,
-    gid: NOBODY_GID,
-    env: {
-      PATH: "/usr/local/bin:/usr/bin:/bin",
-      HOME: homeDir,
-      XDG_CONFIG_HOME: path.join(homeDir, ".config"),
-      XDG_DATA_HOME: path.join(homeDir, ".local", "share"),
-      XDG_STATE_HOME: path.join(homeDir, ".local", "state"),
-      XDG_CACHE_HOME: path.join(homeDir, ".cache"),
-      OPENCODE_CONFIG: ocConfigPath,
-      OPENCODE_DISABLE_AUTOUPDATE: "true",
-      OPENCODE_DISABLE_MODELS_FETCH: "true",
-      ASTERMON_LLM_BASE_URL: `http://127.0.0.1:${llmPort}/v1`,
-      ASTERMON_LLM_API_KEY: "test-key",
-      ASTERMON_MCP_TOKEN: "tok_session_A_secret",
-    },
-  },
-);
+const useSystemd = process.env.EGRESS_SANDBOX === "systemd";
+const unitName = `astermon-s1-${process.pid}`;
+const ocEnv = {
+  PATH: "/usr/local/bin:/usr/bin:/bin",
+  HOME: homeDir,
+  XDG_CONFIG_HOME: path.join(homeDir, ".config"),
+  XDG_DATA_HOME: path.join(homeDir, ".local", "share"),
+  XDG_STATE_HOME: path.join(homeDir, ".local", "state"),
+  XDG_CACHE_HOME: path.join(homeDir, ".cache"),
+  OPENCODE_CONFIG: ocConfigPath,
+  OPENCODE_DISABLE_AUTOUPDATE: "true",
+  OPENCODE_DISABLE_MODELS_FETCH: "true",
+  ASTERMON_LLM_BASE_URL: `http://127.0.0.1:${llmPort}/v1`,
+  ASTERMON_LLM_API_KEY: "test-key",
+  ASTERMON_MCP_TOKEN: "tok_session_A_secret",
+};
+
+const ocProc = useSystemd
+  ? spawn(
+      "systemd-run",
+      [
+        "--unit",
+        unitName,
+        "--pipe",
+        "--wait",
+        "-p",
+        "User=nobody",
+        "-p",
+        "Group=nobody",
+        "-p",
+        `WorkingDirectory=${projDir}`,
+        "-p",
+        "IPAddressDeny=any",
+        "-p",
+        "IPAddressAllow=localhost",
+        ...Object.entries(ocEnv).flatMap(([k, v]) => ["-E", `${k}=${v}`]),
+        ocBin,
+        "serve",
+        "--pure",
+        "--print-logs",
+        "--log-level",
+        "INFO",
+        "--hostname",
+        "127.0.0.1",
+        "--port",
+        String(ocPort),
+      ],
+      { cwd: projDir },
+    )
+  : spawn(
+      ocBin,
+      ["serve", "--pure", "--print-logs", "--log-level", "INFO", "--hostname", "127.0.0.1", "--port", String(ocPort)],
+      {
+        cwd: projDir,
+        uid: NOBODY_UID,
+        gid: NOBODY_GID,
+        env: ocEnv,
+      },
+    );
 ocProc.stdout.on("data", (d) => ocLogs.push(d.toString()));
 ocProc.stderr.on("data", (d) => ocLogs.push(d.toString()));
 
@@ -454,6 +493,11 @@ try {
   console.error(err);
   process.exitCode = 1;
 } finally {
+  if (useSystemd) {
+    try {
+      execFileSync("systemctl", ["stop", `${unitName}.service`], { stdio: "ignore" });
+    } catch {}
+  }
   ocProc.kill("SIGKILL");
   mcpServer.closeAllConnections();
   llmServer.closeAllConnections();
