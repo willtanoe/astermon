@@ -36,8 +36,17 @@ systemd-analyze security astermon-opencode-sidecar.service
 
 ## 5. Audit Verification, External Anchor & Backup Drill
 - **Verify chain in UI:** Open **Ops Audit** -> click **Verify Chain** (`GET /api/ops/audit/verify`).
-- **Export signed external anchor:** `GET /api/ops/audit/anchor` returns `{ seq, hash, ts, hubPubkeyB64, signatureB64 }` signed by `ops_hub.key`, and `ops::audit::ship_anchor_to_url` can POST anchors to an off-host collector.
-- **Residual risk warning:** An anchor signed only by `ops_hub.key` does **not** defend against compromise of the Hub host/process itself (an attacker with access to `ops_hub.key` can forge anchors). To defend against Hub compromise, ship anchors off-host (e.g., remote syslog/WORM HTTP sink) or to a root-owned append-only file (`chattr +a`) that the `astermon` service user cannot truncate or overwrite.
+- **Export signed external anchor:** `GET /api/ops/audit/anchor` returns `{ seq, hash, ts, hubPubkeyB64, signatureB64 }` signed by `ops_hub.key`, and `ops::audit::ship_anchor_to_url` / `ship_anchor_to_file` can ship anchors to an off-host collector or local append-only file.
+- **Local `chattr +a` anchor sink (separate uid):**
+  ```bash
+  sudo install -d -m 0755 /var/log/astermon-anchor
+  sudo touch /var/log/astermon-anchor/anchors.jsonl
+  sudo chown root:astermon-anchor /var/log/astermon-anchor/anchors.jsonl
+  sudo chmod 0620 /var/log/astermon-anchor/anchors.jsonl
+  sudo chattr +a /var/log/astermon-anchor/anchors.jsonl
+  ```
+  The separate `astermon-anchor` user can append new anchor lines but cannot truncate, edit, or unlink existing lines, and the `astermon` hub user has no write access.
+- **Residual risk warning:** An anchor signed only by `ops_hub.key` does **not** defend against compromise of `root` on the Hub host (an attacker with `root` can remove `+a` and read `ops_hub.key`). **Off-host shipping (`ASTERMON_AUDIT_ANCHOR_URL` to a separate WORM/syslog host) is stronger** and recommended for production.
 - **Backup & verify drill:**
   1. Create an online SQLite backup (`VACUUM INTO '/var/backups/astermon/astermon.db'` or `astermon-backup.service`).
   2. Restore to a staging path and verify `ops_audit` integrity using the `Verify Chain` endpoint or `cargo test --lib ops::audit`.

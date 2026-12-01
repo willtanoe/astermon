@@ -129,6 +129,21 @@ pub async fn ship_anchor_to_url(anchor: &AuditAnchor, url: &str) -> AppResult<()
     .map_err(|e| AppError::internal(format!("anchor task join error: {e}")))?
 }
 
+/// Append a signed audit anchor JSON line to a local append-only file (`chattr +a`).
+pub fn ship_anchor_to_file(anchor: &AuditAnchor, path: &std::path::Path) -> AppResult<()> {
+    use std::io::Write;
+    let line = serde_json::to_string(anchor)
+        .map_err(|e| AppError::internal(format!("anchor serialize error: {e}")))?;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|e| AppError::internal(format!("anchor file open failed: {e}")))?;
+    writeln!(file, "{line}")
+        .map_err(|e| AppError::internal(format!("anchor file write failed: {e}")))?;
+    Ok(())
+}
+
 pub async fn verify_against_anchor(db: &SqlitePool, anchor: &AuditAnchor) -> AppResult<bool> {
     let chain = verify_audit_chain(db).await?;
     if !chain.valid {
