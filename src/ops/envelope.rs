@@ -233,6 +233,9 @@ pub fn validate_tool_args(tool: &str, args: &Value) -> AppResult<()> {
     ) {
         if let Some(u) = args.get("unit").and_then(|v| v.as_str()) {
             validate_unit_name(u)?;
+            if tool == "journal_read" {
+                validate_journal_unit_allowlist(u)?;
+            }
         }
     }
     if matches!(
@@ -265,6 +268,41 @@ fn validate_config_path(p: &str) -> AppResult<()> {
             "invalid args for config_read: non-canonical or unsafe path",
         ));
     }
+
+    let lower = p.to_ascii_lowercase();
+    let denied_fragments = [
+        ".key",
+        ".pem",
+        ".env",
+        "htpasswd",
+        "shadow",
+        "sudoers",
+        "secret",
+        "id_rsa",
+        "id_ed25519",
+        "astermon.env",
+    ];
+    if denied_fragments.iter().any(|frag| lower.contains(frag)) {
+        return Err(AppError::bad_request(
+            "config_read denied: secret-bearing path excluded",
+        ));
+    }
+
+    const ALLOWED_PREFIXES: &[&str] = &[
+        "/etc/nginx/",
+        "/etc/fail2ban/",
+        "/etc/systemd/system/",
+        "/etc/astermon/astermon.toml",
+        "/etc/ssh/sshd_config",
+    ];
+    if !ALLOWED_PREFIXES
+        .iter()
+        .any(|prefix| p == *prefix || (prefix.ends_with('/') && p.starts_with(prefix)))
+    {
+        return Err(AppError::bad_request(
+            "config_read denied: path is outside the operational allowlist",
+        ));
+    }
     Ok(())
 }
 
@@ -279,6 +317,44 @@ fn validate_unit_name(u: &str) -> AppResult<()> {
         return Err(AppError::bad_request(
             "invalid systemd unit name (leading '-', '..', or malformed '@' forbidden)",
         ));
+    }
+    Ok(())
+}
+
+fn validate_journal_unit_allowlist(u: &str) -> AppResult<()> {
+    const ALLOWED_BASES: &[&str] = &[
+        "nginx",
+        "caddy",
+        "haproxy",
+        "apache2",
+        "httpd",
+        "postgresql",
+        "mariadb",
+        "mysql",
+        "redis",
+        "fail2ban",
+        "firewalld",
+        "ufw",
+        "sshd",
+        "astermon",
+        "astermon-opencode-sidecar",
+        "docker",
+        "containerd",
+        "systemd-journald",
+        "cron",
+        "crond",
+        "node_exporter",
+    ];
+    let stem = u
+        .strip_suffix(".service")
+        .or_else(|| u.strip_suffix(".socket"))
+        .or_else(|| u.strip_suffix(".timer"))
+        .unwrap_or(u);
+    let base = stem.split('@').next().unwrap_or(stem);
+    if !ALLOWED_BASES.contains(&base) {
+        return Err(AppError::bad_request(format!(
+            "journal_read denied: unit '{u}' is outside the operational journal allowlist"
+        )));
     }
     Ok(())
 }
@@ -545,5 +621,28 @@ mod tests {
             let p = format!("/etc/nginx/a{ch}b.conf");
             assert!(validate_tool_args("config_read", &json!({"path": p})).is_err());
         }
+        assert!(validate_tool_args(
+            "config_read",
+            &json!({"path": "/etc/astermon/astermon.env"})
+        )
+        .is_err());
+        assert!(
+            validate_tool_args("config_read", &json!({"path": "/etc/astermon/secret.key"}))
+                .is_err()
+        );
+        assert!(validate_tool_args("config_read", &json!({"path": "/etc/shadow"})).is_err());
+        assert!(
+            validate_tool_args("config_read", &json!({"path": "/etc/nginx/nginx.conf"})).is_ok()
+        );
+        assert!(validate_tool_args(
+            "journal_read",
+            &json!({"unit": "vault.service", "lines": 10})
+        )
+        .is_err());
+        assert!(validate_tool_args(
+            "journal_read",
+            &json!({"unit": "nginx.service", "lines": 10})
+        )
+        .is_ok());
     }
 }

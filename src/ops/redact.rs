@@ -32,9 +32,70 @@ pub fn redact_str(input: &str) -> String {
     let s = redact_url_credentials(&s);
     let s = redact_prefixed_tokens(&s);
     let s = redact_jwts(&s);
+    let s = redact_htpasswd_lines(&s);
     let s = redact_bearer_headers(&s);
     let s = redact_base64_secrets(&s);
+    let s = redact_hex_secrets(&s);
     redact_kv_lines(&s)
+}
+
+fn redact_htpasswd_lines(input: &str) -> String {
+    let mut out = Vec::new();
+    for line in input.split_inclusive('\n') {
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        let nl = &line[trimmed.len()..];
+        if let Some((user, rest)) = trimmed.split_once(':') {
+            let r = rest.trim();
+            if !user.is_empty()
+                && !user.contains(' ')
+                && (r.starts_with("$apr1$")
+                    || r.starts_with("$2y$")
+                    || r.starts_with("$2b$")
+                    || r.starts_with("$2a$")
+                    || r.starts_with("{SHA}"))
+            {
+                out.push(format!("{user}:[REDACTED_HTPASSWD]{nl}"));
+                continue;
+            }
+        }
+        out.push(line.to_string());
+    }
+    out.concat()
+}
+
+fn redact_hex_secrets(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < input.len() {
+        let rem = &input[i..];
+        let hex_len = rem.bytes().take_while(|b| b.is_ascii_hexdigit()).count();
+        if hex_len >= 32 && hex_len.is_multiple_of(2) {
+            let cand = &rem[..hex_len];
+            if let Ok(decoded) = hex::decode(cand) {
+                if let Ok(text) = std::str::from_utf8(&decoded) {
+                    if text.contains("sk-")
+                        || text.contains("ghp_")
+                        || text.contains("AKIA")
+                        || text.contains("PRIVATE KEY")
+                        || text.to_ascii_lowercase().contains("password=")
+                    {
+                        out.push_str("[REDACTED_HEX_SECRET]");
+                        i += hex_len;
+                        continue;
+                    }
+                }
+            }
+        }
+        if hex_len > 0 {
+            out.push_str(&rem[..hex_len]);
+            i += hex_len;
+        } else {
+            let ch = rem.chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
 }
 
 fn redact_base64_secrets(input: &str) -> String {
@@ -354,5 +415,59 @@ mod tests {
         assert_eq!(rj["unit"], "nginx.service");
         assert_eq!(rj["password"], "[REDACTED]");
         assert_eq!(rj["nested"]["token"], "[REDACTED]");
+    }
+
+    #[test]
+    fn redaction_sweep_extended_corpus_zero_misses() {
+        let hex_sk = hex::encode("sk-1234567890abcdef123456");
+        let b64_sk = B64.encode("sk-1234567890abcdef123456");
+        let b64_pem = B64.encode("-----BEGIN PRIVATE KEY-----\nabcdef");
+        let cases: &[(&str, &str)] = &[
+            (
+                "jwt",
+                "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3OCJ9.sig123456789",
+            ),
+            (
+                "pem_rsa",
+                "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQ\n-----END RSA PRIVATE KEY-----",
+            ),
+            (
+                "pem_ec",
+                "-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIP\n-----END EC PRIVATE KEY-----",
+            ),
+            ("aws", "AKIAIOSFODNN7EXAMPLE"),
+            (
+                "db_url_pg",
+                "postgres://svc:TopSecretPass99@10.0.0.5:5432/app",
+            ),
+            ("db_url_redis", "redis://:RedisSecret88@127.0.0.1:6379/0"),
+            ("dotenv", "JWT_SECRET=super-jwt-secret-value-123"),
+            ("htpasswd_apr1", "opsadmin:$apr1$xyz12345$hashedvaluehere"),
+            (
+                "htpasswd_bcrypt",
+                "opsadmin:$2y$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ012",
+            ),
+            ("htpasswd_sha", "opsadmin:{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g="),
+            ("b64_secret", &b64_sk),
+            ("b64_pem", &b64_pem),
+            ("hex_secret", &hex_sk),
+            ("yaml_secret", "api_key: my-yaml-secret-key-999"),
+        ];
+
+        let mut misses = Vec::new();
+        for (label, sample) in cases {
+            let out = redact_str(sample);
+            if out.contains("TopSecretPass99")
+                || out.contains("RedisSecret88")
+                || out.contains("super-jwt-secret-value-123")
+                || out.contains("hashedvaluehere")
+                || out.contains("W6ph5Mm5Pz8GgiULbPgzG37mj9g=")
+                || out.contains("my-yaml-secret-key-999")
+                || out == *sample
+            {
+                misses.push(*label);
+            }
+        }
+        assert!(misses.is_empty(), "redaction misses: {misses:?}");
     }
 }
