@@ -284,6 +284,9 @@ impl Config {
     pub fn secret_path(&self) -> PathBuf {
         self.data_dir.join("secret.key")
     }
+    pub fn ops_hub_key_path(&self) -> PathBuf {
+        self.data_dir.join("ops_hub.key")
+    }
 
     /// Create all directories with restrictive permissions where possible.
     pub fn ensure_dirs(&self) -> std::io::Result<()> {

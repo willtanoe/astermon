@@ -66,6 +66,7 @@ fn public_routes() -> Router<AppState> {
         .route("/api/setup/status", get(auth::setup_status))
         .route("/api/setup", axum::routing::post(auth::setup))
         .route("/api/auth/login", axum::routing::post(auth::login))
+        .route("/api/ops/ws", get(crate::ops::wss::ws_handler))
 }
 
 /// Shared helper: JSON 501 for features not yet available on this host.

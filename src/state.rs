@@ -31,6 +31,8 @@ pub struct AppState {
     pub started_at: i64,
     pub login_ip_limiter: Arc<RateLimiter>,
     pub login_user_limiter: Arc<RateLimiter>,
+    pub hub_keys: Arc<crate::ops::hub_keys::HubKeys>,
+    pub node_registry: crate::ops::wss::NodeRegistry,
 }
 
 impl AppState {
@@ -42,6 +44,11 @@ impl AppState {
         let db = db::init(&config).await?;
         let secrets = Secrets::load_or_create(&config.secret_path())
             .map_err(|e| AppError::internal(format!("cannot load server secrets: {e}")))?;
+        let hub_keys = Arc::new(
+            crate::ops::hub_keys::HubKeys::load_or_create(&config.ops_hub_key_path())
+                .map_err(|e| AppError::internal(format!("cannot load ops hub key: {e}")))?,
+        );
+        let node_registry = crate::ops::wss::NodeRegistry::new();
         let events = EventBus::new();
         let jobs = JobManager::new(db.clone(), events.clone(), config.job_concurrency);
         jobs.recover_stale().await?;
@@ -68,6 +75,8 @@ impl AppState {
             started_at: now_ms(),
             login_ip_limiter: Arc::new(RateLimiter::new(10, Duration::from_secs(300))),
             login_user_limiter: Arc::new(RateLimiter::new(10, Duration::from_secs(900))),
+            hub_keys,
+            node_registry,
         };
         Ok(state)
     }

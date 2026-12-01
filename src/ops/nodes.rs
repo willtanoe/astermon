@@ -175,6 +175,7 @@ pub async fn redeem_enrollment_token(
 pub async fn list_nodes_for_user(
     pool: &SqlitePool,
     user: &AuthUser,
+    online_ids: &std::collections::HashSet<String>,
 ) -> AppResult<Vec<NodeSummary>> {
     let rows = sqlx::query(
         "SELECT id, label, status, agent_version, supported_tools, last_seen_at, created_at, revoked_at
@@ -198,11 +199,12 @@ pub async fn list_nodes_for_user(
         }
         let tools_raw: String = row.get("supported_tools");
         let supported_tools: Vec<String> = serde_json::from_str(&tools_raw).unwrap_or_default();
+        let is_online = online_ids.contains(&id);
         out.push(NodeSummary {
             id,
             label: row.get("label"),
             status: row.get("status"),
-            online: false,
+            online: is_online,
             agent_version: row.get("agent_version"),
             supported_tools,
             last_seen_at: row.get("last_seen_at"),

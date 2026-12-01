@@ -50,7 +50,8 @@ async fn list_nodes(State(state): State<AppState>, user: AuthUser) -> AppResult<
             "missing ops.run or ops.nodes.manage permission",
         ));
     }
-    let items = nodes::list_nodes_for_user(&state.db, &user).await?;
+    let online_ids = state.node_registry.online_node_ids().await;
+    let items = nodes::list_nodes_for_user(&state.db, &user, &online_ids).await?;
     Ok(Json(json!({ "items": items })))
 }
 
@@ -61,5 +62,9 @@ async fn revoke_node(
 ) -> AppResult<Json<Value>> {
     require_node_permission(&state.db, &user, &id, OpsPerm::NodesManage).await?;
     nodes::revoke_node(&state.db, &id).await?;
+    state
+        .node_registry
+        .disconnect_and_revoke(&id, "node revoked by operator")
+        .await;
     Ok(Json(json!({ "ok": true, "nodeId": id })))
 }
