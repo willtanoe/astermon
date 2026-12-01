@@ -24,7 +24,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **A4**: Internal action dispatch (`schemas/` validation, RBAC + node scope, local tool class table, approval creation for mutate, signed `ActionEnvelope`, timeout, read audit) — *done* (`src/ops/envelope.rs`, `src/ops/dispatch.rs`, `tests/protocol_s2.rs`)
 - [x] **A5**: Approvals (`action_hash` binding, single-use, 10m expiry, DB-level state machine, re-auth for high-risk, self-approval rule, `GET /api/ops/approvals`, `POST /api/ops/approvals/{id}/decision`) — *done* (`src/ops/approvals.rs`, `src/api/ops.rs`)
 - [x] **A6**: Audit (`ops_audit` append-only triggers, hash chain, `GET /api/ops/audit`, `GET /api/ops/audit/verify`, redacted results) — *done* (`src/ops/audit.rs`, `src/api/ops.rs`)
-- [ ] **A7**: Redaction module (`secrets`, `tokens`, private keys, config passwords) with fake-secret corpus tests — *todo*
+- [x] **A7**: Redaction module (`secrets`, `tokens`, private keys, config passwords) with fake-secret corpus tests — *done* (`src/ops/redact.rs`, wired into `dispatch` & `audit`)
 - [ ] **A8**: Test-only mock WSS node and Stage A end-to-end tests — *todo*
 
 ### Stage B: Agent Runtime

@@ -15,6 +15,7 @@ use crate::{
     ops::{
         envelope::jcs,
         rbac::{evaluate_node_permission, has_any_ops_permission, OpsPerm},
+        redact::redact_str,
     },
 };
 
@@ -117,6 +118,7 @@ pub async fn append_audit(db: &SqlitePool, entry: NewAuditEntry<'_>) -> AppResul
             .unwrap_or_else(|| GENESIS_HASH.to_string());
 
     let ts = now_ms();
+    let clean_summary = redact_str(entry.summary);
     let hash = compute_audit_hash(
         &prev_hash,
         ts,
@@ -128,7 +130,7 @@ pub async fn append_audit(db: &SqlitePool, entry: NewAuditEntry<'_>) -> AppResul
         entry.approval_id,
         entry.event_type,
         entry.status,
-        entry.summary,
+        &clean_summary,
     );
 
     let res = sqlx::query(
@@ -145,7 +147,7 @@ pub async fn append_audit(db: &SqlitePool, entry: NewAuditEntry<'_>) -> AppResul
     .bind(entry.approval_id)
     .bind(entry.event_type)
     .bind(entry.status)
-    .bind(entry.summary)
+    .bind(&clean_summary)
     .bind(&prev_hash)
     .bind(&hash)
     .execute(&mut *tx)

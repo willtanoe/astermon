@@ -25,6 +25,7 @@ use crate::{
         },
         hub_keys::HubKeys,
         rbac::{require_node_permission, OpsPerm},
+        redact::redact_action_result,
         wss::{ActionResultPayload, NodeRegistry},
     },
 };
@@ -174,9 +175,11 @@ pub async fn execute_signed_envelope(
     let env_val = serde_json::to_value(&env)
         .map_err(|e| AppError::internal(format!("envelope serialize error: {e}")))?;
 
-    registry
+    let mut result = registry
         .send_action(node_id, &action_id, env_val, timeout)
-        .await
+        .await?;
+    redact_action_result(&mut result);
+    Ok(result)
 }
 
 async fn ensure_node_not_revoked(db: &SqlitePool, node_id: &str) -> AppResult<()> {
