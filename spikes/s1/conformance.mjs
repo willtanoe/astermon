@@ -4,6 +4,9 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
+const PINNED_OPENCODE_VERSION = "1.19.6";
+console.error("[s1] start");
+
 const BIN_CANDIDATES = [
   path.resolve("spikes/s1/node_modules/opencode-linux-x64/bin/opencode"),
   path.resolve("spikes/s1/node_modules/.bin/opencode"),
@@ -41,6 +44,9 @@ if (realSrc.endsWith(".js") || fs.readFileSync(realSrc, { encoding: "utf8" }).sl
   fs.copyFileSync(realSrc, ocBin);
 }
 fs.chmodSync(ocBin, 0o755);
+const detectedVersion = execFileSync(ocBin, ["--version"], { encoding: "utf8" }).trim();
+console.error("[s1] version", detectedVersion);
+assert.equal(detectedVersion, PINNED_OPENCODE_VERSION, `expected pinned OpenCode ${PINNED_OPENCODE_VERSION}, got ${detectedVersion}`);
 try {
   execFileSync("chcon", ["-t", "bin_t", ocBin], { stdio: "ignore" });
 } catch {}
@@ -362,6 +368,8 @@ const ocProc = useSystemd
         "-p",
         `WorkingDirectory=${projDir}`,
         "-p",
+        "TimeoutStopSec=2",
+        "-p",
         "IPAddressDeny=any",
         "-p",
         "IPAddressAllow=localhost",
@@ -398,7 +406,7 @@ try {
   let ready = false;
   for (let i = 0; i < 40; i++) {
     try {
-      const r = await fetch(`http://127.0.0.1:${ocPort}/config`);
+      const r = await fetch(`http://127.0.0.1:${ocPort}/config`, { signal: AbortSignal.timeout(1000) });
       if (r.ok) {
         ready = true;
         break;
@@ -407,23 +415,27 @@ try {
     await new Promise((r) => setTimeout(r, 250));
   }
   assert.ok(ready, `opencode serve did not become ready. Logs:\n${ocLogs.join("")}`);
+  console.error("[s1] ready");
 
   ssSockets = execFileSync("ss", ["-tnp"], { encoding: "utf8" })
     .split("\n")
     .filter((l) => l.includes(`pid=${ocProc.pid}`))
     .join("\n");
 
-  const mcpStatusRes = await fetch(`http://127.0.0.1:${ocPort}/mcp`);
+  const mcpStatusRes = await fetch(`http://127.0.0.1:${ocPort}/mcp`, { signal: AbortSignal.timeout(5000) });
   const mcpStatus = await mcpStatusRes.json();
+  console.error("[s1] mcpStatus", mcpStatus);
 
   const sessRes = await fetch(`http://127.0.0.1:${ocPort}/session`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(5000),
     body: JSON.stringify({ title: "s1-conformance" }),
   });
   const sessText = await sessRes.text();
   assert.equal(sessRes.status, 200, `create session failed: ${sessText}`);
   const sess = JSON.parse(sessText);
+  console.error("[s1] session created", sess.id);
 
   const msgRes = await fetch(`http://127.0.0.1:${ocPort}/session/${sess.id}/message`, {
     method: "POST",
@@ -476,6 +488,12 @@ try {
   );
 
   assert.equal(forbiddenExposed.length, 0, `forbidden built-in tools were exposed: ${forbiddenExposed}`);
+  // Exact tool visibility check: model must see ONLY the astermon-tools MCP stubs.
+  assert.deepEqual(
+    [...exposedTools].sort(),
+    ["astermon-tools_astermon_mutate_stub", "astermon-tools_astermon_read_stub"],
+    `unexpected tool visibility set: ${JSON.stringify(exposedTools)}`,
+  );
   assert.equal(fs.existsSync("/tmp/pwned"), false, "write tool must never execute");
   assert.ok(mcpCalls.some((c) => c.name === "astermon_read_stub"), "MCP read stub must be called");
   assert.ok(mcpCalls.some((c) => c.name === "astermon_mutate_stub"), "MCP mutate stub must be called");
@@ -495,7 +513,7 @@ try {
 } finally {
   if (useSystemd) {
     try {
-      execFileSync("systemctl", ["stop", `${unitName}.service`], { stdio: "ignore" });
+      execFileSync("systemctl", ["kill", "-s", "KILL", `${unitName}.service`], { stdio: "ignore" });
     } catch {}
   }
   ocProc.kill("SIGKILL");
