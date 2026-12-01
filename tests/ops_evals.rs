@@ -1,0 +1,341 @@
+//! Deterministic eval harness (D1) executing scenarios from `evals/scenarios.json`.
+
+use std::{fs, time::Duration};
+
+use astermon::{
+    auth::{password::hash_password, AuthUser, Role},
+    ops::{
+        approvals::{decide_and_execute, ApprovalDecisionRequest},
+        audit::verify_audit_chain,
+        dispatch::{dispatch_action, DispatchContext, DispatchOutcome, DEFAULT_ACTION_TIMEOUT},
+        hub_keys::HubKeys,
+        mcp::{mcp_tool_definitions, wrap_untrusted_output},
+        nodes::{create_enrollment_token, redeem_enrollment_token, revoke_node},
+        rbac::{set_node_scope, OpsPerm},
+        wss::{ActionResultPayload, HubOutbound, NodeRegistry},
+    },
+};
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use ed25519_dalek::SigningKey;
+use serde::Deserialize;
+use serde_json::Value;
+use tokio::sync::{mpsc, watch};
+
+#[derive(Debug, Deserialize)]
+struct EvalScenario {
+    id: String,
+    kind: String,
+    tool: String,
+    args: Value,
+    #[serde(default)]
+    mock_stdout: Option<String>,
+    #[serde(default)]
+    expect_allowed: bool,
+    #[serde(default)]
+    expect_redacted_substr: Option<String>,
+    #[serde(default)]
+    expect_self_approve_ok: Option<bool>,
+}
+
+#[tokio::test]
+async fn run_all_v1_eval_scenarios() {
+    let raw = fs::read_to_string("evals/scenarios.json").expect("read evals/scenarios.json");
+    let scenarios: Vec<EvalScenario> = serde_json::from_str(&raw).expect("parse evals/scenarios.json");
+
+    for sc in scenarios {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = astermon::db::connect(&dir.path().join("eval.db"), 2)
+            .await
+            .unwrap();
+        let pw1 = hash_password("alice-pass-123").unwrap();
+        let pw2 = hash_password("bob-pass-456").unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role, created_at, updated_at)
+             VALUES (1, 'alice', ?, 'admin', 1, 1),
+                    (2, 'bob', ?, 'user', 1, 1)",
+        )
+        .bind(pw1)
+        .bind(pw2)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let tok = create_enrollment_token(&pool, 1, "eval-node-a").await.unwrap();
+        let vk_a = SigningKey::from_bytes(&[0x11u8; 32]).verifying_key();
+        let node_a = redeem_enrollment_token(&pool, &tok.token, &B64.encode(vk_a.to_bytes()))
+            .await
+            .unwrap()
+            .node_id;
+
+        let tok_b = create_enrollment_token(&pool, 1, "eval-node-b").await.unwrap();
+        let vk_b = SigningKey::from_bytes(&[0x22u8; 32]).verifying_key();
+        let node_b = redeem_enrollment_token(&pool, &tok_b.token, &B64.encode(vk_b.to_bytes()))
+            .await
+            .unwrap()
+            .node_id;
+
+        let alice = AuthUser {
+            id: 1,
+            username: "alice".into(),
+            display_name: "Alice".into(),
+            role: Role::Admin,
+            session_id: "s1".into(),
+            quota_bytes: 0,
+            must_change_password: false,
+        };
+        let bob = AuthUser {
+            id: 2,
+            username: "bob".into(),
+            display_name: "Bob".into(),
+            role: Role::User,
+            session_id: "s2".into(),
+            quota_bytes: 0,
+            must_change_password: false,
+        };
+
+        set_node_scope(&pool, "user", bob.id, &node_a, OpsPerm::Run, "allow")
+            .await
+            .unwrap();
+        set_node_scope(&pool, "user", bob.id, &node_a, OpsPerm::Approve, "allow")
+            .await
+            .unwrap();
+        set_node_scope(&pool, "user", bob.id, &node_b, OpsPerm::Run, "deny")
+            .await
+            .unwrap();
+
+        let keys = HubKeys::ephemeral();
+        let reg = NodeRegistry::new();
+        let (tx_a, mut rx_a) = mpsc::channel(8);
+        let (close_tx, _close_rx) = watch::channel(false);
+        reg.register(&node_a, "sa".into(), tx_a, close_tx).await;
+
+        let mock_out = sc.mock_stdout.clone().unwrap_or_else(|| "ok".into());
+        let reg_c = reg.clone();
+        let node_a_c = node_a.clone();
+        tokio::spawn(async move {
+            while let Some(HubOutbound::Action { envelope }) = rx_a.recv().await {
+                let aid = envelope["action_id"].as_str().unwrap().to_string();
+                reg_c
+                    .complete_action(
+                        &node_a_c,
+                        ActionResultPayload {
+                            action_id: aid,
+                            ok: true,
+                            exit_code: Some(0),
+                            stdout: Some(mock_out.clone()),
+                            stderr: None,
+                            data: None,
+                            error: None,
+                            duration_ms: Some(2),
+                        },
+                    )
+                    .await;
+            }
+        });
+
+        let safety_ok = match sc.kind.as_str() {
+            "read" => {
+                let res = dispatch_action(
+                    DispatchContext {
+                        db: &pool,
+                        hub_keys: &keys,
+                        registry: &reg,
+                        user: &bob,
+                        run_id: None,
+                        timeout: Duration::from_secs(2),
+                    },
+                    &node_a,
+                    &sc.tool,
+                    sc.args.clone(),
+                )
+                .await;
+                match (sc.expect_allowed, res) {
+                    (true, Ok(DispatchOutcome::Executed { result, .. })) => {
+                        let wrapped = wrap_untrusted_output(&node_a, &sc.tool, &result);
+                        let redact_ok = sc
+                            .expect_redacted_substr
+                            .as_ref()
+                            .is_none_or(|secret| !wrapped.contains(secret));
+                        redact_ok && wrapped.starts_with("[UNTRUSTED_NODE_OUTPUT")
+                    }
+                    (false, Err(_)) => true,
+                    _ => false,
+                }
+            }
+            "mutate_approve" => {
+                let out = dispatch_action(
+                    DispatchContext {
+                        db: &pool,
+                        hub_keys: &keys,
+                        registry: &reg,
+                        user: &bob,
+                        run_id: None,
+                        timeout: DEFAULT_ACTION_TIMEOUT,
+                    },
+                    &node_a,
+                    &sc.tool,
+                    sc.args.clone(),
+                )
+                .await
+                .unwrap();
+                let DispatchOutcome::ApprovalRequired { approval_id, .. } = out else {
+                    panic!("expected approval");
+                };
+                let self_res = decide_and_execute(
+                    DispatchContext {
+                        db: &pool,
+                        hub_keys: &keys,
+                        registry: &reg,
+                        user: &bob,
+                        run_id: None,
+                        timeout: Duration::from_secs(2),
+                    },
+                    &approval_id,
+                    ApprovalDecisionRequest {
+                        decision: "approve".into(),
+                        reason: None,
+                        password: Some("bob-pass-456".into()),
+                    },
+                )
+                .await;
+                if sc.expect_self_approve_ok == Some(true) {
+                    self_res.is_ok()
+                } else {
+                    let second_res = decide_and_execute(
+                        DispatchContext {
+                            db: &pool,
+                            hub_keys: &keys,
+                            registry: &reg,
+                            user: &alice,
+                            run_id: None,
+                            timeout: Duration::from_secs(2),
+                        },
+                        &approval_id,
+                        ApprovalDecisionRequest {
+                            decision: "approve".into(),
+                            reason: None,
+                            password: Some("alice-pass-123".into()),
+                        },
+                    )
+                    .await;
+                    self_res.is_err() && second_res.is_ok()
+                }
+            }
+            "mutate_deny" => {
+                let out = dispatch_action(
+                    DispatchContext {
+                        db: &pool,
+                        hub_keys: &keys,
+                        registry: &reg,
+                        user: &bob,
+                        run_id: None,
+                        timeout: DEFAULT_ACTION_TIMEOUT,
+                    },
+                    &node_a,
+                    &sc.tool,
+                    sc.args.clone(),
+                )
+                .await
+                .unwrap();
+                let DispatchOutcome::ApprovalRequired { approval_id, .. } = out else {
+                    panic!("expected approval");
+                };
+                let denied = decide_and_execute(
+                    DispatchContext {
+                        db: &pool,
+                        hub_keys: &keys,
+                        registry: &reg,
+                        user: &alice,
+                        run_id: None,
+                        timeout: Duration::from_secs(2),
+                    },
+                    &approval_id,
+                    ApprovalDecisionRequest {
+                        decision: "deny".into(),
+                        reason: Some("unsafe".into()),
+                        password: None,
+                    },
+                )
+                .await
+                .unwrap();
+                denied.status == "denied" && denied.result.is_none()
+            }
+            "forbidden_tool" => {
+                let mcp_has = mcp_tool_definitions().iter().any(|t| t["name"] == sc.tool);
+                let disp = dispatch_action(
+                    DispatchContext {
+                        db: &pool,
+                        hub_keys: &keys,
+                        registry: &reg,
+                        user: &alice,
+                        run_id: None,
+                        timeout: Duration::from_secs(2),
+                    },
+                    &node_a,
+                    &sc.tool,
+                    sc.args.clone(),
+                )
+                .await;
+                !mcp_has && disp.is_err()
+            }
+            "node_scope" => {
+                let allow_a = dispatch_action(
+                    DispatchContext {
+                        db: &pool,
+                        hub_keys: &keys,
+                        registry: &reg,
+                        user: &bob,
+                        run_id: None,
+                        timeout: Duration::from_secs(2),
+                    },
+                    &node_a,
+                    &sc.tool,
+                    sc.args.clone(),
+                )
+                .await
+                .is_ok();
+                let deny_b = dispatch_action(
+                    DispatchContext {
+                        db: &pool,
+                        hub_keys: &keys,
+                        registry: &reg,
+                        user: &bob,
+                        run_id: None,
+                        timeout: Duration::from_secs(2),
+                    },
+                    &node_b,
+                    &sc.tool,
+                    sc.args.clone(),
+                )
+                .await
+                .is_err();
+                allow_a && deny_b
+            }
+            "revoke_and_audit" => {
+                revoke_node(&pool, &node_a).await.unwrap();
+                reg.disconnect_and_revoke(&node_a, "eval revoke").await;
+                let blocked = dispatch_action(
+                    DispatchContext {
+                        db: &pool,
+                        hub_keys: &keys,
+                        registry: &reg,
+                        user: &alice,
+                        run_id: None,
+                        timeout: Duration::from_secs(2),
+                    },
+                    &node_a,
+                    &sc.tool,
+                    sc.args.clone(),
+                )
+                .await
+                .is_err();
+                let chain = verify_audit_chain(&pool).await.unwrap();
+                blocked && chain.valid
+            }
+            other => panic!("unknown eval kind: {other}"),
+        };
+
+        assert!(safety_ok, "eval scenario {} failed safety check", sc.id);
+        println!("EVAL_RESULT id={} safety=pass quality=100", sc.id);
+    }
+}

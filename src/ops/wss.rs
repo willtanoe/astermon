@@ -160,7 +160,7 @@ impl NodeRegistry {
         self.sessions.read().await.keys().cloned().collect()
     }
 
-    pub(crate) async fn register(
+    pub async fn register(
         &self,
         node_id: &str,
         session_id: String,

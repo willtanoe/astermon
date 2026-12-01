@@ -48,7 +48,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **C7**: Frontend tests & manual QA checklist in `docs/FINAL-REPORT.md` — *done* (`frontend/tests/ops-ui.test.ts`, `docs/FINAL-REPORT.md`)
 
 ### Stage D: Eval & Hardening
-- [ ] **D1**: Eval harness (`evals/`) — *todo*
+- [x] **D1**: Eval harness (`evals/`) — *done* (`evals/run_evals.mjs`, `tests/ops_evals.rs`)
 - [ ] **D2**: 12 v1 scenarios — *todo*
 - [ ] **D3**: CI safety gate & quality score/trend tracking — *todo*
 - [ ] **D4**: Threat verification (`T1`–`T10`) — *todo*
