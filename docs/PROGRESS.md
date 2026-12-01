@@ -7,6 +7,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - `jsonschema` (`default-features = false`): shared JSON Schema Draft-07 validation against `schemas/` (moved from dev-dependencies to dependencies in Stage A).
 - `serde_json_canonicalizer`: RFC 8785 JCS canonicalization for `ActionEnvelope` and `ops_audit` hash chain (moved from dev-dependencies to dependencies in Stage A).
 - `ed25519-dalek`: Ed25519 signing/verification for `ActionEnvelope` and node WSS challenge-response (moved from dev-dependencies to dependencies in Stage A).
+- `tokio-tungstenite` (`dev-dependencies` only): test-only mock WSS node client in `tests/ops_stage_a_e2e.rs`.
 
 ## Spec Defaults Used for Open Items
 - **Agent runtime architecture:** Rust control plane + OpenCode `1.19.6` unprivileged sidecar (`IPAddressDeny=any`, `IPAddressAllow=localhost`).
@@ -25,7 +26,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **A5**: Approvals (`action_hash` binding, single-use, 10m expiry, DB-level state machine, re-auth for high-risk, self-approval rule, `GET /api/ops/approvals`, `POST /api/ops/approvals/{id}/decision`) — *done* (`src/ops/approvals.rs`, `src/api/ops.rs`)
 - [x] **A6**: Audit (`ops_audit` append-only triggers, hash chain, `GET /api/ops/audit`, `GET /api/ops/audit/verify`, redacted results) — *done* (`src/ops/audit.rs`, `src/api/ops.rs`)
 - [x] **A7**: Redaction module (`secrets`, `tokens`, private keys, config passwords) with fake-secret corpus tests — *done* (`src/ops/redact.rs`, wired into `dispatch` & `audit`)
-- [ ] **A8**: Test-only mock WSS node and Stage A end-to-end tests — *todo*
+- [x] **A8**: Test-only mock WSS node and Stage A end-to-end tests — *done* (`tests/ops_stage_a_e2e.rs`)
 
 ### Stage B: Agent Runtime
 - [ ] **B1**: Migrations `ops_runs`, `ops_steps`, `push_subscriptions` and models — *todo*

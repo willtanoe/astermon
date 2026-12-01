@@ -166,6 +166,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-stream",
+ "tokio-tungstenite",
  "toml",
  "tower",
  "tower-http",

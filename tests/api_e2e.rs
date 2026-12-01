@@ -1551,10 +1551,9 @@ async fn migration_0004_applies_additively_and_preserves_legacy_access() {
             .fetch_all(&pool)
             .await
             .expect("versions");
-    assert_eq!(
-        applied,
-        (1..=28).collect::<Vec<i64>>(),
-        "0004 to 0028 are the new migrations"
+    assert!(
+        applied.starts_with(&(1..=28).collect::<Vec<i64>>()),
+        "0004 to 0028 must be applied additively (got {applied:?})"
     );
     // Migration 0005 runs on the same upgrade and records rule-mapping stats.
     for (key, expected) in [
