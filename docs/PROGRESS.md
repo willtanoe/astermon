@@ -56,4 +56,4 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **D6**: Operator runbook & architecture README — *done* (`docs/OPS-RUNBOOK.md`, `README.md`)
 
 ### Final
-- [ ] **FINAL**: Complete `docs/FINAL-REPORT.md` and push `main` — *todo*
+- [x] **FINAL**: Complete `docs/FINAL-REPORT.md` and push `main` — *done* (`docs/FINAL-REPORT.md`)

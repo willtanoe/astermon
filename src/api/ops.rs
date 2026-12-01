@@ -67,7 +67,7 @@ async fn create_enrollment_token(
         state.ops_enroll_limiter.check(&user.id.to_string())
     {
         return Err(AppError::TooManyRequests {
-            message: "enrollment token rate limit exceeded".into(),
+            message: "enrollment token rate limit exceeded",
             retry_after_secs,
         });
     }
@@ -181,7 +181,7 @@ async fn start_run(
         state.ops_run_limiter.check(&user.id.to_string())
     {
         return Err(AppError::TooManyRequests {
-            message: "ops run rate limit exceeded".into(),
+            message: "ops run rate limit exceeded",
             retry_after_secs,
         });
     }
