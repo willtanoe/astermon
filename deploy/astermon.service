@@ -22,6 +22,8 @@ WorkingDirectory=/var/lib/astermon
 Environment=ASTERMON_CONFIG=/etc/astermon/astermon.toml
 # Optional operator overrides (ASTERMON_* variables, mode 0600 root:astermon).
 EnvironmentFile=-/etc/astermon/astermon.env
+# Root-only LLM provider key file (read by systemd as root before privilege drop).
+EnvironmentFile=-/etc/astermon/llm.env
 
 # The configuration file must exist before the service starts. The installer
 # creates it; if you delete it, systemd will report a failed unit instead of

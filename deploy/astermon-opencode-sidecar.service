@@ -9,6 +9,11 @@ User=astermon-agent
 Group=astermon-agent
 WorkingDirectory=/var/lib/astermon-agent
 ExecStart=/usr/local/bin/opencode serve --pure --hostname 127.0.0.1 --port 4096
+Environment=HOME=/var/lib/astermon-agent
+Environment=XDG_DATA_HOME=/var/lib/astermon-agent/.local/share
+Environment=XDG_CONFIG_HOME=/var/lib/astermon-agent/.config
+Environment=XDG_CACHE_HOME=/var/lib/astermon-agent/.cache
+Environment=XDG_STATE_HOME=/var/lib/astermon-agent/.local/state
 Environment=OPENCODE_DISABLE_MODELS_FETCH=true
 Environment=OPENCODE_DISABLE_AUTOUPDATE=true
 Environment=OPENCODE_DISABLE_LSP_DOWNLOAD=true
