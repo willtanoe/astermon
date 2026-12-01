@@ -2572,3 +2572,177 @@ async fn sse_events_enforce_app_level_policy() {
         "restored app receives monitor events: {seen}"
     );
 }
+
+#[tokio::test]
+async fn effective_access_matches_api_decisions_for_every_account() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    for name in ["ada", "ben", "cara", "dina"] {
+        server.create_user(name, USER_PASSWORD, Role::User).await;
+    }
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+    let ada = server.login("ada", USER_PASSWORD).await;
+    let ben = server.login("ben", USER_PASSWORD).await;
+    let cara = server.login("cara", USER_PASSWORD).await;
+    let dina = server.login("dina", USER_PASSWORD).await;
+
+    astermon::access::set_app_installed(&server.state.db, "agent", true)
+        .await
+        .unwrap();
+
+    // Group member (ada): granted agent; denied user (cara): denied monitor & logs.
+    let (status, _, _) = server
+        .request(
+            "POST",
+            "/api/groups",
+            Some(json!({
+                "name": "Agent Operators",
+                "members": [ada.user_id],
+                "appRules": [{"appId": "agent", "rule": "allow"}]
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = server
+        .request(
+            "POST",
+            "/api/groups",
+            Some(json!({
+                "name": "Restricted Viewers",
+                "members": [cara.user_id],
+                "appRules": [
+                    {"appId": "monitor", "rule": "none"},
+                    {"appId": "logs", "rule": "none"}
+                ]
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Direct-policy user (ben): monitor denied directly, agent allowed directly.
+    let (status, _, _) = server
+        .request(
+            "PUT",
+            &format!("/api/users/{}/access-rules", ben.user_id),
+            Some(json!({
+                "appRules": [
+                    {"appId": "monitor", "rule": "none"},
+                    {"appId": "agent", "rule": "allow"}
+                ]
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Disabled user (dina): deactivated after login.
+    let (status, _, _) = server
+        .request(
+            "PATCH",
+            &format!("/api/users/{}", dina.user_id),
+            Some(json!({"active": false})),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    for (label, session, is_admin, is_active) in [
+        ("admin", &admin, true, true),
+        ("ada", &ada, false, true),
+        ("ben", &ben, false, true),
+        ("cara", &cara, false, true),
+        ("dina", &dina, false, false),
+    ] {
+        let review = effective_access_for(&server, &admin, session.user_id).await;
+        let apps = review["apps"].as_array().unwrap();
+        assert_eq!(apps.len(), 4, "{label}: {review}");
+
+        let auth_user = astermon::auth::AuthUser {
+            id: session.user_id,
+            username: label.into(),
+            display_name: label.into(),
+            role: if is_admin { Role::Admin } else { Role::User },
+            quota_bytes: 0,
+            must_change_password: false,
+            session_id: String::new(),
+        };
+
+        for entry in apps {
+            let app_id = entry["appId"].as_str().unwrap();
+            let allowed = entry["allowed"].as_bool().unwrap();
+            let decided = astermon::access::app_access(&server.state.db, &auth_user, app_id)
+                .await
+                .unwrap();
+            assert_eq!(
+                allowed, decided.allowed,
+                "{label} {app_id} effective-access vs app_access"
+            );
+
+            match app_id {
+                "monitor" => {
+                    let (status, _, _) = server
+                        .request("GET", "/api/monitor/snapshot", None, session.headers())
+                        .await;
+                    let expected = if !is_active {
+                        StatusCode::UNAUTHORIZED
+                    } else if allowed {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::FORBIDDEN
+                    };
+                    assert_eq!(status, expected, "{label} monitor");
+                }
+                "logs" => {
+                    let (status, _, _) = server
+                        .request("GET", "/api/logs", None, session.headers())
+                        .await;
+                    let expected = if !is_active {
+                        StatusCode::UNAUTHORIZED
+                    } else if allowed {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::FORBIDDEN
+                    };
+                    assert_eq!(status, expected, "{label} logs");
+                }
+                "controlpanel" => {
+                    // controlpanel is always allowed for active accounts; admin
+                    // endpoints stay role-gated.
+                    assert!(allowed, "{label} controlpanel always allowed in policy");
+                    let (me_status, _, _) = server
+                        .request("GET", "/api/auth/me", None, session.headers())
+                        .await;
+                    assert_eq!(
+                        me_status,
+                        if is_active {
+                            StatusCode::OK
+                        } else {
+                            StatusCode::UNAUTHORIZED
+                        },
+                        "{label} /api/auth/me"
+                    );
+                    let (users_status, _, _) = server
+                        .request("GET", "/api/users", None, session.headers())
+                        .await;
+                    let expected_users = if !is_active {
+                        StatusCode::UNAUTHORIZED
+                    } else if is_admin {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::FORBIDDEN
+                    };
+                    assert_eq!(users_status, expected_users, "{label} /api/users");
+                }
+                "agent" => {
+                    let expected_allowed = matches!(label, "admin" | "ada" | "ben");
+                    assert_eq!(allowed, expected_allowed, "{label} agent");
+                }
+                other => panic!("unexpected app {other}"),
+            }
+        }
+    }
+}
