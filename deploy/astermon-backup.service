@@ -5,7 +5,7 @@ After=local-fs.target
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -eu -c 'out=$(/usr/local/bin/astermon backup-db --keep 14); if [ -n "${ASTERMON_BACKUP_AGE_RECIPIENT:-}" ]; then age -r "$ASTERMON_BACKUP_AGE_RECIPIENT" -o "${out}.age.tmp" "$out"; chmod 0600 "${out}.age.tmp"; mv -f "${out}.age.tmp" "${out}.age"; rm -f "$out"; ls -1t "$(dirname "$out")"/astermon-db-*.sqlite.age 2>/dev/null | tail -n +15 | xargs -r rm -f --; fi'
+ExecStart=/bin/sh -eu -c 'out=$(/usr/local/bin/astermon backup-db --keep 14); if [ -n "${ASTERMON_BACKUP_AGE_RECIPIENT:-}" ]; then if ! command -v age >/dev/null 2>&1; then echo "astermon-backup: ASTERMON_BACKUP_AGE_RECIPIENT is set, but age binary was not found in PATH; keeping plaintext backup at $out" >&2; exit 1; fi; if ! age -r "$ASTERMON_BACKUP_AGE_RECIPIENT" -o "${out}.age.tmp" "$out"; then rm -f -- "${out}.age.tmp"; echo "astermon-backup: age encryption failed; keeping plaintext backup at $out" >&2; exit 1; fi; chmod 0600 "${out}.age.tmp"; mv -f -- "${out}.age.tmp" "${out}.age"; rm -f -- "$out"; ls -1t "$(dirname "$out")"/astermon-db-*.sqlite.age 2>/dev/null | tail -n +15 | xargs -r rm -f --; fi'
 
 User=astermon
 Group=astermon

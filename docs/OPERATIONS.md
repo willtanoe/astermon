@@ -102,7 +102,20 @@ To encrypt automated backups on disk before copying them off-host, set `ASTERMON
 ASTERMON_BACKUP_AGE_RECIPIENT=age1examplepublickey...
 ```
 
-When `ASTERMON_BACKUP_AGE_RECIPIENT` is set (and `age` is installed), `astermon-backup.service` encrypts each snapshot to `astermon-db-YYYYMMDD-HHMMSS.sqlite.age` (mode `0600`), removes the unencrypted `.sqlite` file, and retains the newest 14 `.sqlite.age` files. Keep the corresponding `age` private key off-host.
+When `ASTERMON_BACKUP_AGE_RECIPIENT` is set and `age` is installed, `astermon-backup.service` encrypts each snapshot to `astermon-db-YYYYMMDD-HHMMSS.sqlite.age` (mode `0600`), removes the unencrypted `.sqlite` file, and retains the newest 14 `.sqlite.age` files. If `age` is missing or encryption fails, the unit logs an error, preserves the plaintext `.sqlite` backup, and exits non-zero. Keep the corresponding `age` private key off-host.
+
+Manual verification of encrypted backup success and failure paths:
+
+```bash
+# Success path (with valid recipient in /etc/astermon/astermon.env)
+sudo systemctl start astermon-backup.service
+sudo ls -la /var/lib/astermon/backups/*.sqlite.age
+
+# Failure path (temporarily set an invalid recipient in /etc/astermon/astermon.env)
+# astermon-backup.service must fail (non-zero exit), log an error, and keep the .sqlite file:
+sudo systemctl start astermon-backup.service || sudo journalctl -u astermon-backup.service -n 20 --no-pager
+sudo ls -la /var/lib/astermon/backups/*.sqlite
+```
 
 If you encrypt during offsite transfer instead (or include `/etc/astermon/astermon.toml` and `/var/lib/astermon/secret.key`):
 
