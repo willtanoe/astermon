@@ -4,6 +4,7 @@ use std::{convert::Infallible, time::Duration};
 
 use axum::{
     extract::{Path, Query, State},
+    http::HeaderMap,
     response::sse::{Event as SseEvent, KeepAlive, Sse},
     routing::{get, post},
     Json, Router,
@@ -20,6 +21,7 @@ use crate::{
         audit::{self, AuditQuery},
         dispatch::{DispatchContext, DEFAULT_ACTION_TIMEOUT},
         nodes,
+        push::{self, PushSubscribeRequest, PushUnsubscribeRequest},
         rbac::{has_any_ops_permission, require_node_permission, OpsPerm},
         run_engine::StartRunRequest,
         runs::{self, RunStatus},
@@ -40,6 +42,11 @@ pub fn routes() -> Router<AppState> {
         .route("/api/ops/runs/{id}", get(get_run))
         .route("/api/ops/runs/{id}/cancel", post(cancel_run))
         .route("/api/ops/runs/{id}/events", get(run_events_sse))
+        .route("/api/ops/push/vapid-public-key", get(push_vapid_key))
+        .route(
+            "/api/ops/push/subscribe",
+            post(push_subscribe).delete(push_unsubscribe),
+        )
 }
 
 #[derive(Debug, Deserialize)]
@@ -262,4 +269,41 @@ fn async_stream_channel(
         }
     });
     tokio_stream::wrappers::ReceiverStream::new(rx_out)
+}
+
+async fn push_vapid_key(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    if !has_any_ops_permission(&state.db, &user, OpsPerm::Approve).await? {
+        return Err(AppError::Forbidden("missing ops.approve permission"));
+    }
+    let key = push::vapid_public_key();
+    Ok(Json(json!({
+        "configured": key.is_some(),
+        "publicKey": key,
+    })))
+}
+
+async fn push_subscribe(
+    State(state): State<AppState>,
+    user: AuthUser,
+    headers: HeaderMap,
+    Json(req): Json<PushSubscribeRequest>,
+) -> AppResult<Json<Value>> {
+    if !has_any_ops_permission(&state.db, &user, OpsPerm::Approve).await? {
+        return Err(AppError::Forbidden("missing ops.approve permission"));
+    }
+    let ua = headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let sub = push::upsert_subscription(&state.db, user.id, req, ua).await?;
+    Ok(Json(json!({ "subscription": sub })))
+}
+
+async fn push_unsubscribe(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<PushUnsubscribeRequest>,
+) -> AppResult<Json<Value>> {
+    push::delete_subscription(&state.db, user.id, &req.endpoint).await?;
+    Ok(Json(json!({ "ok": true })))
 }

@@ -35,7 +35,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **B4**: Sidecar supervisor & hardened systemd unit template + CI tool visibility & version pin test — *done* (`src/ops/sidecar.rs`, `deploy/astermon-opencode-sidecar.service`)
 - [x] **B5**: Run engine & API (`POST /api/ops/runs`, `GET /api/ops/runs/{id}/events`, `POST /api/ops/runs/{id}/cancel`, pause clock on approval, reconnect/resume) — *done* (`src/ops/run_engine.rs`, `src/api/ops.rs`)
 - [x] **B6**: Versioned system prompt file recorded per run — *done* (`prompts/ops-agent-v1.md`, `src/ops/prompt.rs`)
-- [ ] **B7**: Web Push subscribe endpoint & pending-approval notification (node, tool, args summary only) — *todo*
+- [x] **B7**: Web Push subscribe endpoint & pending-approval notification (node, tool, args summary only) — *done* (`src/ops/push.rs`, `src/api/ops.rs`)
 - [ ] **B8**: End-to-end runtime tests with mock provider & mock node — *todo*
 
 ### Stage C: UI

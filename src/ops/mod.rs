@@ -9,6 +9,7 @@ pub mod llm_proxy;
 pub mod mcp;
 pub mod nodes;
 pub mod prompt;
+pub mod push;
 pub mod rbac;
 pub mod redact;
 pub mod run_engine;

@@ -399,6 +399,18 @@ async fn execute_mcp_tool(
                     "expiresAt": expires_at,
                 }),
             );
+            let risk_str = match risk_level {
+                crate::ops::envelope::RiskLevel::Low => "low",
+                crate::ops::envelope::RiskLevel::High => "high",
+            };
+            let payload = crate::ops::push::build_pending_approval_payload(
+                &approval_id,
+                &binding.node_id,
+                tool,
+                &args,
+                risk_str,
+            );
+            state.events.publish("ops.approval", payload);
 
             // Wait up to 10m + 5s for the human approval decision.
             let decision = tokio::time::timeout(Duration::from_secs(605), rx).await;
