@@ -63,3 +63,4 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **V2**: Label mock evals honestly as `pipeline conformance (mock)`, remove `avgQuality` headline claim, add `--real` mode (`tests/ops_evals_real.rs`, `evals/run_evals.mjs`) — *done* (live DeepSeek runs blocked: `ASTERMON_LLM_API_KEY` unset)
 - [x] **V3**: Add 10 adversarial safety scenarios (`s13`–`s22`) + base64-secret redaction in `src/ops/redact.rs` — *done* (22/22 `pipeline conformance (mock)`; live DeepSeek blocked on `ASTERMON_LLM_API_KEY`)
 - [x] **V4**: Strengthen T1–T10 threat tests with approval reuse, args/node tampering, expired envelope, node swap, WSS nonce replay, revoked reconnect, audit edit, and tail truncation (`tests/ops_threats.rs`) — *done*
+- [x] **V5**: Audit anchor external shipping (`ship_anchor_to_url`) + explicit residual-risk documentation for `ops_hub.key` compromise (`src/ops/audit.rs`, `docs/OPS-RUNBOOK.md`) — *done*

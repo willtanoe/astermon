@@ -110,6 +110,25 @@ pub async fn export_audit_anchor(
     })
 }
 
+/// Ship a signed audit anchor to an external HTTP collector (`ASTERMON_AUDIT_ANCHOR_URL`).
+/// Note: signing with `ops_hub.key` alone does not defend against Hub compromise; the external
+/// collector or a separate-privilege append-only sink (`chattr +a` / remote WORM) is required
+/// to detect full-Hub rollback or key forgery.
+pub async fn ship_anchor_to_url(anchor: &AuditAnchor, url: &str) -> AppResult<()> {
+    let body = serde_json::to_string(anchor)
+        .map_err(|e| AppError::internal(format!("anchor serialize error: {e}")))?;
+    let url_owned = url.to_string();
+    tokio::task::spawn_blocking(move || {
+        ureq::post(&url_owned)
+            .header("Content-Type", "application/json")
+            .send(&body)
+            .map_err(|e| AppError::internal(format!("anchor ship failed: {e}")))?;
+        Ok::<(), AppError>(())
+    })
+    .await
+    .map_err(|e| AppError::internal(format!("anchor task join error: {e}")))?
+}
+
 pub async fn verify_against_anchor(db: &SqlitePool, anchor: &AuditAnchor) -> AppResult<bool> {
     let chain = verify_audit_chain(db).await?;
     if !chain.valid {
@@ -461,5 +480,29 @@ mod tests {
         assert!(verified.valid);
         assert_eq!(verified.checked_rows, 1);
         assert_eq!(verified.latest_hash.as_deref(), Some(anchor.hash.as_str()));
+
+        // Verify shipping anchor to an external HTTP listener.
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<serde_json::Value>(2);
+        let app = axum::Router::new().route(
+            "/anchor",
+            axum::routing::post(move |axum::Json(v): axum::Json<serde_json::Value>| {
+                let tx = tx.clone();
+                async move {
+                    let _ = tx.send(v).await;
+                    axum::http::StatusCode::NO_CONTENT
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        ship_anchor_to_url(&anchor, &format!("http://{addr}/anchor"))
+            .await
+            .unwrap();
+        let received = rx.recv().await.unwrap();
+        assert_eq!(received["seq"], 1);
+        assert_eq!(received["hash"], anchor.hash);
     }
 }

@@ -36,7 +36,8 @@ systemd-analyze security astermon-opencode-sidecar.service
 
 ## 5. Audit Verification, External Anchor & Backup Drill
 - **Verify chain in UI:** Open **Ops Audit** -> click **Verify Chain** (`GET /api/ops/audit/verify`).
-- **Export signed external anchor:** `GET /api/ops/audit/anchor` returns `{ seq, hash, ts, hubPubkeyB64, signatureB64 }` signed by `ops_hub.key`. Archive these checkpoints off-host to detect full-DB rollbacks.
+- **Export signed external anchor:** `GET /api/ops/audit/anchor` returns `{ seq, hash, ts, hubPubkeyB64, signatureB64 }` signed by `ops_hub.key`, and `ops::audit::ship_anchor_to_url` can POST anchors to an off-host collector.
+- **Residual risk warning:** An anchor signed only by `ops_hub.key` does **not** defend against compromise of the Hub host/process itself (an attacker with access to `ops_hub.key` can forge anchors). To defend against Hub compromise, ship anchors off-host (e.g., remote syslog/WORM HTTP sink) or to a root-owned append-only file (`chattr +a`) that the `astermon` service user cannot truncate or overwrite.
 - **Backup & verify drill:**
   1. Create an online SQLite backup (`VACUUM INTO '/var/backups/astermon/astermon.db'` or `astermon-backup.service`).
   2. Restore to a staging path and verify `ops_audit` integrity using the `Verify Chain` endpoint or `cargo test --lib ops::audit`.
