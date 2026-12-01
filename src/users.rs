@@ -70,8 +70,6 @@ pub struct InitialAccess {
     pub active: bool,
     pub must_change_password: bool,
     pub group_ids: Vec<i64>,
-    /// `(share_id, rule)` pairs; `inherit` rules are skipped.
-    pub folder_rules: Vec<(String, String)>,
     /// `(app_id, rule)` pairs; `inherit` rules are skipped.
     pub app_rules: Vec<(String, String)>,
 }
@@ -82,7 +80,6 @@ impl Default for InitialAccess {
             active: true,
             must_change_password: false,
             group_ids: Vec::new(),
-            folder_rules: Vec::new(),
             app_rules: Vec::new(),
         }
     }
@@ -186,18 +183,6 @@ pub async fn create_with_access(
             .execute(&mut *tx)
             .await
             .map_err(|e| missing_reference(e, "a selected group no longer exists"))?;
-    }
-    for (share_id, rule) in initial.folder_rules.iter().filter(|(_, r)| r != "inherit") {
-        sqlx::query(
-            "INSERT OR REPLACE INTO user_folder_rules (user_id, share_id, rule, updated_at) VALUES (?, ?, ?, ?)",
-        )
-        .bind(id)
-        .bind(share_id)
-        .bind(rule)
-        .bind(now)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| missing_reference(e, "a selected shared folder no longer exists"))?;
     }
     for (app_id, rule) in initial.app_rules.iter().filter(|(_, r)| r != "inherit") {
         sqlx::query(

@@ -215,16 +215,7 @@ async fn deliverable(
     user: &AuthUser,
     event: crate::events::Event,
 ) -> Option<Event> {
-    let in_scope = match event.scope.share_id() {
-        // Shared-folder events reach whoever may read the folder *now*
-        // (administrators included), decided by the same cached,
-        // generation-aware evaluator that guards the File Station API.
-        Some(share_id) => access::folder_access_by_id(db, user, share_id)
-            .await
-            .map(|access| access.allowed())
-            .unwrap_or(false),
-        None => event.scope.allows(user.id, user.is_admin()),
-    };
+    let in_scope = event.scope.share_id().is_none() && event.scope.allows(user.id, user.is_admin());
     if !in_scope {
         return None;
     }

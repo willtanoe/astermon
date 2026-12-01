@@ -56,13 +56,6 @@ export interface GroupMember {
   active?: boolean;
 }
 
-export interface GroupFolderRule {
-  shareName: string;
-  /** Stable share id when the server exposes one (rule writes keep the name). */
-  shareId?: string;
-  rule: FolderRule;
-}
-
 export interface GroupAppRule {
   appId: string;
   rule: AppRule;
@@ -73,23 +66,13 @@ export interface GroupSummary {
   name: string;
   description: string;
   memberCount: number;
-  folderRuleCount: number;
   appRuleCount: number;
   createdAt: number;
   updatedAt: number;
-  /** The group's shared workspace folder, when on. */
-  workspace?: GroupWorkspace | null;
-}
-
-export interface GroupWorkspace {
-  shareId: string;
-  shareName: string;
-  path: string;
 }
 
 export interface GroupDetail extends GroupSummary {
   members: GroupMember[];
-  folderRules: GroupFolderRule[];
   appRules: GroupAppRule[];
 }
 
@@ -97,10 +80,7 @@ export interface GroupInput {
   name: string;
   description?: string;
   members?: number[];
-  folderRules?: GroupFolderRule[];
   appRules?: GroupAppRule[];
-  /** Turn the shared workspace on or off (absent: as it is). */
-  sharedWorkspace?: boolean;
 }
 
 export interface UserGroupsResponse {
@@ -109,7 +89,6 @@ export interface UserGroupsResponse {
 }
 
 export interface AccessRules {
-  folderRules: GroupFolderRule[];
   appRules: GroupAppRule[];
 }
 
@@ -120,23 +99,6 @@ export interface AccessRuleSource {
   rule: string;
   /** Some backends use `kind` instead of `type`. */
   kind?: "direct" | "group";
-}
-
-export type FolderLevel = "none" | "read" | "write" | "admin" | null;
-
-export interface EffectiveFolderAccess {
-  shareId?: string;
-  shareName: string;
-  path?: string;
-  /** null/absent means No Access. */
-  level: FolderLevel;
-  sources: AccessRuleSource[];
-  fallback?: string | null;
-  /** Server-computed explicit-deny conflict (F13). */
-  conflict?: {
-    deniedBy: AccessRuleSource[];
-    overriddenGrants: AccessRuleSource[];
-  } | null;
 }
 
 export interface EffectiveAppAccess {
@@ -151,10 +113,7 @@ export interface EffectiveAppAccess {
 export interface EffectiveAccess {
   user?: User;
   groups?: GroupRef[];
-  folders: EffectiveFolderAccess[];
   apps: EffectiveAppAccess[];
-  /** Pagination/filter metadata when the server supports F13 query params. */
-  foldersTotal?: number;
   page?: number;
   perPage?: number;
 }
@@ -162,7 +121,7 @@ export interface EffectiveAccess {
 /** GET /api/groups/{id}/impact — effect of deleting the group (F12). */
 export interface GroupImpactChange {
   resource: string;
-  kind: "folder" | "app";
+  kind: "app";
   before?: string | boolean | null;
   after?: string | boolean | null;
 }
@@ -172,14 +131,12 @@ export interface GroupImpactUser {
   username: string;
   displayName?: string;
   changes?: GroupImpactChange[];
-  /** Alternate shape: before/after maps of folder and app decisions. */
-  before?: { folders?: Record<string, string>; apps?: Record<string, boolean | null> };
-  after?: { folders?: Record<string, string>; apps?: Record<string, boolean | null> };
+  before?: { apps?: Record<string, boolean | null> };
+  after?: { apps?: Record<string, boolean | null> };
 }
 
 export interface GroupImpact {
   members: number;
-  folderRules: number;
   appRules: number;
   users: GroupImpactUser[];
   truncated?: boolean;

@@ -23,8 +23,6 @@ pub fn app_for_path(path: &str) -> Option<&'static str> {
         Some("logs")
     } else if path == "/api/users"
         || path.starts_with("/api/users/")
-        || path == "/api/shares"
-        || path.starts_with("/api/shares/")
         || path == "/api/settings"
         || path.starts_with("/api/settings/")
         || path == "/api/groups"
@@ -97,7 +95,6 @@ mod tests {
             Some("agent")
         );
         assert_eq!(app_for_path("/api/aix"), None);
-        assert_eq!(app_for_path("/api/shares/team"), Some("controlpanel"));
         // Own profile, appearance, events and access helpers are not gated here.
         assert_eq!(app_for_path("/api/auth/me"), None);
         assert_eq!(app_for_path("/api/appearance"), None);

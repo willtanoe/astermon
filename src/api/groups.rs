@@ -17,7 +17,7 @@ use serde_json::json;
 use sqlx::Row;
 
 use crate::{
-    access::{self, AppRule, FolderRule, GroupRef},
+    access::{self, AppRule, GroupRef},
     audit::{self, AuditLog},
     auth::{AdminUser, AuthUser, ClientIp},
     db,
@@ -61,23 +61,9 @@ pub struct GroupSummary {
     pub name: String,
     pub description: String,
     pub member_count: i64,
-    pub folder_rule_count: i64,
     pub app_rule_count: i64,
     pub created_at: i64,
     pub updated_at: i64,
-    /// The group's shared workspace, when on.
-    pub workspace: Option<GroupWorkspace>,
-}
-
-/// A group's shared workspace: a shared folder every member reads and
-/// writes (`/shared/<name>`), shown first in their File Station and as the
-/// group's space in AI Agent.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct GroupWorkspace {
-    pub share_id: String,
-    pub share_name: String,
-    pub path: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -86,14 +72,6 @@ pub struct GroupMemberDto {
     pub user_id: i64,
     pub username: String,
     pub display_name: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderRuleDto {
-    pub share_id: String,
-    pub share_name: String,
-    pub rule: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -109,7 +87,6 @@ pub struct GroupDetail {
     #[serde(flatten)]
     pub summary: GroupSummary,
     pub members: Vec<GroupMemberDto>,
-    pub folder_rules: Vec<FolderRuleDto>,
     pub app_rules: Vec<AppRuleDto>,
 }
 
@@ -120,19 +97,6 @@ pub struct GroupPage {
     pub page: i64,
     pub per_page: i64,
     pub total: i64,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderRuleInput {
-    /// Legacy/display identity; still accepted and returned for clients.
-    #[serde(default)]
-    pub share_name: String,
-    /// Stable share id (preferred when present).
-    #[serde(default)]
-    pub share_id: Option<String>,
-    #[serde(default)]
-    pub rule: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -152,12 +116,7 @@ pub struct GroupInput {
     #[serde(default)]
     pub members: Option<Vec<i64>>,
     #[serde(default)]
-    pub folder_rules: Option<Vec<FolderRuleInput>>,
-    #[serde(default)]
     pub app_rules: Option<Vec<AppRuleInput>>,
-    /// Turn the shared workspace on or off (absent: as it is).
-    #[serde(default)]
-    pub shared_workspace: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -180,15 +139,12 @@ pub struct SetUserGroupsInput {
 #[serde(rename_all = "camelCase")]
 pub struct AccessRulesInput {
     #[serde(default)]
-    pub folder_rules: Vec<FolderRuleInput>,
-    #[serde(default)]
     pub app_rules: Vec<AppRuleInput>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccessRulesDto {
-    pub folder_rules: Vec<FolderRuleDto>,
     pub app_rules: Vec<AppRuleDto>,
 }
 
@@ -310,82 +266,6 @@ pub(crate) async fn validate_group_ids(
     Ok(ids)
 }
 
-pub(crate) async fn validate_folder_rules(
-    pool: &sqlx::SqlitePool,
-    rules: &[FolderRuleInput],
-) -> AppResult<Vec<FolderRuleDto>> {
-    if rules.len() > MAX_RULES {
-        return Err(AppError::bad_request("too many shared-folder rules"));
-    }
-    // Deduplicate by stable share id; the last rule for a share wins (same
-    // behaviour as before, but keyed by id so a rename cannot split a rule).
-    let mut merged: BTreeMap<String, (String, String)> = BTreeMap::new();
-    for input in rules {
-        let rule = FolderRule::parse(&input.rule).ok_or_else(|| {
-            AppError::bad_request(format!(
-                "invalid folder rule {:?}; expected inherit, none, read or write",
-                input.rule
-            ))
-        })?;
-        let share_id = match input
-            .share_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-        {
-            // Prefer the stable id when the client supplies it.
-            Some(share_id) => {
-                let exists: Option<(String, String)> =
-                    sqlx::query_as("SELECT id, name FROM shares WHERE id = ?")
-                        .bind(share_id)
-                        .fetch_optional(pool)
-                        .await?;
-                exists
-                    .ok_or_else(|| {
-                        AppError::bad_request(format!("unknown shared folder id {share_id:?}"))
-                    })?
-                    .0
-            }
-            None => {
-                let share_name = input.share_name.trim();
-                if share_name.is_empty() {
-                    return Err(AppError::bad_request("shareName or shareId is required"));
-                }
-                let exists: Option<(String, String)> =
-                    sqlx::query_as("SELECT id, name FROM shares WHERE name = ? COLLATE NOCASE")
-                        .bind(share_name)
-                        .fetch_optional(pool)
-                        .await?;
-                exists
-                    .ok_or_else(|| {
-                        AppError::bad_request(format!("unknown shared folder {share_name:?}"))
-                    })?
-                    .0
-            }
-        };
-        // Re-read the canonical current name for the response.
-        let canonical: String = sqlx::query_scalar("SELECT name FROM shares WHERE id = ?")
-            .bind(&share_id)
-            .fetch_one(pool)
-            .await?;
-        merged.insert(share_id, (canonical, rule.as_str().to_string()));
-    }
-    let mut out: Vec<FolderRuleDto> = merged
-        .into_iter()
-        .map(|(share_id, (share_name, rule))| FolderRuleDto {
-            share_id,
-            share_name,
-            rule,
-        })
-        .collect();
-    out.sort_by(|a, b| {
-        a.share_name
-            .to_ascii_lowercase()
-            .cmp(&b.share_name.to_ascii_lowercase())
-    });
-    Ok(out)
-}
-
 pub(crate) fn validate_app_rules(rules: &[AppRuleInput]) -> AppResult<Vec<AppRuleDto>> {
     if rules.len() > MAX_RULES {
         return Err(AppError::bad_request("too many application rules"));
@@ -418,13 +298,8 @@ pub(crate) fn validate_app_rules(rules: &[AppRuleInput]) -> AppResult<Vec<AppRul
         .collect())
 }
 
-pub(crate) fn describe_rules(folder_rules: &[FolderRuleDto], app_rules: &[AppRuleDto]) -> String {
+pub(crate) fn describe_rules(app_rules: &[AppRuleDto]) -> String {
     let mut parts = Vec::new();
-    for rule in folder_rules {
-        if rule.rule != "inherit" {
-            parts.push(format!("{}={}", rule.share_name, rule.rule));
-        }
-    }
     for rule in app_rules {
         if rule.rule != "inherit" {
             parts.push(format!("app:{}={}", rule.app_id, rule.rule));
@@ -495,10 +370,7 @@ async fn load_group_summary(pool: &sqlx::SqlitePool, id: i64) -> AppResult<Group
     let row = sqlx::query(
         "SELECT g.id, g.name, g.description, g.created_at, g.updated_at,
                 (SELECT COUNT(*) FROM group_members m WHERE m.group_id = g.id) AS member_count,
-                (SELECT COUNT(*) FROM group_folder_rules r WHERE r.group_id = g.id) AS folder_rule_count,
-                (SELECT COUNT(*) FROM group_app_rules a WHERE a.group_id = g.id) AS app_rule_count,
-                    g.workspace_share_id,
-                    (SELECT s.name FROM shares s WHERE s.id = g.workspace_share_id) AS workspace_share_name
+                (SELECT COUNT(*) FROM group_app_rules a WHERE a.group_id = g.id) AS app_rule_count
          FROM groups g WHERE g.id = ?",
     )
     .bind(id)
@@ -514,114 +386,10 @@ fn summary_from_row(row: &sqlx::sqlite::SqliteRow) -> GroupSummary {
         name: row.get("name"),
         description: row.get("description"),
         member_count: row.get("member_count"),
-        folder_rule_count: row.get("folder_rule_count"),
         app_rule_count: row.get("app_rule_count"),
         created_at: row.get("created_at"),
         updated_at: row.get("updated_at"),
-        workspace: match (
-            row.get::<Option<String>, _>("workspace_share_id"),
-            row.get::<Option<String>, _>("workspace_share_name"),
-        ) {
-            (Some(share_id), Some(share_name)) => Some(GroupWorkspace {
-                path: format!("/shared/{share_name}"),
-                share_id,
-                share_name,
-            }),
-            _ => None,
-        },
     }
-}
-
-/// Check before saving that the group's shared workspace can be turned on:
-/// its folder is named like the group.
-async fn check_workspace(
-    pool: &sqlx::SqlitePool,
-    group_id: Option<i64>,
-    name: &str,
-    on: Option<bool>,
-) -> AppResult<()> {
-    if on != Some(true) {
-        return Ok(());
-    }
-    if let Some(id) = group_id {
-        let current: Option<String> =
-            sqlx::query_scalar("SELECT workspace_share_id FROM groups WHERE id = ?")
-                .bind(id)
-                .fetch_optional(pool)
-                .await?
-                .flatten();
-        if current.is_some() {
-            return Ok(());
-        }
-    }
-    if name.trim().is_empty() || name.len() > 64 {
-        return Err(AppError::bad_request(
-            "a shared workspace's folder is named like the group: this name cannot be a folder name",
-        ));
-    }
-    Ok(())
-}
-
-/// Shared workspaces were part of File Station; keep disabling as a no-op and
-/// reject enabling now that storage/shares are removed.
-async fn apply_workspace(
-    state: &AppState,
-    _admin: &AuthUser,
-    group_id: i64,
-    _name: &str,
-    on: Option<bool>,
-) -> AppResult<bool> {
-    let current: Option<String> =
-        sqlx::query_scalar("SELECT workspace_share_id FROM groups WHERE id = ?")
-            .bind(group_id)
-            .fetch_optional(&state.db)
-            .await?
-            .flatten();
-    match on {
-        Some(false) if current.is_some() => {
-            sqlx::query("UPDATE groups SET workspace_share_id = NULL WHERE id = ?")
-                .bind(group_id)
-                .execute(&state.db)
-                .await?;
-            access::bump_generation();
-            Ok(true)
-        }
-        Some(true) => Err(AppError::unavailable(
-            "shared workspaces have been removed with File Station",
-        )),
-        _ => Ok(false),
-    }
-}
-
-#[allow(dead_code)]
-async fn _unused_placeholder() {}
-
-async fn audit_workspace(
-    state: &AppState,
-    admin: &AuthUser,
-    ip: &ClientIp,
-    group_id: i64,
-    name: &str,
-) {
-    let detail = match load_group_summary(&state.db, group_id).await {
-        Ok(GroupSummary {
-            workspace: Some(workspace),
-            ..
-        }) => format!("shared workspace on: {}", workspace.path),
-        _ => "shared workspace off (its folder stays)".to_string(),
-    };
-    audit::record_with_events(
-        &state.db,
-        &state.events,
-        AuditLog::new("group.workspace_update")
-            .actor(admin)
-            .object("group", group_id.to_string())
-            .path(name)
-            .success()
-            .detail(detail)
-            .ip(ip.as_string()),
-    )
-    .await;
 }
 
 async fn load_group_detail(pool: &sqlx::SqlitePool, id: i64) -> AppResult<GroupDetail> {
@@ -641,23 +409,6 @@ async fn load_group_detail(pool: &sqlx::SqlitePool, id: i64) -> AppResult<GroupD
         display_name: row.get("display_name"),
     })
     .collect();
-    let folder_rules = sqlx::query(
-        "SELECT r.share_id, s.name AS share_name, r.rule
-         FROM group_folder_rules r
-         JOIN shares s ON s.id = r.share_id
-         WHERE r.group_id = ?
-         ORDER BY s.name COLLATE NOCASE",
-    )
-    .bind(id)
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .map(|row| FolderRuleDto {
-        share_id: row.get("share_id"),
-        share_name: row.get("share_name"),
-        rule: row.get("rule"),
-    })
-    .collect();
     let app_rules =
         sqlx::query("SELECT app_id, rule FROM group_app_rules WHERE group_id = ? ORDER BY app_id")
             .bind(id)
@@ -672,7 +423,6 @@ async fn load_group_detail(pool: &sqlx::SqlitePool, id: i64) -> AppResult<GroupD
     Ok(GroupDetail {
         summary,
         members,
-        folder_rules,
         app_rules,
     })
 }
@@ -711,10 +461,7 @@ pub async fn list_groups(
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT g.id, g.name, g.description, g.created_at, g.updated_at,
                     (SELECT COUNT(*) FROM group_members m WHERE m.group_id = g.id) AS member_count,
-                    (SELECT COUNT(*) FROM group_folder_rules r WHERE r.group_id = g.id) AS folder_rule_count,
-                    (SELECT COUNT(*) FROM group_app_rules a WHERE a.group_id = g.id) AS app_rule_count,
-                    g.workspace_share_id,
-                    (SELECT s.name FROM shares s WHERE s.id = g.workspace_share_id) AS workspace_share_name
+                    (SELECT COUNT(*) FROM group_app_rules a WHERE a.group_id = g.id) AS app_rule_count
              {base} {filter}
              ORDER BY g.name COLLATE NOCASE LIMIT ? OFFSET ?"
         )))
@@ -732,10 +479,7 @@ pub async fn list_groups(
         let rows = sqlx::query(
             "SELECT g.id, g.name, g.description, g.created_at, g.updated_at,
                     (SELECT COUNT(*) FROM group_members m WHERE m.group_id = g.id) AS member_count,
-                    (SELECT COUNT(*) FROM group_folder_rules r WHERE r.group_id = g.id) AS folder_rule_count,
-                    (SELECT COUNT(*) FROM group_app_rules a WHERE a.group_id = g.id) AS app_rule_count,
-                    g.workspace_share_id,
-                    (SELECT s.name FROM shares s WHERE s.id = g.workspace_share_id) AS workspace_share_name
+                    (SELECT COUNT(*) FROM group_app_rules a WHERE a.group_id = g.id) AS app_rule_count
              FROM groups g ORDER BY g.name COLLATE NOCASE LIMIT ? OFFSET ?",
         )
         .bind(per_page)
@@ -763,10 +507,7 @@ pub async fn create_group(
     let name = validate_group_name(&body.name)?;
     let description = validate_description(body.description.as_deref())?;
     let members = validate_members(&state.db, body.members.as_deref().unwrap_or(&[])).await?;
-    let folder_rules =
-        validate_folder_rules(&state.db, body.folder_rules.as_deref().unwrap_or(&[])).await?;
     let app_rules = validate_app_rules(body.app_rules.as_deref().unwrap_or(&[]))?;
-    check_workspace(&state.db, None, &name, body.shared_workspace).await?;
 
     let now = db::now_ms();
     let mut tx = state.db.begin().await?;
@@ -796,14 +537,6 @@ pub async fn create_group(
             .execute(&mut *tx)
             .await?;
     }
-    for rule in &folder_rules {
-        sqlx::query("INSERT INTO group_folder_rules (group_id, share_id, rule) VALUES (?, ?, ?)")
-            .bind(group_id)
-            .bind(&rule.share_id)
-            .bind(&rule.rule)
-            .execute(&mut *tx)
-            .await?;
-    }
     for rule in &app_rules {
         sqlx::query("INSERT INTO group_app_rules (group_id, app_id, rule) VALUES (?, ?, ?)")
             .bind(group_id)
@@ -826,14 +559,11 @@ pub async fn create_group(
             .detail(format!(
                 "{} member(s); {}",
                 members.len(),
-                describe_rules(&folder_rules, &app_rules)
+                describe_rules(&app_rules)
             ))
             .ip(ip.as_string()),
     )
     .await;
-    if apply_workspace(&state, &admin.0, group_id, &name, body.shared_workspace).await? {
-        audit_workspace(&state, &admin.0, &ip, group_id, &name).await;
-    }
     publish_group_changed(&state, "created", group_id);
     publish_access_changed(
         &state,
@@ -867,17 +597,11 @@ pub async fn update_group(
     let name = validate_group_name(&body.name)?;
     let description = validate_description(body.description.as_deref())?;
     let members = validate_members(&state.db, body.members.as_deref().unwrap_or(&[])).await?;
-    let folder_rules =
-        validate_folder_rules(&state.db, body.folder_rules.as_deref().unwrap_or(&[])).await?;
     let app_rules = validate_app_rules(body.app_rules.as_deref().unwrap_or(&[]))?;
-    check_workspace(&state.db, Some(id), &name, body.shared_workspace).await?;
 
     let old_members: Vec<i64> = existing.members.iter().map(|m| m.user_id).collect();
-    let old_folders: Vec<FolderRuleDto> = existing.folder_rules.clone();
     let old_apps: Vec<AppRuleDto> = existing.app_rules.clone();
     let members_changed = sorted_i64(&old_members) != sorted_i64(&members);
-    let folders_changed =
-        normalized_folder_rules(&old_folders) != normalized_folder_rules(&folder_rules);
     let apps_changed = normalized_app_rules(&old_apps) != normalized_app_rules(&app_rules);
     let general_changed =
         existing.summary.name != name || existing.summary.description != description;
@@ -916,18 +640,6 @@ pub async fn update_group(
             .execute(&mut *tx)
             .await?;
     }
-    sqlx::query("DELETE FROM group_folder_rules WHERE group_id = ?")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    for rule in &folder_rules {
-        sqlx::query("INSERT INTO group_folder_rules (group_id, share_id, rule) VALUES (?, ?, ?)")
-            .bind(id)
-            .bind(&rule.share_id)
-            .bind(&rule.rule)
-            .execute(&mut *tx)
-            .await?;
-    }
     sqlx::query("DELETE FROM group_app_rules WHERE group_id = ?")
         .bind(id)
         .execute(&mut *tx)
@@ -942,14 +654,9 @@ pub async fn update_group(
     }
     tx.commit().await?;
     access::bump_generation();
-    let workspace_changed =
-        apply_workspace(&state, &admin.0, id, &name, body.shared_workspace).await?;
 
     let mut affected: Vec<i64> = old_members.clone();
     affected.extend(members.iter().copied());
-    if workspace_changed {
-        audit_workspace(&state, &admin.0, &ip, id, &name).await;
-    }
     if general_changed {
         audit::record_with_events(
             &state.db,
@@ -982,7 +689,7 @@ pub async fn update_group(
         )
         .await;
     }
-    if folders_changed || apps_changed {
+    if apps_changed {
         audit::record_with_events(
             &state.db,
             &state.events,
@@ -991,17 +698,12 @@ pub async fn update_group(
                 .object("group", id.to_string())
                 .path(&name)
                 .success()
-                .detail(describe_rules(&folder_rules, &app_rules))
+                .detail(describe_rules(&app_rules))
                 .ip(ip.as_string()),
         )
         .await;
     }
-    if !general_changed
-        && !members_changed
-        && !folders_changed
-        && !apps_changed
-        && !workspace_changed
-    {
+    if !general_changed && !members_changed && !apps_changed {
         // Still bump the timestamp/return current state for a no-op save.
         audit::record_with_events(
             &state.db,
@@ -1042,7 +744,6 @@ pub async fn delete_group(
 ) -> AppResult<Json<serde_json::Value>> {
     let detail = load_group_detail(&state.db, id).await?;
     let affected_users: Vec<i64> = detail.members.iter().map(|m| m.user_id).collect();
-    let affected_folder_rules = detail.folder_rules.len() as i64;
     let affected_app_rules = detail.app_rules.len() as i64;
 
     let mut tx = state.db.begin().await?;
@@ -1065,9 +766,8 @@ pub async fn delete_group(
             .path(&detail.summary.name)
             .success()
             .detail(format!(
-                "affected users={}, folders={}, apps={}; users/files retained",
+                "affected users={}, apps={}; users retained",
                 affected_users.len(),
-                affected_folder_rules,
                 affected_app_rules
             ))
             .ip(ip.as_string()),
@@ -1090,9 +790,8 @@ pub async fn delete_group(
         "deleted": true,
         "groupId": id,
         "affectedUsers": affected_users.len(),
-        "affectedFolderRules": affected_folder_rules,
         "affectedAppRules": affected_app_rules,
-        "retained": ["users", "shared folders", "files"],
+        "retained": ["users"],
     })))
 }
 
@@ -1209,23 +908,6 @@ pub async fn get_user_access_rules(
 }
 
 async fn load_direct_rules(pool: &sqlx::SqlitePool, user_id: i64) -> AppResult<AccessRulesDto> {
-    let folder_rules = sqlx::query(
-        "SELECT r.share_id, s.name AS share_name, r.rule
-         FROM user_folder_rules r
-         JOIN shares s ON s.id = r.share_id
-         WHERE r.user_id = ?
-         ORDER BY s.name COLLATE NOCASE",
-    )
-    .bind(user_id)
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .map(|row| FolderRuleDto {
-        share_id: row.get("share_id"),
-        share_name: row.get("share_name"),
-        rule: row.get("rule"),
-    })
-    .collect();
     let app_rules =
         sqlx::query("SELECT app_id, rule FROM user_app_rules WHERE user_id = ? ORDER BY app_id")
             .bind(user_id)
@@ -1237,10 +919,7 @@ async fn load_direct_rules(pool: &sqlx::SqlitePool, user_id: i64) -> AppResult<A
                 rule: row.get("rule"),
             })
             .collect();
-    Ok(AccessRulesDto {
-        folder_rules,
-        app_rules,
-    })
+    Ok(AccessRulesDto { app_rules })
 }
 
 /// PUT /api/users/{id}/access-rules — replace explicit user overrides.
@@ -1252,26 +931,10 @@ pub async fn set_user_access_rules(
     Json(body): Json<AccessRulesInput>,
 ) -> AppResult<Json<AccessRulesDto>> {
     ensure_user_exists(&state.db, id).await?;
-    let folder_rules = validate_folder_rules(&state.db, &body.folder_rules).await?;
     let app_rules = validate_app_rules(&body.app_rules)?;
 
     let now = db::now_ms();
     let mut tx = state.db.begin().await?;
-    sqlx::query("DELETE FROM user_folder_rules WHERE user_id = ?")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    for rule in &folder_rules {
-        sqlx::query(
-            "INSERT INTO user_folder_rules (user_id, share_id, rule, updated_at) VALUES (?, ?, ?, ?)",
-        )
-        .bind(id)
-        .bind(&rule.share_id)
-        .bind(&rule.rule)
-        .bind(now)
-        .execute(&mut *tx)
-        .await?;
-    }
     sqlx::query("DELETE FROM user_app_rules WHERE user_id = ?")
         .bind(id)
         .execute(&mut *tx)
@@ -1297,7 +960,7 @@ pub async fn set_user_access_rules(
             .actor(&admin.0)
             .object("user", id.to_string())
             .success()
-            .detail(describe_rules(&folder_rules, &app_rules))
+            .detail(describe_rules(&app_rules))
             .ip(ip.as_string()),
     )
     .await;
@@ -1336,21 +999,15 @@ pub struct EffectiveAccessQuery {
 }
 
 impl EffectiveAccessQuery {
-    fn review(&self, include_hidden: bool) -> access::review::ReviewQuery {
+    fn review(&self) -> access::review::ReviewQuery {
         access::review::ReviewQuery {
-            search: self.q.clone(),
-            level: access::review::LevelFilter::parse(self.level.as_deref()),
             page: self.page.unwrap_or(1),
             per_page: self.per_page.unwrap_or(access::review::DEFAULT_PER_PAGE),
-            include_hidden,
         }
     }
 }
 
-/// GET /api/users/{id}/effective-access?q=&level=&page=&perPage= — admin
-/// explanation view. Folders are searched, filtered and paginated; every row
-/// is computed by the enforcement evaluator and carries a `conflict`
-/// explanation when an explicit No Access overrides grants.
+/// GET /api/users/{id}/effective-access — admin explanation view.
 pub async fn get_user_effective_access(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -1360,19 +1017,18 @@ pub async fn get_user_effective_access(
     let record = ensure_user_exists(&state.db, id).await?;
     let user = auth_user_from_record(&record);
     Ok(Json(
-        access::review::effective_access_page(&state.db, &user, &query.review(true)).await?,
+        access::review::effective_access_page(&state.db, &user, &query.review()).await?,
     ))
 }
 
 /// GET /api/access/me — the caller's own effective access (launcher/help).
-/// Hidden (No Access) folders are never listed.
 pub async fn my_effective_access(
     State(state): State<AppState>,
     user: AuthUser,
     Query(query): Query<EffectiveAccessQuery>,
 ) -> AppResult<Json<access::review::EffectiveAccessPage>> {
     Ok(Json(
-        access::review::effective_access_page(&state.db, &user, &query.review(false)).await?,
+        access::review::effective_access_page(&state.db, &user, &query.review()).await?,
     ))
 }
 
@@ -1425,15 +1081,6 @@ pub async fn get_group_impact(
 fn sorted_i64(values: &[i64]) -> Vec<i64> {
     let mut out = values.to_vec();
     out.sort_unstable();
-    out
-}
-
-fn normalized_folder_rules(rules: &[FolderRuleDto]) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = rules
-        .iter()
-        .map(|rule| (rule.share_id.clone(), rule.rule.clone()))
-        .collect();
-    out.sort();
     out
 }
 
@@ -1494,118 +1141,17 @@ mod tests {
     #[test]
     fn normalizes_rule_order_for_change_detection() {
         let a = vec![
-            FolderRuleDto {
-                share_id: "share-projects".into(),
-                share_name: "Projects".into(),
-                rule: "write".into(),
+            AppRuleDto {
+                app_id: "monitor".into(),
+                rule: "allow".into(),
             },
-            FolderRuleDto {
-                share_id: "share-finance".into(),
-                share_name: "Finance".into(),
+            AppRuleDto {
+                app_id: "logs".into(),
                 rule: "none".into(),
             },
         ];
         let mut b = a.clone();
         b.reverse();
-        assert_eq!(normalized_folder_rules(&a), normalized_folder_rules(&b));
-    }
-
-    #[tokio::test]
-    async fn folder_rules_accept_names_or_ids_and_return_both() {
-        let dir = tempfile::tempdir().unwrap();
-        let pool = crate::db::connect(&dir.path().join("rules.db"), 2)
-            .await
-            .unwrap();
-        sqlx::query(
-            "INSERT INTO shares (id, name, description, container_path, created_by, created_at, updated_at)
-             VALUES ('share-projects', 'Projects', '', 'projects-container', NULL, 1, 1)",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-
-        // Legacy clients send shareName; the canonical name + stable id return.
-        let by_name = validate_folder_rules(
-            &pool,
-            &[FolderRuleInput {
-                share_name: "projects".into(),
-                share_id: None,
-                rule: "read".into(),
-            }],
-        )
-        .await
-        .unwrap();
-        assert_eq!(by_name.len(), 1);
-        assert_eq!(by_name[0].share_id, "share-projects");
-        assert_eq!(by_name[0].share_name, "Projects");
-        assert_eq!(by_name[0].rule, "read");
-
-        // New clients may send shareId (preferred over shareName).
-        let by_id = validate_folder_rules(
-            &pool,
-            &[FolderRuleInput {
-                share_name: String::new(),
-                share_id: Some("share-projects".into()),
-                rule: "write".into(),
-            }],
-        )
-        .await
-        .unwrap();
-        assert_eq!(by_id[0].share_id, "share-projects");
-        assert_eq!(by_id[0].share_name, "Projects");
-        assert_eq!(by_id[0].rule, "write");
-
-        // Duplicate references to the same share collapse by id (last wins).
-        let merged = validate_folder_rules(
-            &pool,
-            &[
-                FolderRuleInput {
-                    share_name: "Projects".into(),
-                    share_id: None,
-                    rule: "read".into(),
-                },
-                FolderRuleInput {
-                    share_name: String::new(),
-                    share_id: Some("share-projects".into()),
-                    rule: "none".into(),
-                },
-            ],
-        )
-        .await
-        .unwrap();
-        assert_eq!(merged.len(), 1);
-        assert_eq!(merged[0].rule, "none");
-
-        // Neither identity, unknown name or unknown id are rejected.
-        for input in [
-            FolderRuleInput {
-                share_name: String::new(),
-                share_id: None,
-                rule: "read".into(),
-            },
-            FolderRuleInput {
-                share_name: "Missing".into(),
-                share_id: None,
-                rule: "read".into(),
-            },
-            FolderRuleInput {
-                share_name: String::new(),
-                share_id: Some("missing-id".into()),
-                rule: "read".into(),
-            },
-        ] {
-            assert!(validate_folder_rules(&pool, &[input]).await.is_err());
-        }
-        // Invalid rule values are rejected too.
-        assert!(validate_folder_rules(
-            &pool,
-            &[FolderRuleInput {
-                share_name: "Projects".into(),
-                share_id: None,
-                rule: "read-write".into(),
-            }],
-        )
-        .await
-        .is_err());
+        assert_eq!(normalized_app_rules(&a), normalized_app_rules(&b));
     }
 }

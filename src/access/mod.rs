@@ -270,35 +270,6 @@ fn app_grant_read_only(app_id: &str) -> bool {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FolderRule {
-    Inherit,
-    None,
-    Read,
-    Write,
-}
-
-impl FolderRule {
-    pub fn parse(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "inherit" => Some(Self::Inherit),
-            "none" => Some(Self::None),
-            "read" => Some(Self::Read),
-            "write" => Some(Self::Write),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Inherit => "inherit",
-            Self::None => "none",
-            Self::Read => "read",
-            Self::Write => "write",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppRule {
     Inherit,
     None,
@@ -354,26 +325,6 @@ fn group_source(group_id: i64, group_name: &str, rule: &str) -> RuleSource {
     }
 }
 
-/// Result of evaluating folder access for one account.
-#[derive(Debug, Clone)]
-pub struct FolderAccess {
-    pub share_id: String,
-    pub share_name: String,
-    /// `None` means No Access; otherwise the granted read/write/admin level.
-    pub level: Option<Perm>,
-    pub sources: Vec<RuleSource>,
-    /// `admin`, `legacy-acl` (a legacy share membership decided), `explicit`
-    /// (an explicit deny decided) or `none` (no rule or membership grants
-    /// access).
-    pub fallback: Option<String>,
-}
-
-impl FolderAccess {
-    pub fn allowed(&self) -> bool {
-        self.level.is_some()
-    }
-}
-
 /// Result of evaluating application access for one account.
 #[derive(Debug, Clone)]
 pub struct AppAccess {
@@ -395,7 +346,6 @@ static GENERATION: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone)]
 enum Cached {
-    Folder(FolderAccess),
     App(AppAccess),
 }
 
@@ -455,10 +405,6 @@ fn db_scope(pool: &SqlitePool) -> String {
     pool.connect_options().get_filename().display().to_string()
 }
 
-fn folder_cache_key(pool: &SqlitePool, share_id: &str) -> String {
-    format!("{}|folder:{share_id}", db_scope(pool))
-}
-
 fn app_cache_key(pool: &SqlitePool, app_id: &str) -> String {
     format!("{}|app:{app_id}", db_scope(pool))
 }
@@ -466,206 +412,6 @@ fn app_cache_key(pool: &SqlitePool, app_id: &str) -> String {
 // ---------------------------------------------------------------------------
 // Evaluator
 // ---------------------------------------------------------------------------
-
-/// Evaluate access to a shared folder by display name.
-pub async fn folder_access_by_name(
-    pool: &SqlitePool,
-    user: &AuthUser,
-    share_name: &str,
-) -> AppResult<FolderAccess> {
-    if user.is_admin() {
-        let row = sqlx::query("SELECT id, name FROM shares WHERE name = ?")
-            .bind(share_name)
-            .fetch_optional(pool)
-            .await?
-            .ok_or(AppError::NotFound("path not found"))?;
-        return Ok(FolderAccess {
-            share_id: row.get("id"),
-            share_name: row.get::<String, _>("name"),
-            level: Some(Perm::Admin),
-            sources: Vec::new(),
-            fallback: Some("admin".into()),
-        });
-    }
-    let read_at = current_generation();
-    let row = sqlx::query("SELECT id, name FROM shares WHERE name = ?")
-        .bind(share_name)
-        .fetch_optional(pool)
-        .await?
-        .ok_or(AppError::NotFound("path not found"))?;
-    let share_id: String = row.get("id");
-    let key = folder_cache_key(pool, &share_id);
-    if let Some(Cached::Folder(access)) = cache_get(user.id, &key) {
-        return Ok(access);
-    }
-    let access = compute_folder(pool, user, share_id, row.get::<String, _>("name")).await?;
-    cache_put(user.id, &key, read_at, Cached::Folder(access.clone()));
-    Ok(access)
-}
-
-/// Evaluate access to a shared folder by id.
-pub async fn folder_access_by_id(
-    pool: &SqlitePool,
-    user: &AuthUser,
-    share_id: &str,
-) -> AppResult<FolderAccess> {
-    if user.is_admin() {
-        let row = sqlx::query("SELECT id, name FROM shares WHERE id = ?")
-            .bind(share_id)
-            .fetch_optional(pool)
-            .await?
-            .ok_or(AppError::NotFound("path not found"))?;
-        return Ok(FolderAccess {
-            share_id: row.get("id"),
-            share_name: row.get::<String, _>("name"),
-            level: Some(Perm::Admin),
-            sources: Vec::new(),
-            fallback: Some("admin".into()),
-        });
-    }
-    let read_at = current_generation();
-    let row = sqlx::query("SELECT id, name FROM shares WHERE id = ?")
-        .bind(share_id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or(AppError::NotFound("path not found"))?;
-    let share_id: String = row.get("id");
-    let key = folder_cache_key(pool, &share_id);
-    if let Some(Cached::Folder(access)) = cache_get(user.id, &key) {
-        return Ok(access);
-    }
-    let access = compute_folder(pool, user, share_id, row.get::<String, _>("name")).await?;
-    cache_put(user.id, &key, read_at, Cached::Folder(access.clone()));
-    Ok(access)
-}
-
-async fn compute_folder(
-    pool: &SqlitePool,
-    user: &AuthUser,
-    share_id: String,
-    share_name: String,
-) -> AppResult<FolderAccess> {
-    if user.is_admin() {
-        return Ok(FolderAccess {
-            share_id,
-            share_name,
-            level: Some(Perm::Admin),
-            sources: Vec::new(),
-            fallback: Some("admin".into()),
-        });
-    }
-
-    let direct: Option<String> =
-        sqlx::query_scalar("SELECT rule FROM user_folder_rules WHERE user_id = ? AND share_id = ?")
-            .bind(user.id)
-            .bind(&share_id)
-            .fetch_optional(pool)
-            .await?;
-    let group_rows = sqlx::query(
-        "SELECT g.id AS group_id, g.name AS group_name, r.rule AS rule
-         FROM group_members gm
-         JOIN groups g ON g.id = gm.group_id
-         JOIN group_folder_rules r ON r.group_id = g.id
-         WHERE gm.user_id = ? AND r.share_id = ?
-         ORDER BY g.name COLLATE NOCASE",
-    )
-    .bind(user.id)
-    .bind(&share_id)
-    .fetch_all(pool)
-    .await?;
-
-    let mut sources = Vec::new();
-    let mut explicit_deny = false;
-    let mut granted: Option<FolderRule> = None;
-    if let Some(rule) = direct.as_deref() {
-        if let Some(parsed) = FolderRule::parse(rule) {
-            if parsed != FolderRule::Inherit {
-                sources.push(direct_source(parsed.as_str()));
-                match parsed {
-                    FolderRule::None => explicit_deny = true,
-                    other => {
-                        if granted != Some(FolderRule::Write) {
-                            granted = Some(other);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    for row in &group_rows {
-        let rule: String = row.get("rule");
-        let Some(parsed) = FolderRule::parse(&rule) else {
-            continue;
-        };
-        if parsed == FolderRule::Inherit {
-            continue;
-        }
-        sources.push(group_source(
-            row.get("group_id"),
-            row.get::<String, _>("group_name").as_str(),
-            parsed.as_str(),
-        ));
-        match parsed {
-            FolderRule::None => explicit_deny = true,
-            other => {
-                if granted != Some(FolderRule::Write) {
-                    granted = match (granted, other) {
-                        (Some(FolderRule::Write), _) => Some(FolderRule::Write),
-                        (_, FolderRule::Write) => Some(FolderRule::Write),
-                        _ => Some(FolderRule::Read),
-                    };
-                }
-            }
-        }
-    }
-
-    if explicit_deny {
-        return Ok(FolderAccess {
-            share_id,
-            share_name,
-            level: None,
-            sources,
-            fallback: Some("explicit".into()),
-        });
-    }
-    if let Some(rule) = granted {
-        let level = match rule {
-            FolderRule::Write => Perm::Write,
-            _ => Perm::Read,
-        };
-        return Ok(FolderAccess {
-            share_id,
-            share_name,
-            level: Some(level),
-            sources,
-            fallback: None,
-        });
-    }
-
-    // No explicit grant: preserve the pre-groups behaviour (legacy ACL only —
-    // share creators get no implicit access; admins already bypass above).
-    let legacy: Option<String> =
-        sqlx::query_scalar("SELECT perms FROM share_members WHERE share_id = ? AND user_id = ?")
-            .bind(&share_id)
-            .bind(user.id)
-            .fetch_optional(pool)
-            .await?;
-    let level = legacy.as_deref().and_then(Perm::parse);
-    // `legacy-acl` only when a legacy membership actually decided; otherwise
-    // nothing granted access (`none`), which the UI explains as "No grant".
-    let fallback = if level.is_some() {
-        "legacy-acl"
-    } else {
-        "none"
-    };
-    Ok(FolderAccess {
-        share_id,
-        share_name,
-        level,
-        sources,
-        fallback: Some(fallback.into()),
-    })
-}
 
 /// Evaluate application access for one account.
 pub async fn app_access(pool: &SqlitePool, user: &AuthUser, app_id: &str) -> AppResult<AppAccess> {
@@ -806,25 +552,7 @@ pub async fn app_access(pool: &SqlitePool, user: &AuthUser, app_id: &str) -> App
     Ok(access)
 }
 
-/// Require a minimum folder level. Hidden resources yield `NotFound` so the
-/// existence of denied shared folders is not leaked.
-pub async fn require_folder(
-    pool: &SqlitePool,
-    user: &AuthUser,
-    share_name: &str,
-    need: Perm,
-) -> AppResult<FolderAccess> {
-    let access = folder_access_by_name(pool, user, share_name).await?;
-    match access.level {
-        None => Err(AppError::NotFound("path not found")),
-        Some(level) if perm_at_least(level, need) => Ok(access),
-        Some(_) => Err(AppError::Forbidden(
-            "you do not have permission to modify this shared folder",
-        )),
-    }
-}
-
-/// Folder level check used by storage/core code.
+/// Level hierarchy helper.
 pub fn perm_at_least(have: Perm, need: Perm) -> bool {
     match need {
         Perm::Read => true,
@@ -872,19 +600,6 @@ pub struct EffectiveUser {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FolderAccessDto {
-    pub share_id: String,
-    pub share_name: String,
-    pub path: String,
-    /// `none`, `read`, `write` or `admin`.
-    pub level: String,
-    pub sources: Vec<RuleSource>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fallback: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct AppAccessDto {
     pub app_id: String,
     pub label: String,
@@ -899,51 +614,17 @@ pub struct AppAccessDto {
 pub struct EffectiveAccessDto {
     pub user: EffectiveUser,
     pub groups: Vec<GroupRef>,
-    pub folders: Vec<FolderAccessDto>,
     pub apps: Vec<AppAccessDto>,
-}
-
-fn level_label(level: Option<Perm>) -> String {
-    match level {
-        None => "none".into(),
-        Some(Perm::Read) => "read".into(),
-        Some(Perm::Write) => "write".into(),
-        Some(Perm::Admin) => "admin".into(),
-    }
 }
 
 /// Effective access for `user`, used by both the admin user editor and the
 /// caller's own `/api/access/me`.
-///
-/// `include_hidden = true` (admin editor) lists every shared folder with the
-/// computed level, including No Access. For the caller's own view the denied
-/// shares are omitted so the endpoint does not reveal hidden folder names.
 pub async fn effective_access(
     pool: &SqlitePool,
     user: &AuthUser,
-    include_hidden: bool,
+    _include_hidden: bool,
 ) -> AppResult<EffectiveAccessDto> {
     let groups = group_refs_for_user(pool, user.id).await?;
-    let share_rows = sqlx::query("SELECT id, name FROM shares ORDER BY name COLLATE NOCASE")
-        .fetch_all(pool)
-        .await?;
-    let mut folders = Vec::with_capacity(share_rows.len());
-    for row in &share_rows {
-        let share_id: String = row.get("id");
-        let share_name: String = row.get("name");
-        let access = compute_folder(pool, user, share_id.clone(), share_name.clone()).await?;
-        if !include_hidden && access.level.is_none() {
-            continue;
-        }
-        folders.push(FolderAccessDto {
-            share_id,
-            share_name: share_name.clone(),
-            path: format!("/shared/{share_name}"),
-            level: level_label(access.level),
-            sources: access.sources,
-            fallback: access.fallback,
-        });
-    }
 
     let ids = app_ids();
     let mut apps = Vec::with_capacity(ids.len());
@@ -967,7 +648,6 @@ pub async fn effective_access(
             role: if user.is_admin() { "admin" } else { "user" }.to_string(),
         },
         groups,
-        folders,
         apps,
     })
 }
@@ -1019,45 +699,6 @@ pub async fn group_refs_for_users(
         });
     }
     Ok(out)
-}
-
-/// Accounts affected by a change to `share_name`'s rules: legacy members,
-/// direct-rule holders and members of every group with a rule on the share.
-pub async fn affected_users_for_share(pool: &SqlitePool, share_name: &str) -> AppResult<Vec<i64>> {
-    let Some(share_id) = sqlx::query_scalar::<_, String>("SELECT id FROM shares WHERE name = ?")
-        .bind(share_name)
-        .fetch_optional(pool)
-        .await?
-    else {
-        return Ok(Vec::new());
-    };
-    let mut ids: Vec<i64> = Vec::new();
-    let mut push = |values: Vec<i64>| ids.extend(values);
-    push(
-        sqlx::query_scalar("SELECT user_id FROM user_folder_rules WHERE share_id = ?")
-            .bind(&share_id)
-            .fetch_all(pool)
-            .await?,
-    );
-    push(
-        sqlx::query_scalar(
-            "SELECT gm.user_id FROM group_members gm
-             JOIN group_folder_rules r ON r.group_id = gm.group_id
-             WHERE r.share_id = ?",
-        )
-        .bind(&share_id)
-        .fetch_all(pool)
-        .await?,
-    );
-    push(
-        sqlx::query_scalar("SELECT user_id FROM share_members WHERE share_id = ?")
-            .bind(&share_id)
-            .fetch_all(pool)
-            .await?,
-    );
-    ids.sort_unstable();
-    ids.dedup();
-    Ok(ids)
 }
 
 /// Accounts affected by a membership/rule change of one group.
@@ -1128,44 +769,7 @@ pub fn role_name(role: Role) -> &'static str {
     }
 }
 
-/// Pure folder precedence used by previews that evaluate an uncommitted
-/// state (see [`review::group_deletion_impact`]). Same order as the
-/// enforcement evaluator: explicit `none` wins, then the strongest grant,
-/// then the legacy `share_members` level. Administrators are handled by the
-/// caller.
-pub fn merge_folder<'a>(
-    direct: Option<&str>,
-    group_rules: impl IntoIterator<Item = &'a str>,
-    legacy: Option<&str>,
-) -> Option<Perm> {
-    let mut deny = false;
-    let mut granted: Option<Perm> = None;
-    let mut consider = |rule: &str| match FolderRule::parse(rule) {
-        Some(FolderRule::None) => deny = true,
-        Some(FolderRule::Write) => granted = Some(Perm::Write),
-        Some(FolderRule::Read) => {
-            if granted.is_none() {
-                granted = Some(Perm::Read);
-            }
-        }
-        Some(FolderRule::Inherit) | None => {}
-    };
-    if let Some(rule) = direct {
-        consider(rule);
-    }
-    for rule in group_rules {
-        consider(rule);
-    }
-    if deny {
-        return None;
-    }
-    if granted.is_some() {
-        return granted;
-    }
-    legacy.and_then(Perm::parse)
-}
-
-/// Pure application precedence (see [`merge_folder`]): returns
+/// Pure application precedence: returns
 /// `(allowed, read_only)` for a non-administrator.
 pub fn merge_app<'a>(
     app_id: &str,
@@ -1194,13 +798,13 @@ pub fn merge_app<'a>(
 mod tests {
     use super::*;
 
-    fn folder_decision(level: Option<Perm>) -> Cached {
-        Cached::Folder(FolderAccess {
-            share_id: "straddle".into(),
-            share_name: "straddle".into(),
-            level,
+    fn app_decision(allowed: bool) -> Cached {
+        Cached::App(AppAccess {
+            app_id: "monitor".into(),
+            allowed,
+            read_only: false,
             sources: Vec::new(),
-            fallback: None,
+            fallback: "default".into(),
         })
     }
 
@@ -1224,13 +828,13 @@ mod tests {
     fn decision_read_before_a_policy_change_is_never_served_after_it() {
         // A user id no fixture uses; other tests bump the generation
         // concurrently, which only makes the stale case more likely.
-        let (user, key) = (-4_311, "folder:straddle");
-        // An evaluation reads the old policy (a read grant)...
+        let (user, key) = (-4_311, "app:monitor");
+        // An evaluation reads the old policy...
         let read_at = current_generation();
         // ...an administrator revokes it while the evaluation is in flight...
         bump_generation();
         // ...and the evaluation finishes, caching what it read.
-        cache_put(user, key, read_at, folder_decision(Some(Perm::Read)));
+        cache_put(user, key, read_at, app_decision(true));
         assert!(
             cache_get(user, key).is_none(),
             "a pre-change decision must not be served as current"
@@ -1240,25 +844,13 @@ mod tests {
         // concurrent test changes the generation in between).
         let served = (0..100).any(|_| {
             let read_at = current_generation();
-            cache_put(user, key, read_at, folder_decision(Some(Perm::Write)));
+            cache_put(user, key, read_at, app_decision(true));
             matches!(
                 cache_get(user, key),
-                Some(Cached::Folder(FolderAccess {
-                    level: Some(Perm::Write),
-                    ..
-                }))
+                Some(Cached::App(AppAccess { allowed: true, .. }))
             )
         });
         assert!(served, "a current decision should be cached");
-    }
-
-    #[test]
-    fn folder_rule_parsing() {
-        assert_eq!(FolderRule::parse("inherit"), Some(FolderRule::Inherit));
-        assert_eq!(FolderRule::parse("NONE"), Some(FolderRule::None));
-        assert_eq!(FolderRule::parse(" read "), Some(FolderRule::Read));
-        assert_eq!(FolderRule::parse("write"), Some(FolderRule::Write));
-        assert_eq!(FolderRule::parse("read-write"), None);
     }
 
     #[test]

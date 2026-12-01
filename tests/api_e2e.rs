@@ -1095,7 +1095,6 @@ async fn groups_crud_membership_events_and_delete_retention() {
     assert_eq!(status, StatusCode::OK, "create group: {body}");
     let group_id = body["id"].as_i64().expect("group id");
     assert_eq!(body["memberCount"], 2);
-    assert_eq!(body["folderRuleCount"], 0);
     assert_eq!(body["appRuleCount"], 1);
     assert_eq!(body["members"][0]["username"], "alice");
 
@@ -1629,37 +1628,6 @@ async fn migration_0004_applies_additively_and_preserves_legacy_access() {
         .await
         .expect("groups");
     assert_eq!(groups, 0);
-
-    // Effective access after the upgrade is exactly the legacy ACL.
-    let user = astermon::auth::AuthUser {
-        id: user_id,
-        username: "legacy".into(),
-        display_name: "Legacy User".into(),
-        role: Role::User,
-        session_id: String::new(),
-        quota_bytes: 0,
-        must_change_password: false,
-    };
-    let access = astermon::access::folder_access_by_name(&pool, &user, "Legacy Share")
-        .await
-        .expect("folder access");
-    assert_eq!(access.level, Some(astermon::access::Perm::Write));
-    assert_eq!(access.fallback.as_deref(), Some("legacy-acl"));
-
-    // Invalid legacy share names are hidden, admins still bypass.
-    let admin = astermon::auth::AuthUser {
-        id: 1,
-        username: "admin".into(),
-        display_name: "Admin".into(),
-        role: Role::Admin,
-        session_id: String::new(),
-        quota_bytes: 0,
-        must_change_password: false,
-    };
-    let admin_access = astermon::access::folder_access_by_name(&pool, &admin, "Legacy Share")
-        .await
-        .expect("admin access");
-    assert_eq!(admin_access.level, Some(astermon::access::Perm::Admin));
     pool.close().await;
 }
 
@@ -1773,7 +1741,6 @@ async fn group_members_page_and_deletion_impact() {
         .await;
     assert_eq!(status, StatusCode::OK, "{impact}");
     assert_eq!(impact["members"], 30);
-    assert_eq!(impact["folderRules"], 0);
     assert_eq!(impact["appRules"], 1);
     let first = &impact["users"][0];
     let changes = first["changes"].as_array().unwrap();
@@ -2529,4 +2496,159 @@ async fn control_panel_is_always_available_to_users_with_restricted_endpoints() 
             "non-admin must stay forbidden from {method} {path}"
         );
     }
+}
+
+#[tokio::test]
+async fn app_level_policy_is_locked_across_cleanup() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    server.create_user("alice", USER_PASSWORD, Role::User).await;
+    server
+        .create_user("bob", "Bob-Password-123!", Role::User)
+        .await;
+    server
+        .create_user("carol", "Carol-Password-123!", Role::User)
+        .await;
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+    let alice = server.login("alice", USER_PASSWORD).await;
+    let bob = server.login("bob", "Bob-Password-123!").await;
+    let carol = server.login("carol", "Carol-Password-123!").await;
+
+    // 1. Admin effective access: all installed apps allowed, not read-only.
+    let admin_access = effective_access_for(&server, &admin, admin.user_id).await;
+    for row in admin_access["apps"].as_array().unwrap() {
+        if row["appId"] == "agent" {
+            assert_eq!(row["allowed"], false, "uninstalled app {} must be closed", row["appId"]);
+        } else {
+            assert_eq!(row["allowed"], true, "admin must allow {}", row["appId"]);
+        }
+        assert_eq!(row["readOnly"], false, "admin must not be read-only {}", row["appId"]);
+    }
+    let (status, _, _) = server
+        .request("GET", "/api/monitor/snapshot", None, admin.headers())
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = server
+        .request("GET", "/api/logs", None, admin.headers())
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 2. Group member: group denies "logs" for alice.
+    let (status, _, group) = server
+        .request(
+            "POST",
+            "/api/groups",
+            Some(json!({
+                "name": "NoLogs",
+                "members": [alice.user_id],
+                "appRules": [{"appId": "logs", "rule": "none"}]
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{group}");
+    let alice_access = effective_access_for(&server, &admin, alice.user_id).await;
+    let alice_app = |id: &str| {
+        alice_access["apps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["appId"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(alice_app("logs")["allowed"], false);
+    assert_eq!(alice_app("monitor")["allowed"], true);
+    assert!(alice_app("logs")["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["kind"] == "group" && s["groupName"] == "NoLogs" && s["rule"] == "none"));
+
+    // enforce_app_policy: alice denied on /api/logs, allowed on /api/monitor/snapshot.
+    let (status, _, body) = server
+        .request("GET", "/api/logs", None, alice.headers())
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, _, _) = server
+        .request("GET", "/api/monitor/snapshot", None, alice.headers())
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 3. Direct user policy: bob has direct deny on "monitor", allow on "logs".
+    let (status, _, _) = server
+        .request(
+            "PUT",
+            &format!("/api/users/{}/access-rules", bob.user_id),
+            Some(json!({
+                "appRules": [
+                    {"appId": "monitor", "rule": "none"},
+                    {"appId": "logs", "rule": "allow"}
+                ]
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let bob_access = effective_access_for(&server, &admin, bob.user_id).await;
+    let bob_monitor = bob_access["apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["appId"] == "monitor")
+        .unwrap();
+    assert_eq!(bob_monitor["allowed"], false);
+    assert!(bob_monitor["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["kind"] == "direct" && s["rule"] == "none"));
+    let (status, _, _) = server
+        .request("GET", "/api/monitor/snapshot", None, bob.headers())
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, _) = server
+        .request("GET", "/api/logs", None, bob.headers())
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Direct allow on "logs" for alice does NOT override group deny on "logs" (explicit none wins).
+    let (status, _, _) = server
+        .request(
+            "PUT",
+            &format!("/api/users/{}/access-rules", alice.user_id),
+            Some(json!({"appRules": [{"appId": "logs", "rule": "allow"}]})),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = server
+        .request("GET", "/api/logs", None, alice.headers())
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // 4. Disabled user: carol deactivated -> API requests rejected (401), effective access still computes.
+    let (status, _, _) = server
+        .request(
+            "PATCH",
+            &format!("/api/users/{}", carol.user_id),
+            Some(json!({"active": false})),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = server
+        .request("GET", "/api/monitor/snapshot", None, carol.headers())
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let carol_access = effective_access_for(&server, &admin, carol.user_id).await;
+    let carol_monitor = carol_access["apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["appId"] == "monitor")
+        .unwrap();
+    assert_eq!(carol_monitor["allowed"], true);
 }

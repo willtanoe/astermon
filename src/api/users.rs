@@ -17,7 +17,7 @@ use crate::{
     users::{self, InitialAccess, UserDto},
 };
 
-use super::groups::{self, AppRuleInput, FolderRuleInput};
+use super::groups::{self, AppRuleInput};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -115,13 +115,11 @@ pub struct CreateUserRequest {
     #[serde(default)]
     pub group_ids: Vec<i64>,
     #[serde(default)]
-    pub folder_rules: Vec<FolderRuleInput>,
-    #[serde(default)]
     pub app_rules: Vec<AppRuleInput>,
 }
 
 /// POST /api/users — create an account, optionally with its groups and
-/// direct shared-folder and application rules.
+/// direct application rules.
 pub async fn create_user(
     State(state): State<AppState>,
     admin: AdminUser,
@@ -138,16 +136,11 @@ pub async fn create_user(
     };
     // Validate the whole selection before anything is written.
     let group_ids = groups::validate_group_ids(&state.db, &body.group_ids).await?;
-    let folder_rules = groups::validate_folder_rules(&state.db, &body.folder_rules).await?;
     let app_rules = groups::validate_app_rules(&body.app_rules)?;
     let initial = InitialAccess {
         active: body.active.unwrap_or(true),
         must_change_password: body.must_change_password.unwrap_or(false),
         group_ids: group_ids.clone(),
-        folder_rules: folder_rules
-            .iter()
-            .map(|r| (r.share_id.clone(), r.rule.clone()))
-            .collect(),
         app_rules: app_rules
             .iter()
             .map(|r| (r.app_id.clone(), r.rule.clone()))
@@ -164,7 +157,7 @@ pub async fn create_user(
         &initial,
     )
     .await?;
-    if !group_ids.is_empty() || !folder_rules.is_empty() || !app_rules.is_empty() {
+    if !group_ids.is_empty() || !app_rules.is_empty() {
         crate::access::bump_generation();
     }
     state.events.publish_admin(
@@ -200,9 +193,9 @@ pub async fn create_user(
             group_names.as_str()
         },
     );
-    if !folder_rules.is_empty() || !app_rules.is_empty() {
+    if !app_rules.is_empty() {
         detail.push_str(", rules: ");
-        detail.push_str(&groups::describe_rules(&folder_rules, &app_rules));
+        detail.push_str(&groups::describe_rules(&app_rules));
     }
     audit::record_with_events(
         &state.db,
