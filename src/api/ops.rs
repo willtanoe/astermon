@@ -106,9 +106,18 @@ async fn decide_approval(
             timeout: DEFAULT_ACTION_TIMEOUT,
         },
         &id,
-        req,
+        req.clone(),
     )
     .await?;
+    state
+        .approval_waiters
+        .notify(crate::ops::mcp::ApprovalNotification {
+            approval_id: outcome.approval_id.clone(),
+            status: outcome.status.clone(),
+            reason: req.reason,
+            result: outcome.result.clone(),
+        })
+        .await;
     Ok(Json(json!(outcome)))
 }
 

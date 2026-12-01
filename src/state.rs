@@ -33,6 +33,8 @@ pub struct AppState {
     pub login_user_limiter: Arc<RateLimiter>,
     pub hub_keys: Arc<crate::ops::hub_keys::HubKeys>,
     pub node_registry: crate::ops::wss::NodeRegistry,
+    pub run_tokens: crate::ops::mcp::RunTokenRegistry,
+    pub approval_waiters: crate::ops::mcp::ApprovalWaiters,
 }
 
 impl AppState {
@@ -49,6 +51,8 @@ impl AppState {
                 .map_err(|e| AppError::internal(format!("cannot load ops hub key: {e}")))?,
         );
         let node_registry = crate::ops::wss::NodeRegistry::new();
+        let run_tokens = crate::ops::mcp::RunTokenRegistry::new();
+        let approval_waiters = crate::ops::mcp::ApprovalWaiters::new();
         let events = EventBus::new();
         let jobs = JobManager::new(db.clone(), events.clone(), config.job_concurrency);
         jobs.recover_stale().await?;
@@ -77,6 +81,8 @@ impl AppState {
             login_user_limiter: Arc::new(RateLimiter::new(10, Duration::from_secs(900))),
             hub_keys,
             node_registry,
+            run_tokens,
+            approval_waiters,
         };
         Ok(state)
     }
