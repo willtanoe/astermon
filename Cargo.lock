@@ -140,6 +140,7 @@ version = "0.10.0"
 dependencies = [
  "aes-gcm",
  "argon2",
+ "astermon-proto",
  "axum",
  "base64 0.22.1",
  "clap",
@@ -174,6 +175,21 @@ dependencies = [
  "tracing-subscriber",
  "ureq",
  "uuid",
+]
+
+[[package]]
+name = "astermon-proto"
+version = "0.10.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "hex",
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "serde_json_canonicalizer",
+ "sha2 0.10.9",
+ "thiserror",
 ]
 
 [[package]]
