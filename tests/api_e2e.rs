@@ -1318,10 +1318,7 @@ async fn effective_access_precedence_and_legacy_fallback() {
     assert_eq!(status, StatusCode::OK);
     let body = effective_access_for(&server, &admin, alice_id).await;
     let apps = body["apps"].as_array().unwrap();
-    let agent = apps
-        .iter()
-        .find(|entry| entry["appId"] == "agent")
-        .unwrap();
+    let agent = apps.iter().find(|entry| entry["appId"] == "agent").unwrap();
     assert_eq!(agent["allowed"], false);
 }
 
@@ -2378,11 +2375,19 @@ async fn app_level_policy_is_locked_across_cleanup() {
     let admin_access = effective_access_for(&server, &admin, admin.user_id).await;
     for row in admin_access["apps"].as_array().unwrap() {
         if row["appId"] == "agent" {
-            assert_eq!(row["allowed"], false, "uninstalled app {} must be closed", row["appId"]);
+            assert_eq!(
+                row["allowed"], false,
+                "uninstalled app {} must be closed",
+                row["appId"]
+            );
         } else {
             assert_eq!(row["allowed"], true, "admin must allow {}", row["appId"]);
         }
-        assert_eq!(row["readOnly"], false, "admin must not be read-only {}", row["appId"]);
+        assert_eq!(
+            row["readOnly"], false,
+            "admin must not be read-only {}",
+            row["appId"]
+        );
     }
     let (status, _, _) = server
         .request("GET", "/api/monitor/snapshot", None, admin.headers())

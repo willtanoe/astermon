@@ -1,0 +1,10 @@
+{
+  "action_id": "act_01J0000000000000000001",
+  "status": "ok",
+  "output": {
+    "active": true,
+    "unit": "nginx.service"
+  },
+  "duration_ms": 42,
+  "truncated": false
+}

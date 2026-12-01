@@ -4,46 +4,41 @@ Astermon itself is MIT licensed (see [LICENSE](../LICENSE)). This file lists the
 
 **Generated file — do not edit manually.** Regenerate with `scripts/generate-third-party-licenses.sh` after changing `Cargo.lock`.
 
-The locked dependency graph (`Cargo.lock`) contains 311 third-party Rust crates, including crates used only for specific platforms or for tests; only the subset required by the Linux release build is linked into the binary. Each crate remains under the license declared by its authors; the full license texts are available in the upstream crate packages. Package-level license metadata follows the SPDX expressions reported by each crate.
+The locked dependency graph (`Cargo.lock`) contains 351 third-party Rust crates, including crates used only for specific platforms or for tests; only the subset required by the Linux release build is linked into the binary. Each crate remains under the license declared by its authors; the full license texts are available in the upstream crate packages. Package-level license metadata follows the SPDX expressions reported by each crate.
 
 Frontend build tooling (Vite, TypeScript and their transitive dependencies) is used only to build `frontend/dist` and is not distributed inside the binary; their exact versions and licenses are pinned in `frontend/package-lock.json`.
-
-The web interface embedded in the binary bundles these frontend libraries (loaded only when a container terminal is opened); their license notice is kept in the bundled file:
-
-| Package | Version | License | Copyright |
-| --- | --- | --- | --- |
-| `@xterm/xterm` | 6.0.0 | MIT | The xterm.js authors; SourceLair Private Company; Christopher Jeffrey |
-| `@xterm/addon-fit` | 0.11.0 | MIT | The xterm.js authors |
 
 ## License summary
 
 | License expression | Packages |
 | --- | ---: |
-| MIT OR Apache-2.0 | 175 |
-| MIT | 49 |
-| Apache-2.0 OR MIT | 23 |
+| MIT OR Apache-2.0 | 189 |
+| MIT | 62 |
+| Apache-2.0 OR MIT | 27 |
 | Unicode-3.0 | 18 |
-| MIT/Apache-2.0 | 7 |
+| MIT/Apache-2.0 | 9 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 5 |
 | Unlicense OR MIT | 5 |
 | Zlib OR Apache-2.0 OR MIT | 5 |
 | (MIT OR Apache-2.0) AND Unicode-3.0 | 3 |
+| BSD-3-Clause | 3 |
+| Apache-2.0 | 2 |
+| Apache-2.0 OR BSL-1.0 | 2 |
+| Apache-2.0/MIT | 2 |
 | BSD-2-Clause OR Apache-2.0 OR MIT | 2 |
 | ISC | 2 |
 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | 2 |
 | Unlicense/MIT | 2 |
 | Zlib | 2 |
 | 0BSD OR MIT OR Apache-2.0 | 1 |
-| Apache-2.0 | 1 |
 | Apache-2.0 AND ISC | 1 |
-| Apache-2.0 OR BSL-1.0 | 1 |
 | Apache-2.0 OR BSL-1.0 OR MIT | 1 |
 | Apache-2.0 OR ISC OR MIT | 1 |
-| Apache-2.0/MIT | 1 |
-| BSD-3-Clause | 1 |
 | CDLA-Permissive-2.0 | 1 |
 | MIT AND BSD-3-Clause | 1 |
+| MIT OR Apache-2.0 OR BSD-1-Clause | 1 |
 | MIT OR Zlib OR Apache-2.0 | 1 |
+| MIT-0 | 1 |
 
 ## Packages
 
@@ -53,6 +48,7 @@ The web interface embedded in the binary bundles these frontend libraries (loade
 | `aead` | 0.5.2 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/traits> |
 | `aes` | 0.8.4 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/block-ciphers> |
 | `aes-gcm` | 0.10.3 | Apache-2.0 OR MIT | <https://github.com/RustCrypto/AEADs> |
+| `ahash` | 0.8.15 | MIT OR Apache-2.0 | <https://github.com/tkaitchuck/ahash> |
 | `aho-corasick` | 1.1.5 | Unlicense OR MIT | <https://github.com/BurntSushi/aho-corasick> |
 | `allocator-api2` | 0.2.21 | MIT OR Apache-2.0 | <https://github.com/zakarumych/allocator-api2> |
 | `anstream` | 1.0.0 | MIT OR Apache-2.0 | <https://github.com/rust-cli/anstyle.git> |
@@ -71,12 +67,16 @@ The web interface embedded in the binary bundles these frontend libraries (loade
 | `base64` | 0.22.1 | MIT OR Apache-2.0 | <https://github.com/marshallpierce/rust-base64> |
 | `base64` | 0.23.1 | MIT OR Apache-2.0 | <https://github.com/marshallpierce/rust-base64> |
 | `base64ct` | 1.8.3 | Apache-2.0 OR MIT | <https://github.com/RustCrypto/formats> |
+| `bit-set` | 0.8.0 | Apache-2.0 OR MIT | <https://github.com/contain-rs/bit-set> |
+| `bit-vec` | 0.8.0 | Apache-2.0 OR MIT | <https://github.com/contain-rs/bit-vec> |
 | `bitflags` | 2.13.2 | MIT OR Apache-2.0 | <https://github.com/bitflags/bitflags> |
 | `blake2` | 0.11.0 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/hashes> |
 | `block-buffer` | 0.10.4 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/utils> |
 | `block-buffer` | 0.12.1 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/utils> |
+| `borrow-or-share` | 0.2.4 | MIT-0 | <https://github.com/yescallop/borrow-or-share> |
 | `bstr` | 1.13.1 | MIT OR Apache-2.0 | <https://github.com/BurntSushi/bstr> |
 | `bumpalo` | 3.20.3 | MIT OR Apache-2.0 | <https://github.com/fitzgen/bumpalo> |
+| `bytecount` | 0.6.9 | Apache-2.0/MIT | <https://github.com/llogiq/bytecount> |
 | `byteorder` | 1.5.0 | Unlicense OR MIT | <https://github.com/BurntSushi/byteorder> |
 | `bytes` | 1.12.1 | MIT | <https://github.com/tokio-rs/bytes> |
 | `cc` | 1.11.1 | MIT OR Apache-2.0 | <https://github.com/rust-lang/cc-rs> |
@@ -103,23 +103,32 @@ The web interface embedded in the binary bundles these frontend libraries (loade
 | `crypto-common` | 0.2.2 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/traits> |
 | `ctr` | 0.9.2 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/block-modes> |
 | `ctutils` | 0.4.8 | Apache-2.0 OR MIT | <https://github.com/RustCrypto/utils> |
+| `curve25519-dalek` | 5.1.0 | BSD-3-Clause | <https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek> |
+| `curve25519-dalek-derive` | 0.1.1 | MIT/Apache-2.0 | <https://github.com/dalek-cryptography/curve25519-dalek> |
 | `data-encoding` | 2.11.1 | MIT | <https://github.com/ia0/data-encoding> |
 | `digest` | 0.10.7 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/traits> |
 | `digest` | 0.11.3 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/traits> |
 | `dispatch2` | 0.3.1 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> |
 | `displaydoc` | 0.2.7 | MIT OR Apache-2.0 | <https://github.com/yaahc/displaydoc> |
 | `dotenvy` | 0.15.7 | MIT | <https://github.com/allan2/dotenvy> |
+| `ed25519` | 3.0.0 | Apache-2.0 OR MIT | <https://github.com/RustCrypto/signatures> |
+| `ed25519-dalek` | 3.0.0 | BSD-3-Clause | <https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek> |
 | `either` | 1.19.0 | MIT OR Apache-2.0 | <https://github.com/rayon-rs/either> |
+| `email_address` | 0.2.10 | MIT OR Apache-2.0 | <https://github.com/johnstonskj/rust-email_address.git> |
 | `equivalent` | 1.0.3 | Apache-2.0 OR MIT | <https://github.com/indexmap-rs/equivalent> |
 | `errno` | 0.3.14 | MIT OR Apache-2.0 | <https://github.com/lambda-fairy/rust-errno> |
 | `etcetera` | 0.11.0 | MIT OR Apache-2.0 | <https://github.com/lunacookies/etcetera> |
 | `event-listener` | 5.4.2 | Apache-2.0 OR MIT | <https://github.com/smol-rs/event-listener> |
+| `fancy-regex` | 0.20.2 | MIT | <https://github.com/fancy-regex/fancy-regex> |
 | `fastrand` | 2.5.0 | Apache-2.0 OR MIT | <https://github.com/smol-rs/fastrand> |
+| `fiat-crypto` | 0.3.0 | MIT OR Apache-2.0 OR BSD-1-Clause | <https://github.com/mit-plv/fiat-crypto> |
 | `find-msvc-tools` | 0.1.15 | MIT OR Apache-2.0 | <https://github.com/rust-lang/cc-rs> |
 | `flate2` | 1.1.11 | MIT OR Apache-2.0 | <https://github.com/rust-lang/flate2-rs> |
+| `fluent-uri` | 0.4.1 | MIT | <https://github.com/yescallop/fluent-uri-rs> |
 | `flume` | 0.12.0 | Apache-2.0/MIT | <https://github.com/zesterer/flume> |
 | `foldhash` | 0.2.0 | Zlib | <https://github.com/orlp/foldhash> |
 | `form_urlencoded` | 1.2.3 | MIT OR Apache-2.0 | <https://github.com/servo/rust-url> |
+| `fraction` | 0.17.0 | MIT OR Apache-2.0 | <https://github.com/dnsl48/fraction.git> |
 | `futures` | 0.3.34 | MIT OR Apache-2.0 | <https://github.com/rust-lang/futures-rs> |
 | `futures-channel` | 0.3.34 | MIT OR Apache-2.0 | <https://github.com/rust-lang/futures-rs> |
 | `futures-core` | 0.3.34 | MIT OR Apache-2.0 | <https://github.com/rust-lang/futures-rs> |
@@ -167,6 +176,9 @@ The web interface embedded in the binary bundles these frontend libraries (loade
 | `is_terminal_polyfill` | 1.70.2 | MIT OR Apache-2.0 | <https://github.com/polyfill-rs/is_terminal_polyfill> |
 | `itoa` | 1.0.19 | MIT OR Apache-2.0 | <https://github.com/dtolnay/itoa> |
 | `js-sys` | 0.3.107 | MIT OR Apache-2.0 | <https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys> |
+| `jsonschema` | 0.64.0 | MIT | <https://github.com/Stranger6667/jsonschema> |
+| `jsonschema-regex` | 0.64.0 | MIT | <https://github.com/Stranger6667/jsonschema> |
+| `jsonschema-value` | 0.64.0 | MIT | <https://github.com/Stranger6667/jsonschema> |
 | `lazy_static` | 1.5.1 | MIT OR Apache-2.0 | <https://github.com/rust-lang-nursery/lazy-static.rs> |
 | `libc` | 0.2.191 | MIT OR Apache-2.0 | <https://github.com/rust-lang/libc> |
 | `libsqlite3-sys` | 0.37.0 | MIT | <https://github.com/rusqlite/rusqlite> |
@@ -178,12 +190,20 @@ The web interface embedded in the binary bundles these frontend libraries (loade
 | `matchit` | 0.8.4 | MIT AND BSD-3-Clause | <https://github.com/ibraheemdev/matchit> |
 | `md-5` | 0.11.0 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/hashes> |
 | `memchr` | 2.8.3 | Unlicense OR MIT | <https://github.com/BurntSushi/memchr> |
+| `micromap` | 0.3.0 | MIT | <https://github.com/yegor256/micromap> |
 | `mime` | 0.3.18 | MIT OR Apache-2.0 | <https://github.com/hyperium/mime> |
 | `mime_guess` | 2.0.5 | MIT | <https://github.com/abonander/mime_guess> |
 | `miniz_oxide` | 0.9.1 | MIT OR Zlib OR Apache-2.0 | <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide> |
 | `mio` | 1.2.4 | MIT | <https://github.com/tokio-rs/mio> |
 | `ntapi` | 0.4.3 | Apache-2.0 OR MIT | <https://github.com/MSxDOS/ntapi> |
 | `nu-ansi-term` | 0.50.3 | MIT | <https://github.com/nushell/nu-ansi-term> |
+| `num` | 0.4.3 | MIT OR Apache-2.0 | <https://github.com/rust-num/num> |
+| `num-bigint` | 0.4.8 | MIT OR Apache-2.0 | <https://github.com/rust-num/num-bigint> |
+| `num-cmp` | 0.1.0 | MIT/Apache-2.0 | <https://github.com/lifthrasiir/num-cmp> |
+| `num-complex` | 0.4.6 | MIT OR Apache-2.0 | <https://github.com/rust-num/num-complex> |
+| `num-integer` | 0.1.47 | MIT OR Apache-2.0 | <https://github.com/rust-num/num-integer> |
+| `num-iter` | 0.1.46 | MIT OR Apache-2.0 | <https://github.com/rust-num/num-iter> |
+| `num-rational` | 0.4.2 | MIT OR Apache-2.0 | <https://github.com/rust-num/num-rational> |
 | `num-traits` | 0.2.19 | MIT OR Apache-2.0 | <https://github.com/rust-num/num-traits> |
 | `objc2` | 0.6.5 | MIT | <https://github.com/madsmtm/objc2> |
 | `objc2-core-foundation` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> |
@@ -194,6 +214,7 @@ The web interface embedded in the binary bundles these frontend libraries (loade
 | `once_cell` | 1.21.4 | MIT OR Apache-2.0 | <https://github.com/matklad/once_cell> |
 | `once_cell_polyfill` | 1.70.2 | MIT OR Apache-2.0 | <https://github.com/polyfill-rs/once_cell_polyfill> |
 | `opaque-debug` | 0.3.1 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/utils> |
+| `outref` | 0.5.2 | MIT | <https://github.com/Nugine/outref> |
 | `parking` | 2.2.1 | Apache-2.0 OR MIT | <https://github.com/smol-rs/parking> |
 | `parking_lot` | 0.12.5 | MIT OR Apache-2.0 | <https://github.com/Amanieu/parking_lot> |
 | `parking_lot_core` | 0.9.12 | MIT OR Apache-2.0 | <https://github.com/Amanieu/parking_lot> |
@@ -216,24 +237,32 @@ The web interface embedded in the binary bundles these frontend libraries (loade
 | `rand_core` | 0.6.4 | MIT OR Apache-2.0 | <https://github.com/rust-random/rand> |
 | `rand_core` | 0.9.5 | MIT OR Apache-2.0 | <https://github.com/rust-random/rand> |
 | `redox_syscall` | 0.5.18 | MIT | <https://crates.io/crates/redox_syscall/0.5.18> |
-| `regex-automata` | 0.4.18 | MIT OR Apache-2.0 | <https://github.com/rust-lang/regex> |
-| `regex-syntax` | 0.8.11 | MIT OR Apache-2.0 | <https://github.com/rust-lang/regex> |
+| `ref-cast` | 1.0.27 | MIT OR Apache-2.0 | <https://github.com/dtolnay/ref-cast> |
+| `ref-cast-impl` | 1.0.27 | MIT OR Apache-2.0 | <https://github.com/dtolnay/ref-cast> |
+| `referencing` | 0.64.0 | MIT | <https://github.com/Stranger6667/jsonschema> |
+| `regex` | 1.13.2 | MIT OR Apache-2.0 | <https://github.com/rust-lang/regex> |
+| `regex-automata` | 0.4.19 | MIT OR Apache-2.0 | <https://github.com/rust-lang/regex> |
+| `regex-syntax` | 0.8.12 | MIT OR Apache-2.0 | <https://github.com/rust-lang/regex> |
 | `ring` | 0.17.14 | Apache-2.0 AND ISC | <https://github.com/briansmith/ring> |
 | `rust-embed` | 8.13.0 | MIT | <https://crates.io/crates/rust-embed/8.13.0> |
 | `rust-embed-impl` | 8.13.0 | MIT | <https://crates.io/crates/rust-embed-impl/8.13.0> |
 | `rust-embed-utils` | 8.13.0 | MIT | <https://crates.io/crates/rust-embed-utils/8.13.0> |
+| `rustc_version` | 0.4.1 | MIT OR Apache-2.0 | <https://github.com/djc/rustc-version-rs> |
 | `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | <https://github.com/bytecodealliance/rustix> |
 | `rustls` | 0.23.46 | Apache-2.0 OR ISC OR MIT | <https://github.com/rustls/rustls> |
 | `rustls-pki-types` | 1.15.1 | MIT OR Apache-2.0 | <https://github.com/rustls/pki-types> |
 | `rustls-webpki` | 0.103.16 | ISC | <https://github.com/rustls/webpki> |
 | `rustversion` | 1.0.23 | MIT OR Apache-2.0 | <https://github.com/dtolnay/rustversion> |
 | `ryu` | 1.0.23 | Apache-2.0 OR BSL-1.0 | <https://github.com/dtolnay/ryu> |
+| `ryu-js` | 1.0.4 | Apache-2.0 OR BSL-1.0 | <https://github.com/boa-dev/ryu-js> |
 | `same-file` | 1.0.6 | Unlicense/MIT | <https://github.com/BurntSushi/same-file> |
 | `scopeguard` | 1.2.0 | MIT OR Apache-2.0 | <https://github.com/bluss/scopeguard> |
+| `semver` | 1.0.28 | MIT OR Apache-2.0 | <https://github.com/dtolnay/semver> |
 | `serde` | 1.0.229 | MIT OR Apache-2.0 | <https://github.com/serde-rs/serde> |
 | `serde_core` | 1.0.229 | MIT OR Apache-2.0 | <https://github.com/serde-rs/serde> |
 | `serde_derive` | 1.0.229 | MIT OR Apache-2.0 | <https://github.com/serde-rs/serde> |
 | `serde_json` | 1.0.154 | MIT OR Apache-2.0 | <https://github.com/serde-rs/json> |
+| `serde_json_canonicalizer` | 0.4.1 | MIT | <https://github.com/evik42/serde-json-canonicalizer> |
 | `serde_path_to_error` | 0.1.20 | MIT OR Apache-2.0 | <https://github.com/dtolnay/path-to-error> |
 | `serde_spanned` | 1.1.3 | MIT OR Apache-2.0 | <https://github.com/toml-rs/toml> |
 | `serde_urlencoded` | 0.7.1 | MIT/Apache-2.0 | <https://github.com/nox/serde_urlencoded> |
@@ -244,6 +273,7 @@ The web interface embedded in the binary bundles these frontend libraries (loade
 | `sharded-slab` | 0.1.7 | MIT | <https://github.com/hawkw/sharded-slab> |
 | `shlex` | 2.0.1 | MIT OR Apache-2.0 | <https://github.com/comex/rust-shlex> |
 | `signal-hook-registry` | 1.4.8 | MIT OR Apache-2.0 | <https://github.com/vorner/signal-hook> |
+| `signature` | 3.0.0 | Apache-2.0 OR MIT | <https://github.com/RustCrypto/traits> |
 | `simd-adler32` | 0.3.10 | MIT | <https://github.com/mcountryman/simd-adler32> |
 | `slab` | 0.4.12 | MIT | <https://github.com/tokio-rs/slab> |
 | `smallvec` | 1.16.5 | MIT OR Apache-2.0 | <https://github.com/servo/rust-smallvec> |
@@ -259,6 +289,8 @@ The web interface embedded in the binary bundles these frontend libraries (loade
 | `stable_deref_trait` | 1.2.1 | MIT OR Apache-2.0 | <https://github.com/storyyeller/stable_deref_trait> |
 | `stringprep` | 0.1.5 | MIT/Apache-2.0 | <https://github.com/sfackler/rust-stringprep> |
 | `strsim` | 0.11.1 | MIT | <https://github.com/rapidfuzz/strsim-rs> |
+| `strum` | 0.28.0 | MIT | <https://github.com/Peternator7/strum> |
+| `strum_macros` | 0.28.0 | MIT | <https://github.com/Peternator7/strum> |
 | `subtle` | 2.6.1 | BSD-3-Clause | <https://github.com/dalek-cryptography/subtle> |
 | `syn` | 2.0.119 | MIT OR Apache-2.0 | <https://github.com/dtolnay/syn> |
 | `syn` | 3.0.10 | MIT OR Apache-2.0 | <https://github.com/dtolnay/syn> |
@@ -293,6 +325,7 @@ The web interface embedded in the binary bundles these frontend libraries (loade
 | `typenum` | 1.20.1 | MIT OR Apache-2.0 | <https://github.com/paholg/typenum> |
 | `unicase` | 2.10.0 | MIT OR Apache-2.0 | <https://github.com/seanmonstar/unicase> |
 | `unicode-bidi` | 0.3.18 | MIT OR Apache-2.0 | <https://github.com/servo/unicode-bidi> |
+| `unicode-general-category` | 1.1.0 | Apache-2.0 | <https://github.com/yeslogic/unicode-general-category> |
 | `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | <https://github.com/dtolnay/unicode-ident> |
 | `unicode-normalization` | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 | <https://github.com/unicode-rs/unicode-normalization> |
 | `unicode-properties` | 0.1.5 | (MIT OR Apache-2.0) AND Unicode-3.0 | <https://github.com/unicode-rs/unicode-properties> |
@@ -306,9 +339,11 @@ The web interface embedded in the binary bundles these frontend libraries (loade
 | `utf8parse` | 0.2.2 | Apache-2.0 OR MIT | <https://github.com/alacritty/vte> |
 | `utf_types` | 1.0.0 | Apache-2.0 OR MIT | <https://github.com/hsivonen/utf_types> |
 | `uuid` | 1.29.2 | Apache-2.0 OR MIT | <https://github.com/uuid-rs/uuid> |
+| `uuid-simd` | 0.8.0 | MIT | <https://github.com/Nugine/simd> |
 | `valuable` | 0.1.1 | MIT | <https://github.com/tokio-rs/valuable> |
 | `vcpkg` | 0.2.15 | MIT/Apache-2.0 | <https://github.com/mcgoo/vcpkg-rs> |
 | `version_check` | 0.9.5 | MIT/Apache-2.0 | <https://github.com/SergioBenitez/version_check> |
+| `vsimd` | 0.8.0 | MIT | <https://github.com/Nugine/simd> |
 | `walkdir` | 2.5.0 | Unlicense/MIT | <https://github.com/BurntSushi/walkdir> |
 | `wasi` | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | <https://github.com/bytecodealliance/wasi> |
 | `wasip2` | 1.0.4+wasi-0.2.12 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | <https://github.com/bytecodealliance/wasi-rs> |

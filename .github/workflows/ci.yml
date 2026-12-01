@@ -135,6 +135,9 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
 
+      - name: Shared JSON schemas and fixtures
+        run: cargo test --locked --test schemas_s3
+
       - name: Tests
         run: cargo test --locked --all-targets
 
@@ -235,6 +238,9 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Shared JSON schemas and fixtures
+        run: cargo test --locked --test schemas_s3
 
       - name: Tests
         run: cargo test --locked --all-targets

@@ -29,7 +29,11 @@ fn published_kinds(source: &str) -> Vec<String> {
         };
         let suffix = &after[..paren];
         rest = &after[paren + 1..];
-        if !suffix.is_empty() && !suffix.chars().all(|c| c == '_' || c.is_ascii_alphanumeric()) {
+        if !suffix.is_empty()
+            && !suffix
+                .chars()
+                .all(|c| c == '_' || c.is_ascii_alphanumeric())
+        {
             continue;
         }
         let trimmed = rest.trim_start();

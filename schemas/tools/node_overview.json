@@ -1,0 +1,11 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://astermon.local/schemas/tools/node_overview.json",
+  "title": "node_overview",
+  "description": "OS, uptime, load average, and memory summary.",
+  "x-tool-class": "read",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {}
+}

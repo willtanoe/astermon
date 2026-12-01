@@ -1,0 +1,48 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://astermon.local/schemas/events.json",
+  "title": "OpsRunSseEvent",
+  "description": "SSE event payload emitted by GET /api/ops/runs/{id}/events.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run_id",
+    "seq",
+    "ts",
+    "type",
+    "payload"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "ts": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "run.started",
+        "agent.message",
+        "tool.call",
+        "tool.result",
+        "approval.requested",
+        "approval.resolved",
+        "run.completed",
+        "run.failed",
+        "run.cancelled"
+      ]
+    },
+    "payload": {
+      "type": "object"
+    }
+  }
+}

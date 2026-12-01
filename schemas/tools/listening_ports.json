@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://astermon.local/schemas/tools/listening_ports.json",
+  "title": "listening_ports",
+  "description": "Listening sockets parsed from ss -tlnp.",
+  "x-tool-class": "read",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {
+    "protocol": {
+      "type": "string",
+      "enum": [
+        "tcp",
+        "udp",
+        "all"
+      ]
+    }
+  }
+}

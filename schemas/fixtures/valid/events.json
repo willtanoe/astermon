@@ -1,0 +1,10 @@
+{
+  "run_id": "run_01J0000000000000000001",
+  "seq": 1,
+  "ts": 1796137200100,
+  "type": "tool.call",
+  "payload": {
+    "tool": "service_status",
+    "node_id": "web-01"
+  }
+}

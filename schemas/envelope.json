@@ -1,0 +1,78 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://astermon.local/schemas/envelope.json",
+  "title": "ActionEnvelope",
+  "description": "Signed hub-to-node execution envelope (RFC 8785 JCS canonicalized, Ed25519 signed).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "action_id",
+    "node_id",
+    "tool",
+    "tool_version",
+    "args",
+    "nonce",
+    "issued_at",
+    "expires_at",
+    "action_hash",
+    "signature"
+  ],
+  "properties": {
+    "action_id": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "node_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "tool": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "tool_version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "args": {
+      "type": "object"
+    },
+    "nonce": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "issued_at": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "expires_at": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "action_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "approval_id": {
+      "type": ["string", "null"],
+      "minLength": 8,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "signature": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9+/=_-]+$"
+    }
+  }
+}

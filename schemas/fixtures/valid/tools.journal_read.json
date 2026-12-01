@@ -1,0 +1,5 @@
+{
+  "unit": "nginx.service",
+  "lines": 100,
+  "since": "15m ago"
+}

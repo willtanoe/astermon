@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://astermon.local/schemas/tools/service_status.json",
+  "title": "service_status",
+  "description": "Inspect status of one systemd unit.",
+  "x-tool-class": "read",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "unit"
+  ],
+  "properties": {
+    "unit": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 128,
+      "pattern": "^[a-zA-Z0-9@_.-]+\\.(service|socket|timer)$"
+    }
+  }
+}

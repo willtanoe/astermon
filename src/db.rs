@@ -254,11 +254,7 @@ pub fn embedded_schema_version() -> i64 {
 /// Create an online SQLite backup via `VACUUM INTO`, verify it with
 /// `PRAGMA integrity_check`, restrict directory/file permissions (`0700`/`0600`),
 /// and retain at most `keep` newest `astermon-db-*.sqlite` files.
-pub async fn backup_database(
-    db_path: &Path,
-    backup_dir: &Path,
-    keep: usize,
-) -> AppResult<PathBuf> {
+pub async fn backup_database(db_path: &Path, backup_dir: &Path, keep: usize) -> AppResult<PathBuf> {
     if !db_path.exists() {
         return Err(AppError::NotFound("database file does not exist"));
     }

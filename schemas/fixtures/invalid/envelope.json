@@ -1,0 +1,14 @@
+{
+  "action_id": "act_01J0000000000000000001",
+  "node_id": "web-01",
+  "tool": "service_status",
+  "tool_version": 1,
+  "args": {
+    "unit": "nginx.service"
+  },
+  "nonce": "short",
+  "issued_at": 1796137200000,
+  "expires_at": 1796137260000,
+  "action_hash": "not-a-sha256",
+  "signature": "bad"
+}

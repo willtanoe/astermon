@@ -13,6 +13,8 @@
     "test": "node tests/run.mjs"
   },
   "devDependencies": {
+    "ajv": "^8.20.0",
+    "canonicalize": "^5.1.0",
     "esbuild": "0.28.2",
     "typescript": "^5.9.0",
     "vite": "^7.1.0"

@@ -8,9 +8,7 @@
 use serde::Serialize;
 use sqlx::{Row, SqlitePool};
 
-use super::{
-    app_access, app_label, group_refs_for_user, AppAccessDto, EffectiveUser, GroupRef,
-};
+use super::{app_access, app_label, group_refs_for_user, AppAccessDto, EffectiveUser, GroupRef};
 use crate::{auth::AuthUser, error::AppResult};
 
 /// Maximum folders/items per Effective Access page.

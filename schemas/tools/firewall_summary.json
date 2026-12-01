@@ -1,0 +1,11 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://astermon.local/schemas/tools/firewall_summary.json",
+  "title": "firewall_summary",
+  "description": "High-level firewall rules summary (no full dump).",
+  "x-tool-class": "read",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {}
+}
