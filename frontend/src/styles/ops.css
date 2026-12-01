@@ -1,0 +1,283 @@
+/* Ops Hub windows (agent, approvals, fleet, audit): responsive, keyboard-accessible styles. */
+
+.ops-app {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.ops-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ops-field-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ops-select,
+.ops-input,
+.ops-textarea {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(128, 140, 155, 0.35));
+  background: var(--surface, rgba(255, 255, 255, 0.06));
+  color: inherit;
+}
+
+.ops-input {
+  min-width: 140px;
+  flex: 1 1 150px;
+}
+
+.ops-composer {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.ops-textarea {
+  flex: 1 1 auto;
+  resize: vertical;
+  min-height: 54px;
+}
+
+.ops-split {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ops-audit-app .ops-split {
+  grid-template-columns: 1fr 300px;
+}
+
+.ops-sidebar,
+.ops-stream,
+.ops-cards,
+.ops-table-wrap,
+.ops-drawer {
+  border: 1px solid var(--border, rgba(128, 140, 155, 0.25));
+  border-radius: 8px;
+  padding: 10px;
+  overflow: auto;
+  min-height: 0;
+}
+
+.ops-cards {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ops-section-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+  margin-bottom: 8px;
+}
+
+.ops-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ops-list-item {
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--border, rgba(128, 140, 155, 0.2));
+  border-radius: 6px;
+  padding: 7px 9px;
+  cursor: pointer;
+}
+
+.ops-list-item.is-active,
+.ops-row.is-active {
+  border-color: var(--accent, #2785d8);
+  background: rgba(39, 133, 216, 0.12);
+}
+
+.ops-list-item:focus-visible,
+.ops-row:focus-visible,
+.ops-input:focus-visible,
+.ops-select:focus-visible,
+.ops-textarea:focus-visible {
+  outline: 2px solid var(--accent, #2785d8);
+  outline-offset: 1px;
+}
+
+.ops-item-top,
+.ops-card-head,
+.ops-card-meta,
+.ops-run-meta,
+.ops-step-head,
+.ops-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ops-item-title {
+  font-size: 12px;
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ops-card,
+.ops-step {
+  border: 1px solid var(--border, rgba(128, 140, 155, 0.25));
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ops-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ops-pre,
+.ops-code {
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.22);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ops-muted {
+  font-size: 12px;
+  opacity: 0.72;
+}
+
+.ops-empty {
+  padding: 18px;
+  text-align: center;
+  opacity: 0.75;
+  font-size: 13px;
+}
+
+.ops-banner {
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.ops-banner--warn {
+  background: rgba(217, 119, 42, 0.16);
+  border: 1px solid rgba(217, 119, 42, 0.45);
+}
+
+.ops-banner--error {
+  background: rgba(220, 38, 38, 0.16);
+  border: 1px solid rgba(220, 38, 38, 0.45);
+}
+
+.ops-banner--ok {
+  background: rgba(34, 197, 94, 0.14);
+  border: 1px solid rgba(34, 197, 94, 0.4);
+}
+
+.ops-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid rgba(128, 140, 155, 0.35);
+}
+
+.ops-pill--online,
+.ops-pill--completed,
+.ops-pill--consumed,
+.ops-pill--risk-low {
+  border-color: rgba(34, 197, 94, 0.5);
+  color: #4ade80;
+}
+
+.ops-pill--waiting_approval,
+.ops-pill--pending {
+  border-color: rgba(217, 119, 42, 0.6);
+  color: #fbbf24;
+}
+
+.ops-pill--failed,
+.ops-pill--denied,
+.ops-pill--revoked,
+.ops-pill--risk-high {
+  border-color: rgba(239, 68, 68, 0.6);
+  color: #f87171;
+}
+
+.ops-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.ops-table th,
+.ops-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border, rgba(128, 140, 155, 0.2));
+}
+
+.ops-row {
+  cursor: pointer;
+}
+
+.ops-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.ops-reauth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  border-radius: 8px;
+}
+
+.ops-kv {
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+@media (max-width: 720px) {
+  .ops-split,
+  .ops-audit-app .ops-split {
+    grid-template-columns: 1fr;
+  }
+  .ops-composer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
