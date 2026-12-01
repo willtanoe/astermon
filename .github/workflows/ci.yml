@@ -337,3 +337,15 @@ jobs:
 
       - name: Duplicate dependency survey (informational)
         run: cargo tree -d || true
+
+  ops-evals:
+    name: Ops Agent safety & quality eval gate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.94.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run Ops Hub eval safety gate
+        run: node evals/run_evals.mjs
