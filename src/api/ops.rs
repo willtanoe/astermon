@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::{
-    auth::AuthUser,
+    auth::{rate_limit::Decision, AuthUser},
     error::{AppError, AppResult},
     ops::{
         approvals::{self, ApprovalDecisionRequest},
@@ -38,6 +38,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/ops/approvals/{id}/decision", post(decide_approval))
         .route("/api/ops/audit", get(list_audit))
         .route("/api/ops/audit/verify", get(verify_audit))
+        .route("/api/ops/audit/anchor", get(audit_anchor))
         .route("/api/ops/runs", get(list_runs).post(start_run))
         .route("/api/ops/runs/{id}", get(get_run))
         .route("/api/ops/runs/{id}/cancel", post(cancel_run))
@@ -61,6 +62,14 @@ async fn create_enrollment_token(
 ) -> AppResult<Json<Value>> {
     if !has_any_ops_permission(&state.db, &user, OpsPerm::NodesManage).await? {
         return Err(AppError::Forbidden("missing ops.nodes.manage permission"));
+    }
+    if let Decision::Limited { retry_after_secs } =
+        state.ops_enroll_limiter.check(&user.id.to_string())
+    {
+        return Err(AppError::TooManyRequests {
+            message: "enrollment token rate limit exceeded".into(),
+            retry_after_secs,
+        });
     }
     let created = nodes::create_enrollment_token(&state.db, user.id, &req.label).await?;
     Ok(Json(json!(created)))
@@ -155,11 +164,27 @@ async fn verify_audit(State(state): State<AppState>, user: AuthUser) -> AppResul
     Ok(Json(json!(res)))
 }
 
+async fn audit_anchor(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    if !has_any_ops_permission(&state.db, &user, OpsPerm::AuditRead).await? {
+        return Err(AppError::Forbidden("missing ops.audit.read permission"));
+    }
+    let anchor = audit::export_audit_anchor(&state.db, &state.hub_keys).await?;
+    Ok(Json(json!(anchor)))
+}
+
 async fn start_run(
     State(state): State<AppState>,
     user: AuthUser,
     Json(req): Json<StartRunRequest>,
 ) -> AppResult<Json<Value>> {
+    if let Decision::Limited { retry_after_secs } =
+        state.ops_run_limiter.check(&user.id.to_string())
+    {
+        return Err(AppError::TooManyRequests {
+            message: "ops run rate limit exceeded".into(),
+            retry_after_secs,
+        });
+    }
     let run = state.run_engine.start_run(&state, &user, req).await?;
     Ok(Json(json!({ "run": run })))
 }

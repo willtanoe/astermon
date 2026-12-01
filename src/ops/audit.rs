@@ -77,6 +77,39 @@ pub struct AuditVerifyResult {
     pub latest_hash: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditAnchor {
+    pub seq: i64,
+    pub hash: String,
+    pub ts: i64,
+    pub hub_pubkey_b64: String,
+    pub signature_b64: String,
+}
+
+pub async fn export_audit_anchor(
+    db: &SqlitePool,
+    hub_keys: &crate::ops::hub_keys::HubKeys,
+) -> AppResult<AuditAnchor> {
+    let row = sqlx::query("SELECT seq, hash FROM ops_audit ORDER BY seq DESC LIMIT 1")
+        .fetch_optional(db)
+        .await?;
+    let (seq, hash) = match row {
+        Some(r) => (r.get::<i64, _>("seq"), r.get::<String, _>("hash")),
+        None => (0, GENESIS_HASH.to_string()),
+    };
+    let ts = now_ms();
+    let msg = format!("astermon-audit-anchor:v1:{seq}:{hash}:{ts}");
+    let signature_b64 = hub_keys.sign_b64(msg.as_bytes());
+    Ok(AuditAnchor {
+        seq,
+        hash,
+        ts,
+        hub_pubkey_b64: hub_keys.pubkey_b64(),
+        signature_b64,
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn compute_audit_hash(
     prev_hash: &str,
@@ -371,5 +404,47 @@ mod tests {
         let broken = verify_audit_chain(&pool).await.unwrap();
         assert!(!broken.valid);
         assert_eq!(broken.first_broken_seq, Some(3));
+    }
+
+    #[tokio::test]
+    async fn backup_restore_and_verify_chain_drill() {
+        let dir = tempfile::tempdir().unwrap();
+        let src_db = dir.path().join("src.db");
+        let backup_db = dir.path().join("backup.db");
+        let pool = crate::db::connect(&src_db, 2).await.unwrap();
+
+        append_audit(
+            &pool,
+            NewAuditEntry {
+                user_id: Some(1),
+                run_id: None,
+                node_id: Some("node_1"),
+                tool: Some("node_overview"),
+                action_hash: Some("h1"),
+                approval_id: None,
+                event_type: "tool_read",
+                status: "ok",
+                summary: "drill",
+            },
+        )
+        .await
+        .unwrap();
+
+        let keys = crate::ops::hub_keys::HubKeys::ephemeral();
+        let anchor = export_audit_anchor(&pool, &keys).await.unwrap();
+        assert_eq!(anchor.seq, 1);
+
+        sqlx::query("VACUUM INTO ?")
+            .bind(backup_db.to_string_lossy().as_ref())
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+
+        let restored = crate::db::connect(&backup_db, 2).await.unwrap();
+        let verified = verify_audit_chain(&restored).await.unwrap();
+        assert!(verified.valid);
+        assert_eq!(verified.checked_rows, 1);
+        assert_eq!(verified.latest_hash.as_deref(), Some(anchor.hash.as_str()));
     }
 }

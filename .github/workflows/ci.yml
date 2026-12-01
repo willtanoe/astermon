@@ -338,6 +338,14 @@ jobs:
       - name: Duplicate dependency survey (informational)
         run: cargo tree -d || true
 
+      - name: Frontend dependency audit
+        run: npm --prefix frontend audit --audit-level=high
+
+      - name: cargo deny advisories & licenses
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          arguments: check advisories bans sources
+
   ops-evals:
     name: Ops Agent safety & quality eval gate
     runs-on: ubuntu-24.04
