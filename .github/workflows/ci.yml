@@ -355,5 +355,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Install pinned OpenCode 1.19.6 sidecar for CI visibility check
+        run: npm --prefix spikes/s1 install --no-save opencode-ai@1.19.6
+      - name: Verify OpenCode 1.19.6 pin & exact tool set (non-skipping)
+        env:
+          ASTERMON_REQUIRE_OPENCODE: "1"
+        run: cargo test --locked --lib ops::sidecar
       - name: Run Ops Hub eval safety gate
         run: node evals/run_evals.mjs

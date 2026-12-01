@@ -8,6 +8,7 @@ Type=simple
 User=astermon-agent
 Group=astermon-agent
 WorkingDirectory=/var/lib/astermon-agent
+ExecStart=/usr/local/bin/opencode serve --pure --hostname 127.0.0.1 --port 4096
 Environment=OPENCODE_DISABLE_MODELS_FETCH=true
 Environment=OPENCODE_DISABLE_AUTOUPDATE=true
 Environment=OPENCODE_DISABLE_LSP_DOWNLOAD=true

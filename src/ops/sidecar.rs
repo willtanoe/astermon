@@ -196,8 +196,40 @@ mod tests {
 
     #[tokio::test]
     async fn ci_opencode_binary_matches_pinned_version_when_present() {
-        if let Some(bin) = resolve_opencode_bin() {
-            verify_opencode_version(&bin).await.unwrap();
+        let required = std::env::var("ASTERMON_REQUIRE_OPENCODE").as_deref() == Ok("1");
+        match resolve_opencode_bin() {
+            Some(bin) => verify_opencode_version(&bin).await.unwrap(),
+            None if required => {
+                panic!("ASTERMON_REQUIRE_OPENCODE=1 but opencode 1.19.6 binary was not found")
+            }
+            None => {}
         }
+    }
+
+    #[test]
+    fn exact_tool_set_is_locked_to_v1_allowlist() {
+        let defs = crate::ops::mcp::mcp_tool_definitions();
+        let names: std::collections::BTreeSet<&str> =
+            defs.iter().map(|d| d["name"].as_str().unwrap()).collect();
+        let expected: std::collections::BTreeSet<&str> = [
+            "config_read",
+            "disk_usage",
+            "fail2ban_ban",
+            "fail2ban_status",
+            "fail2ban_unban",
+            "failed_units",
+            "firewall_block_ip",
+            "firewall_summary",
+            "journal_read",
+            "listening_ports",
+            "node_overview",
+            "service_reload",
+            "service_restart",
+            "service_status",
+            "top_processes",
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(names, expected);
     }
 }
