@@ -580,26 +580,6 @@ monitor_interval_secs = 5
 log_level = "info"
 
 # ---------------------------------------------------------------------------
-# App Center
-# ---------------------------------------------------------------------------
-
-# Put the runtimes chosen with "Make default" on every login shell's PATH,
-# ahead of /usr/bin, so `go`, `node`, `php` and `python3` in a terminal run
-# them. Runtimes the system already has stay installed and are used again
-# when you choose "Use the system version". Apply a change with
-# `sudo astermon packages path sync` (the installer and `astermon update` run it).
-# env: ASTERMON_PACKAGES_SHELL_PATH
-packages_shell_path = false
-
-# Also link those defaults into /usr/local/bin, so sudo, systemd services and
-# scripts run them too, not only login shells. Files installed by apt are never
-# changed. A command installed by hand in /usr/local/bin (for example a manual
-# Node.js) is moved aside to /usr/local/bin/.astermon-displaced.<name>, and it is
-# put back when you choose "Use the system version" or uninstall. Note: root
-# then runs files the astermon service account can change. Needs
-# packages_shell_path. Apply with `sudo astermon packages path sync`.
-# env: ASTERMON_PACKAGES_SYSTEM_WIDE
-packages_system_wide = false
 ASTERMON_EMBED_CONFIG_TEMPLATE
 }
 # <<< END embedded deploy/astermon.toml.example

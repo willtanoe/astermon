@@ -408,15 +408,12 @@ pub async fn clear_all(pool: &SqlitePool, events: &EventBus, user_id: i64) -> Ap
 pub async fn notify_job_outcome(
     pool: &SqlitePool,
     events: &EventBus,
-    job_kind: &str,
+    _job_kind: &str,
     owner: Option<i64>,
     success: bool,
     detail: &str,
 ) {
-    let (app_id, app_name, action_label) = match job_kind {
-        k if k.starts_with("package") => ("packages", "App Center", "Package task"),
-        _ => ("system", "Astermon", "Background task"),
-    };
+    let (app_id, app_name, action_label) = ("system", "Astermon", "Background task");
 
     let title = if success {
         format!("{action_label} completed")

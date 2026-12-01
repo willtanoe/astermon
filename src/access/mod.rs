@@ -36,7 +36,6 @@ use crate::{
 /// Stable application ids offered by the group policy.
 pub const APP_IDS: &[&str] = &[
     "monitor",
-    "packages",
     "logs",
     "controlpanel",
     "agent",
@@ -48,13 +47,12 @@ pub const APP_IDS: &[&str] = &[
 /// on the desktop like the others.
 pub const LAUNCHER_APP: &str = "launcher";
 
-/// Apps App Center can uninstall and install again. Uninstalling hides
-/// the app and closes its API for everyone (administrators included); its
-/// data, schedules and running containers stay. Every other app is built in.
+/// Apps that can be toggled off via policy settings. Uninstalling hides
+/// the app and closes its API for everyone (administrators included).
 pub const REMOVABLE_APPS: &[&str] = &["agent"];
 
-/// Removable apps that start uninstalled: App Center installs them when an
-/// administrator asks (they are listed in [`ADDED_APPS_SETTING`] then).
+/// Removable apps that start uninstalled until enabled (listed in
+/// [`ADDED_APPS_SETTING`] then).
 pub const OPTIONAL_APPS: &[&str] = &["agent"];
 
 const REMOVED_APPS_SETTING: &str = "apps.removed";
@@ -67,73 +65,14 @@ async fn app_list_setting(pool: &SqlitePool, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// An installed App Center app with a window (other than AI Agent, which
-/// the policy knows as `agent`): its access rules work like a built-in
-/// app's.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PackageApp {
-    pub id: String,
-    pub name: String,
-    pub description: String,
-    /// It has no server program: its window does only what the person could
-    /// do with Astermon's own API, so every account may open it unless a rule
-    /// says otherwise. Apps with a server program need an administrator's
-    /// grant.
-    pub window_only: bool,
-}
-
-fn package_apps() -> &'static RwLock<Vec<PackageApp>> {
-    static APPS: OnceLock<RwLock<Vec<PackageApp>>> = OnceLock::new();
-    APPS.get_or_init(|| RwLock::new(Vec::new()))
-}
-
-/// The installed package apps (the app host calls this whenever they change).
-pub fn set_package_apps(mut apps: Vec<PackageApp>) {
-    apps.retain(|app| !APP_IDS.contains(&app.id.as_str()) && app.id != LAUNCHER_APP);
-    apps.sort_by(|a, b| {
-        a.name
-            .to_lowercase()
-            .cmp(&b.name.to_lowercase())
-            .then(a.id.cmp(&b.id))
-    });
-    apps.dedup_by(|a, b| a.id == b.id);
-    let mut current = package_apps().write().unwrap_or_else(|e| e.into_inner());
-    if *current != apps {
-        *current = apps;
-        drop(current);
-        bump_generation();
-    }
-}
-
-/// An installed package app by id.
-pub fn package_app(app_id: &str) -> Option<PackageApp> {
-    package_apps()
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .find(|app| app.id == app_id)
-        .cloned()
-}
-
-/// Whether the policy knows this application (built in or installed).
+/// Whether the policy knows this application.
 pub fn is_app_id(app_id: &str) -> bool {
-    APP_IDS.contains(&app_id) || package_app(app_id).is_some()
+    APP_IDS.contains(&app_id)
 }
 
-/// Every application the policy offers: the built-in ones, then the
-/// installed package apps by name.
+/// Every application the policy offers.
 pub fn app_ids() -> Vec<String> {
-    APP_IDS
-        .iter()
-        .map(|id| (*id).to_string())
-        .chain(
-            package_apps()
-                .read()
-                .unwrap_or_else(|e| e.into_inner())
-                .iter()
-                .map(|app| app.id.clone()),
-        )
-        .collect()
+    APP_IDS.iter().map(|id| (*id).to_string()).collect()
 }
 
 /// Ids that may be pinned to the taskbar or placed on the desktop.
@@ -205,35 +144,25 @@ pub fn app_label(app_id: &str) -> String {
     let label = match app_id {
         "launcher" => "Applications",
         "monitor" => "Resource Monitor",
-        "packages" => "App Center",
         "logs" => "Activity Logs",
         "controlpanel" => "Control Panel",
         "agent" => "AI Agent",
-        _ => {
-            return package_app(app_id)
-                .map(|app| app.name)
-                .unwrap_or_else(|| "Unknown application".into())
-        }
+        _ => "Unknown application",
     };
     label.to_string()
 }
 
-/// One line about an application (App Center's app pages).
+/// One line about an application.
 pub fn app_description(app_id: &str) -> String {
     let description = match app_id {
         "launcher" => "Every app you can open, in one folder.",
         "monitor" => "Live CPU, memory, disk and network metrics.",
-        "packages" => "Install and manage apps and verified runtimes.",
-        "logs" => "Audit trail of sign-ins, file operations and administrative actions.",
-        "controlpanel" => "Profile, users, shared folders, storage and system settings.",
+        "logs" => "Audit trail of sign-ins and administrative actions.",
+        "controlpanel" => "Profile, users, groups and system settings.",
         "agent" => {
             "Chat with AI agents on the models your administrator sets up: Claude, GPT, DeepSeek, OpenRouter, local models and more."
         }
-        _ => {
-            return package_app(app_id)
-                .map(|app| app.description)
-                .unwrap_or_default()
-        }
+        _ => "",
     };
     description.to_string()
 }
@@ -248,20 +177,15 @@ pub fn app_always_allowed(app_id: &str) -> bool {
 /// Applications allowed to every authenticated user by default.
 fn app_default_allowed(app_id: &str) -> bool {
     matches!(app_id, "monitor" | "logs" | "controlpanel")
-        || package_app(app_id).is_some_and(|app| app.window_only)
 }
 
 fn app_default_read_only(_app_id: &str) -> bool {
     false
 }
 
-/// Admin-only surfaces whose group grant is a full grant rather than
-/// read-only: members of a group granted App Center install, update,
-/// uninstall and cancel packages (approving a new GitHub source stays
-/// administrator-only); members granted Terminal get shells in their own
-/// sandbox container (`crate::sandbox`), never on the server itself.
+/// Non-default surfaces whose group grant is a full grant rather than read-only.
 fn app_grant_manages(app_id: &str) -> bool {
-    matches!(app_id, "packages" | "agent") || package_app(app_id).is_some()
+    app_id == "agent"
 }
 
 /// Whether an explicit group allow is read-only for this application.
@@ -719,22 +643,14 @@ pub async fn affected_users_for_group(pool: &SqlitePool, group_id: i64) -> AppRe
 
 /// Which app governs a realtime event kind (`None` = always delivered to the
 /// scoped audience). Mirrors `docs/GROUPS.md`.
-pub fn event_app(kind: &str, data: &serde_json::Value) -> Option<&'static str> {
+pub fn event_app(kind: &str, _data: &serde_json::Value) -> Option<&'static str> {
     match kind {
         "monitor" => Some("monitor"),
-        "package.changed" | "package.catalog" => Some("packages"),
         "audit.created" => Some("logs"),
         "user.changed" | "settings.changed" | "group.changed" => Some("controlpanel"),
         "ai.delta" | "ai.message" | "ai.conversation" | "ai.config" => Some("agent"),
         "job.queued" | "job.start" | "job.progress" | "job.done" | "job.failed"
-        | "job.cancelled" => {
-            let job_kind = data.get("kind").and_then(|v| v.as_str()).unwrap_or("");
-            if job_kind.starts_with("package") {
-                Some("packages")
-            } else {
-                None
-            }
-        }
+        | "job.cancelled" => None,
         // Ownership-scoped administrative events are delivered to their audience.
         "access.changed" | "appearance.changed" | "desktop.session" | "session.changed"
         | "notice" | "hello" | "ping" | "resync" => None,
@@ -809,19 +725,11 @@ mod tests {
     }
 
     #[test]
-    fn a_package_center_grant_manages_while_other_admin_apps_stay_read_only() {
-        assert_eq!(merge_app("packages", None, ["allow"]), (true, false));
-        assert_eq!(merge_app("packages", None, ["allow"]), (true, false));
-        assert_eq!(merge_app("packages", None, ["allow"]), (true, false));
-        assert_eq!(merge_app("packages", None, ["inherit"]), (false, false));
-        assert_eq!(
-            merge_app("packages", Some("none"), ["allow"]),
-            (false, false)
-        );
+    fn an_agent_grant_manages_and_default_apps_work() {
+        assert_eq!(merge_app("agent", None, ["allow"]), (true, false));
+        assert_eq!(merge_app("agent", None, ["inherit"]), (false, false));
+        assert_eq!(merge_app("agent", Some("none"), ["allow"]), (false, false));
         assert_eq!(merge_app("monitor", None, ["allow"]), (true, false));
-        // Terminal: off by default, a grant gives a (sandbox) shell.
-        assert_eq!(merge_app("packages", None, ["inherit"]), (false, false));
-        assert_eq!(merge_app("packages", None, ["allow"]), (true, false));
     }
 
     #[test]
@@ -874,54 +782,14 @@ mod tests {
 
     #[test]
     fn event_app_mapping() {
-        let job = serde_json::json!({"kind": "package.install"});
-        assert_eq!(event_app("job.progress", &job), Some("packages"));
-        let file_job = serde_json::json!({"kind": "file.copy"});
-        assert_eq!(event_app("job.progress", &file_job), None);
-        let package_job = serde_json::json!({"kind": "package.install"});
-        assert_eq!(event_app("job.progress", &package_job), Some("packages"));
-        assert_eq!(
-            event_app("package.catalog", &serde_json::json!({})),
-            Some("packages")
-        );
+        let job = serde_json::json!({"kind": "file.copy"});
+        assert_eq!(event_app("job.progress", &job), None);
         assert_eq!(
             event_app("audit.created", &serde_json::json!({})),
             Some("logs")
         );
         assert_eq!(event_app("access.changed", &serde_json::json!({})), None);
         assert_eq!(event_app("session.changed", &serde_json::json!({})), None);
-    }
-
-    #[test]
-    fn installed_package_apps_join_the_policy() {
-        let app = |id: &str, name: &str, window_only: bool| PackageApp {
-            id: id.into(),
-            name: name.into(),
-            description: format!("{name} does things"),
-            window_only,
-        };
-        set_package_apps(vec![
-            app("zz-server-app", "Zeta", false),
-            app("zz-window-app", "Alpha", true),
-            // AI Agent keeps its built-in rules.
-            app("agent", "AI Agent", false),
-        ]);
-        assert!(is_app_id("zz-window-app") && is_app_id("zz-server-app"));
-        assert!(is_desktop_app("zz-window-app"));
-        let ids = app_ids();
-        assert_eq!(&ids[..APP_IDS.len()], APP_IDS);
-        assert_eq!(&ids[APP_IDS.len()..], ["zz-window-app", "zz-server-app"]);
-        assert_eq!(app_label("zz-window-app"), "Alpha");
-        assert_eq!(app_description("zz-server-app"), "Zeta does things");
-        assert_eq!(app_label("agent"), "AI Agent");
-        // A window does only what the person could do anyway: open to all.
-        assert!(app_default_allowed("zz-window-app"));
-        // A server program needs a grant, and a grant is a full one.
-        assert!(!app_default_allowed("zz-server-app"));
-        assert!(!app_grant_read_only("zz-server-app"));
-        set_package_apps(Vec::new());
-        assert!(!is_app_id("zz-window-app"));
-        assert_eq!(app_label("zz-window-app"), "Unknown application");
     }
 
     #[test]

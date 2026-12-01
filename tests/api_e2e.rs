@@ -38,7 +38,6 @@ impl TestServer {
                 secure_cookies: Some(false),
                 setup_token_required: Some(true),
                 trusted_proxies: Some(vec!["127.0.0.1/32".into()]),
-                packages_check_interval_minutes: Some(0),
                 ..Default::default()
             },
             |_| None,
@@ -1189,13 +1188,13 @@ async fn groups_crud_membership_events_and_delete_retention() {
             "PUT",
             &format!("/api/users/{}/access-rules", bob.user_id),
             Some(json!({
-                "appRules": [{"appId": "packages", "rule": "allow"}]
+                "appRules": [{"appId": "logs", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "direct rules: {direct}");
-    assert_eq!(direct["appRules"][0]["appId"], "packages");
+    assert_eq!(direct["appRules"][0]["appId"], "logs");
 
     // Invalid policy input is rejected.
     let (status, _, _) = server
@@ -1293,6 +1292,9 @@ async fn effective_access_precedence_and_legacy_fallback() {
     let _alice = server.login("alice", USER_PASSWORD).await;
 
     let alice_id = _alice.user_id;
+    astermon::access::set_app_installed(&server.state.db, "agent", true)
+        .await
+        .unwrap();
     let (status, _, viewers) = server
         .request(
             "POST",
@@ -1314,7 +1316,7 @@ async fn effective_access_precedence_and_legacy_fallback() {
                 "name": "Project Editors",
                 "members": [alice_id],
                 "appRules": [
-                    {"appId": "packages", "rule": "allow"},
+                    {"appId": "agent", "rule": "allow"},
                     {"appId": "monitor", "rule": "allow"}
                 ]
             })),
@@ -1332,27 +1334,26 @@ async fn effective_access_precedence_and_legacy_fallback() {
             .unwrap_or_else(|| panic!("missing app {id}: {apps:?}"))
     };
     assert_eq!(app("monitor")["allowed"], false);
-    assert_eq!(app("packages")["allowed"], true);
-    assert_eq!(app("packages")["readOnly"], false);
-    assert_eq!(app("agent")["allowed"], false);
+    assert_eq!(app("agent")["allowed"], true);
+    assert_eq!(app("agent")["readOnly"], false);
 
     // A direct application denial overrides the group allow.
     let (status, _, _) = server
         .request(
             "PUT",
             &format!("/api/users/{alice_id}/access-rules"),
-            Some(json!({"appRules": [{"appId": "packages", "rule": "none"}]})),
+            Some(json!({"appRules": [{"appId": "agent", "rule": "none"}]})),
             admin.headers_with_csrf(),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
     let body = effective_access_for(&server, &admin, alice_id).await;
     let apps = body["apps"].as_array().unwrap();
-    let packages = apps
+    let agent = apps
         .iter()
-        .find(|entry| entry["appId"] == "packages")
+        .find(|entry| entry["appId"] == "agent")
         .unwrap();
-    assert_eq!(packages["allowed"], false);
+    assert_eq!(agent["allowed"], false);
 }
 
 /// 0021: sign-ins to one plan (same kind, address and owner) become
@@ -1652,6 +1653,9 @@ async fn group_members_page_and_deletion_impact() {
                 .id,
         );
     }
+    astermon::access::set_app_installed(&server.state.db, "agent", true)
+        .await
+        .unwrap();
     let (status, _, group) = server
         .request(
             "POST",
@@ -1659,7 +1663,7 @@ async fn group_members_page_and_deletion_impact() {
             Some(json!({
                 "name": "Project Editors",
                 "members": ids,
-                "appRules": [{"appId": "packages", "rule": "allow"}]
+                "appRules": [{"appId": "agent", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -1745,7 +1749,7 @@ async fn group_members_page_and_deletion_impact() {
     let first = &impact["users"][0];
     let changes = first["changes"].as_array().unwrap();
     assert!(changes.iter().any(|c| c["kind"] == "app"
-        && c["resourceId"] == "packages"
+        && c["resourceId"] == "agent"
         && c["before"] == "allowed"
         && c["after"] == "none"));
     // The preview never changes anything.
@@ -1869,13 +1873,16 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
         .create_user("admin", ADMIN_PASSWORD, Role::Admin)
         .await;
     let admin = server.login("admin", ADMIN_PASSWORD).await;
+    astermon::access::set_app_installed(&server.state.db, "agent", true)
+        .await
+        .unwrap();
     let (status, _, group) = server
         .request(
             "POST",
             "/api/groups",
             Some(json!({
                 "name": "Designers",
-                "appRules": [{"appId": "packages", "rule": "allow"}]
+                "appRules": [{"appId": "agent", "rule": "allow"}]
             })),
             admin.headers_with_csrf(),
         )
@@ -1979,7 +1986,7 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
             .unwrap_or_else(|| panic!("missing app {id}: {access}"))
     };
     assert_eq!(app("monitor")["allowed"], false);
-    assert_eq!(app("packages")["allowed"], true, "granted by the group");
+    assert_eq!(app("agent")["allowed"], true, "granted by the group");
 
     // The forced password change applies at the first sign-in.
     let erin = server.login("erin", "Erin-Password-123!").await;
@@ -2303,111 +2310,6 @@ async fn access_decisions_are_not_shared_between_servers() {
         .request("GET", "/api/logs", None, alice.headers())
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-}
-
-#[tokio::test]
-async fn window_sessions_show_one_window_and_end() {
-    let server = TestServer::start().await;
-    server.create_user("alice", USER_PASSWORD, Role::User).await;
-    let id = server.user_id("alice").await;
-    let host = astermon::apphost::host_api::routes().with_state(server.state.clone());
-    let call = |method: &str, uri: String| {
-        let host = host.clone();
-        let request = Request::builder()
-            .method(method)
-            .uri(uri)
-            .body(Body::empty())
-            .expect("request");
-        async move {
-            let response = host.oneshot(request).await.expect("response");
-            let status = response.status();
-            let bytes = response
-                .into_body()
-                .collect()
-                .await
-                .expect("body")
-                .to_bytes();
-            (
-                status,
-                serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
-            )
-        }
-    };
-    let (status, made) = call("POST", format!("/v1/users/{id}/window-sessions")).await;
-    assert_eq!(status, StatusCode::OK, "{made}");
-    let session_id = made["sessionId"].as_str().expect("session id").to_string();
-    let cookie = format!(
-        "{}={}",
-        made["cookie"].as_str().expect("cookie name"),
-        made["token"].as_str().expect("token")
-    );
-    let mut window = HeaderMap::new();
-    window.insert(header::COOKIE, cookie.parse().unwrap());
-
-    // It signs the window in as the account, and says it is a window's.
-    let (status, _, me) = server
-        .request("GET", "/api/auth/me", None, window.clone())
-        .await;
-    assert_eq!(status, StatusCode::OK, "{me}");
-    assert_eq!(me["user"]["id"], id);
-    assert_eq!(me["window"], true);
-    // The person's own sessions are not.
-    let alice = server.login("alice", USER_PASSWORD).await;
-    let (_, _, mine) = server
-        .request("GET", "/api/auth/me", None, alice.headers())
-        .await;
-    assert!(mine.get("window").is_none(), "{mine}");
-
-    // The window changes things from Astermon's own address on the server.
-    let mut changing = window.clone();
-    changing.insert(
-        "x-csrf-token",
-        me["csrfToken"].as_str().unwrap().parse().unwrap(),
-    );
-    let local = astermon::apphost::host_api::local_url(server.state.config.bind);
-    changing.insert(header::ORIGIN, local.parse().unwrap());
-    let (status, _, body) = server
-        .request(
-            "PUT",
-            "/api/appearance",
-            Some(json!({"theme": "dark"})),
-            changing,
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-
-    // Its end ends only window sessions: the person's own stays.
-    let own: String = sqlx::query_scalar("SELECT id FROM sessions WHERE user_id = ? AND id != ?")
-        .bind(id)
-        .bind(&session_id)
-        .fetch_one(&server.state.db)
-        .await
-        .unwrap();
-    let (status, closed) = call("DELETE", format!("/v1/users/{id}/window-sessions/{own}")).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(closed["closed"], false);
-    let (status, closed) = call(
-        "DELETE",
-        format!("/v1/users/{id}/window-sessions/{session_id}"),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(closed["closed"], true);
-    let (status, _, _) = server.request("GET", "/api/auth/me", None, window).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (status, _, _) = server
-        .request("GET", "/api/auth/me", None, alice.headers())
-        .await;
-    assert_eq!(status, StatusCode::OK);
-
-    // A turned-off account gets none.
-    sqlx::query("UPDATE users SET active = 0 WHERE id = ?")
-        .bind(id)
-        .execute(&server.state.db)
-        .await
-        .unwrap();
-    let (status, _) = call("POST", format!("/v1/users/{id}/window-sessions")).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
 /// Control Panel → Update: administrators see this version and the latest

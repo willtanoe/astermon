@@ -22,8 +22,16 @@ fn rust_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
 fn published_kinds(source: &str) -> Vec<String> {
     let mut kinds = Vec::new();
     let mut rest = source;
-    while let Some(i) = rest.find("publish(") {
-        rest = &rest[i + "publish(".len()..];
+    while let Some(i) = rest.find("publish") {
+        let after = &rest[i + "publish".len()..];
+        let Some(paren) = after.find('(') else {
+            break;
+        };
+        let suffix = &after[..paren];
+        rest = &after[paren + 1..];
+        if !suffix.is_empty() && !suffix.chars().all(|c| c == '_' || c.is_ascii_alphanumeric()) {
+            continue;
+        }
         let trimmed = rest.trim_start();
         if let Some(body) = trimmed.strip_prefix('"') {
             if let Some(end) = body.find('"') {
@@ -60,7 +68,7 @@ fn every_published_event_kind_reaches_the_browser() {
     }
     let known = known_events(&fs::read_to_string(root.join("frontend/src/core/sse.ts")).unwrap());
     assert!(
-        published.contains("package.changed"),
+        published.contains("user.changed"),
         "scanner found {published:?}"
     );
     let missing: Vec<_> = published.difference(&known).collect();

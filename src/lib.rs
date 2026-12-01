@@ -7,7 +7,6 @@
 pub mod access;
 pub mod api;
 pub mod appearance;
-pub mod apphost;
 pub mod audit;
 pub mod auth;
 pub mod config;
@@ -17,7 +16,6 @@ pub mod events;
 pub mod jobs;
 pub mod monitor;
 pub mod notifications;
-pub mod packages;
 pub mod secrets;
 pub mod server;
 pub mod state;

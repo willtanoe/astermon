@@ -14,26 +14,12 @@ export const APPS: AppDefinition[] = [
   logsApp,
 ];
 
-// Package Center apps (see core/package-apps.ts): they join the built-in
-// apps, and one with a built-in app's id takes its place.
-let packageApps: AppDefinition[] = [];
-
-/** Set the Package Center apps; true when the list changed. */
-export function setPackageApps(apps: AppDefinition[]): boolean {
-  const key = (list: AppDefinition[]) => list.map((app) => `${app.id}@${app.packageVersion ?? ""}`).join(",");
-  if (key(apps) === key(packageApps)) return false;
-  packageApps = apps.slice();
-  return true;
-}
-
-/** Every app the desktop knows: built-in ones and Package Center ones. */
 export function allApps(): AppDefinition[] {
-  const replaced = new Set(packageApps.map((app) => app.id));
-  return [...APPS.filter((app) => !replaced.has(app.id)), ...packageApps];
+  return APPS.slice();
 }
 
 export function findApp(id: string): AppDefinition | undefined {
-  return packageApps.find((app) => app.id === id) ?? APPS.find((app) => app.id === id);
+  return APPS.find((app) => app.id === id);
 }
 
 /** Apps visible to the current role (fallback when permissions are absent). */

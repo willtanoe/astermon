@@ -161,10 +161,8 @@ pub fn origin_allowed(headers: &HeaderMap, cfg: &crate::config::Config) -> bool 
         if origin == "null" {
             return false;
         }
-        // Astermon's own address on this server (an app's window on the server,
-        // host API 3) is Astermon too.
         let local = [
-            crate::apphost::host_api::local_url(cfg.bind),
+            format!("http://127.0.0.1:{}", cfg.bind.port()),
             format!("http://localhost:{}", cfg.bind.port()),
         ];
         if let Some(actual) = origin_of(origin) {
