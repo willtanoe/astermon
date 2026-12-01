@@ -2521,3 +2521,55 @@ async fn app_level_policy_is_locked_across_cleanup() {
         .unwrap();
     assert_eq!(carol_monitor["allowed"], true);
 }
+
+#[tokio::test]
+async fn sse_events_enforce_app_level_policy() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    server
+        .create_user("carol", "Carol-Password-123!", Role::User)
+        .await;
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+    let carol = server.login("carol", "Carol-Password-123!").await;
+
+    // Deny monitor for carol: monitor SSE events must not be delivered.
+    let (status, _, _) = server
+        .request(
+            "PUT",
+            &format!("/api/users/{}/access-rules", carol.user_id),
+            Some(json!({"appRules": [{"appId": "monitor", "rule": "none"}]})),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let body = open_sse(&server, &carol).await;
+    server.state.events.publish("monitor", json!({"ts": 1}));
+    let seen = collect_sse(body, std::time::Duration::from_millis(250)).await;
+    assert!(
+        !seen.contains("event: monitor"),
+        "denied app must not receive monitor events: {seen}"
+    );
+
+    // Restore default app rules: monitor SSE events resume.
+    let (status, _, _) = server
+        .request(
+            "PUT",
+            &format!("/api/users/{}/access-rules", carol.user_id),
+            Some(json!({"appRules": []})),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let body = open_sse(&server, &carol).await;
+    server.state.events.publish("monitor", json!({"ts": 2}));
+    server.state.events.begin_shutdown();
+    let seen = collect_sse(body, std::time::Duration::from_secs(2)).await;
+    assert!(
+        seen.contains("event: monitor"),
+        "restored app receives monitor events: {seen}"
+    );
+}
