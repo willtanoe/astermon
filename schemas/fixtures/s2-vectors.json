@@ -1,0 +1,63 @@
+{
+  "bad_hash_signed_envelope": {
+    "action_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "action_id": "act_01J0000000000000000101",
+    "approval_id": null,
+    "args": {
+      "unit": "nginx.service"
+    },
+    "expires_at": 1796137260000,
+    "issued_at": 1796137200000,
+    "node_id": "web-01",
+    "nonce": "nonce_badhash_0123456789abcd",
+    "signature": "+RQUsTtjSAUgP9ltcb8K4I7D+l8Y2sOY02KVYoE6tHNIfkyYuy/q/avci4pkIV3HOlIhvkVnsAGMKuUpm7pnCA==",
+    "tool": "service_status",
+    "tool_version": 1
+  },
+  "hub_pubkey_b64": "IVL40Zt5HSRFMkLhXy6rbLfP+ntqXtMAl5YOBpiB2xI=",
+  "jcs_canonical": "{\"a\":{\"b\":[3,1,2],\"c\":\"halo\\n\",\"d\":true},\"m\":null,\"z\":1}",
+  "jcs_sample": {
+    "a": {
+      "b": [
+        3,
+        1,
+        2
+      ],
+      "c": "halo\n",
+      "d": true
+    },
+    "m": null,
+    "z": 1.0
+  },
+  "mutate_envelope": {
+    "action_hash": "cb763796e52d5863fd902723fcda9ea5399fe6921e32a2333ca43700b0f324c6",
+    "action_id": "act_01J0000000000000000102",
+    "approval_id": "apr_01J0000000000000000201",
+    "args": {
+      "unit": "nginx.service"
+    },
+    "expires_at": 1796137800000,
+    "issued_at": 1796137200000,
+    "node_id": "web-01",
+    "nonce": "nonce_mut_0123456789abcdef",
+    "signature": "X9fojHFClVbpEuxM71F54G+P7s17Ahf06JhSLVldzhBhxZv6PAkQUcqg8Zi3vKq9TBc+kRRIjtovM0JY+DRfCw==",
+    "tool": "service_restart",
+    "tool_version": 1
+  },
+  "now_ms": 1796137210000,
+  "read_envelope": {
+    "action_hash": "0145a8f2015025759d3d5d09dff05cad39cb7c565134f87ac87f9cf3a9eed7d9",
+    "action_id": "act_01J0000000000000000101",
+    "approval_id": null,
+    "args": {
+      "unit": "nginx.service"
+    },
+    "expires_at": 1796137260000,
+    "issued_at": 1796137200000,
+    "node_id": "web-01",
+    "nonce": "nonce_read_0123456789abcdef",
+    "signature": "RLa1NnWsjMqAyIBvKoaG+tWqXCp/hwlun8qhpCDQaXzfxslu4hcopNnB+6e0eR/ZIsGfZTpP3RrfYgFsNG62Ag==",
+    "tool": "service_status",
+    "tool_version": 1
+  }
+}
