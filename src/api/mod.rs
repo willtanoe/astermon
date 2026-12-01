@@ -17,6 +17,7 @@ pub mod jobs;
 pub mod logs;
 pub mod monitor;
 pub mod notifications;
+pub mod ops;
 pub mod settings;
 pub mod system;
 pub mod users;
@@ -42,6 +43,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .merge(notifications::routes())
         .merge(desktop::routes())
         .merge(monitor::routes())
+        .merge(ops::routes())
         .merge(extra)
         .route("/api/events", get(events::stream))
         .route_layer(middleware::from_fn_with_state(

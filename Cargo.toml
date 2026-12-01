@@ -50,13 +50,13 @@ rust-embed = { version = "8", features = ["include-exclude"] }
 ipnet = "2"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 libc = "0.2"
+ed25519-dalek = "3.0.0"
+serde_json_canonicalizer = "0.4.1"
+jsonschema = { version = "0.64.0", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"
 http-body-util = "0.1"
-jsonschema = { version = "0.64.0", default-features = false }
-serde_json_canonicalizer = "0.4.1"
-ed25519-dalek = "3.0.0"
 
 [profile.release]
 opt-level = "z"
