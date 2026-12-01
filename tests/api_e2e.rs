@@ -2746,3 +2746,54 @@ async fn effective_access_matches_api_decisions_for_every_account() {
         }
     }
 }
+
+#[tokio::test]
+async fn demoted_admin_loses_admin_privileges() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    server
+        .create_user("frank", USER_PASSWORD, Role::Admin)
+        .await;
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+    let frank = server.login("frank", USER_PASSWORD).await;
+
+    astermon::access::set_app_installed(&server.state.db, "agent", true)
+        .await
+        .unwrap();
+
+    // Demote frank from admin to user.
+    let (status, _, body) = server
+        .request(
+            "PATCH",
+            &format!("/api/users/{}", frank.user_id),
+            Some(json!({"role": "user"})),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Both the existing session and a fresh login must lose admin privileges.
+    let frank_fresh = server.login("frank", USER_PASSWORD).await;
+    for sess in [&frank, &frank_fresh] {
+        for path in ["/api/users", "/api/groups", "/api/settings"] {
+            let (status, _, _) = server.request("GET", path, None, sess.headers()).await;
+            assert_eq!(
+                status,
+                StatusCode::FORBIDDEN,
+                "demoted admin must not access {path}"
+            );
+        }
+    }
+
+    // Effective access must not keep any implicit admin bypass for non-default apps.
+    let review = effective_access_for(&server, &admin, frank.user_id).await;
+    let agent = review["apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["appId"] == "agent")
+        .unwrap();
+    assert_eq!(agent["allowed"], false, "{review}");
+}
