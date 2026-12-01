@@ -48,6 +48,8 @@ const KNOWN_EVENTS = [
   "desktop.session",
   "group.changed",
   "access.changed",
+  "ops.run",
+  "ops.approval",
   "package.changed",
   "package.catalog",
   "ai.delta",

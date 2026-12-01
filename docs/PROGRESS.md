@@ -36,7 +36,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **B5**: Run engine & API (`POST /api/ops/runs`, `GET /api/ops/runs/{id}/events`, `POST /api/ops/runs/{id}/cancel`, pause clock on approval, reconnect/resume) — *done* (`src/ops/run_engine.rs`, `src/api/ops.rs`)
 - [x] **B6**: Versioned system prompt file recorded per run — *done* (`prompts/ops-agent-v1.md`, `src/ops/prompt.rs`)
 - [x] **B7**: Web Push subscribe endpoint & pending-approval notification (node, tool, args summary only) — *done* (`src/ops/push.rs`, `src/api/ops.rs`)
-- [ ] **B8**: End-to-end runtime tests with mock provider & mock node — *todo*
+- [x] **B8**: End-to-end runtime tests with mock provider & mock node — *done* (`tests/ops_stage_b_e2e.rs`, `frontend/src/core/sse.ts`)
 
 ### Stage C: UI
 - [ ] **C1**: Ops Agent window (`agent`: node picker, prompt box, live SSE view, cancel, history, reconnect/resume) — *todo*

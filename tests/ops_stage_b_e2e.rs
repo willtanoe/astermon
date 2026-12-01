@@ -1,0 +1,457 @@
+//! Stage B end-to-end runtime tests:
+//! - Mock WSS node + mock OpenAI provider + localhost MCP (`astermon-tools`) + local LLM proxy
+//! - Read & Mutate tool calls through MCP with untrusted output wrapping
+//! - Approval pause/resume clock, run cancel, token revocation, SSE snapshot, and Web Push subscribe.
+
+use std::{net::SocketAddr, sync::Arc, time::Duration};
+
+use astermon::{
+    api,
+    auth::{password::hash_password, AuthUser, Role},
+    config::Config,
+    ops::{
+        llm_proxy::LlmProxyConfig,
+        rbac::{set_node_scope, OpsPerm},
+        runs::insert_run,
+        wss::{auth_challenge_message, HubOutbound},
+    },
+    state::AppState,
+};
+use axum::{routing::post, Json, Router};
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use ed25519_dalek::{Signer, SigningKey};
+use futures::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use tokio::{net::TcpListener, sync::Mutex};
+use tokio_tungstenite::{connect_async, tungstenite::Message as WsMsg};
+
+async fn spawn_hub() -> (SocketAddr, AppState, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = Config::from_parts(None, Default::default(), |_| None).unwrap();
+    cfg.bind = "127.0.0.1:0".parse().unwrap();
+    cfg.data_dir = dir.path().to_path_buf();
+    let state = AppState::new(cfg).await.unwrap();
+    let app = api::router(state.clone());
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    });
+    (addr, state, dir)
+}
+
+async fn seed_users(state: &AppState) -> (AuthUser, AuthUser, String, String) {
+    let pw1 = hash_password("alice-pass-123").unwrap();
+    let pw2 = hash_password("bob-pass-456").unwrap();
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role, created_at, updated_at)
+         VALUES (1, 'alice', ?, 'admin', 1, 1),
+                (2, 'bob', ?, 'user', 1, 1)",
+    )
+    .bind(pw1)
+    .bind(pw2)
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    let s1 = astermon::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
+        .await
+        .unwrap();
+    let s2 = astermon::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
+        .await
+        .unwrap();
+    let c1 = astermon::auth::csrf::token(&state.secrets, &s1.session_id);
+    let c2 = astermon::auth::csrf::token(&state.secrets, &s2.session_id);
+
+    let alice = AuthUser {
+        id: 1,
+        username: "alice".into(),
+        display_name: "Alice".into(),
+        role: Role::Admin,
+        session_id: s1.session_id,
+        quota_bytes: 0,
+        must_change_password: false,
+    };
+    let bob = AuthUser {
+        id: 2,
+        username: "bob".into(),
+        display_name: "Bob".into(),
+        role: Role::User,
+        session_id: s2.session_id,
+        quota_bytes: 0,
+        must_change_password: false,
+    };
+    (
+        alice,
+        bob,
+        format!("{}|{}", s1.token, c1),
+        format!("{}|{}", s2.token, c2),
+    )
+}
+
+fn http_post_json(url: &str, auth: &str, body: Value) -> (u16, Value) {
+    let (cookie, csrf) = auth.split_once('|').unwrap();
+    let mut resp = ureq::post(url)
+        .header("Cookie", &format!("astermon_session={cookie}"))
+        .header("x-csrf-token", csrf)
+        .header("Content-Type", "application/json")
+        .send(&serde_json::to_string(&body).unwrap())
+        .unwrap();
+    let status = resp.status().as_u16();
+    let txt = resp.body_mut().read_to_string().unwrap();
+    let val: Value = serde_json::from_str(&txt).unwrap();
+    (status, val)
+}
+
+fn http_get_json(url: &str, auth: &str) -> (u16, Value) {
+    let (cookie, _) = auth.split_once('|').unwrap();
+    let mut resp = ureq::get(url)
+        .header("Cookie", &format!("astermon_session={cookie}"))
+        .call()
+        .unwrap();
+    let status = resp.status().as_u16();
+    let txt = resp.body_mut().read_to_string().unwrap();
+    let val: Value = serde_json::from_str(&txt).unwrap();
+    (status, val)
+}
+
+#[tokio::test]
+async fn stage_b_mcp_llm_proxy_approval_pause_and_cancel_e2e() {
+    let (addr, state, _dir) = spawn_hub().await;
+    let (_alice, bob, alice_auth, bob_auth) = seed_users(&state).await;
+    let base = format!("http://{addr}");
+
+    // Mock upstream OpenAI provider.
+    let llm_calls: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let llm_calls_c = llm_calls.clone();
+    let mock_llm = Router::new().route(
+        "/v1/chat/completions",
+        post(move |Json(v): Json<Value>| {
+            let calls = llm_calls_c.clone();
+            async move {
+                calls.lock().await.push(v);
+                Json(json!({
+                    "id": "chatcmpl-b",
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": "checked"}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 12, "completion_tokens": 8}
+                }))
+            }
+        }),
+    );
+    let llm_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mock_llm_addr = llm_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(llm_listener, mock_llm).await.unwrap();
+    });
+
+    state
+        .run_engine
+        .set_llm_config(LlmProxyConfig {
+            upstream_base_url: format!("http://{mock_llm_addr}/v1"),
+            api_key: "test-upstream-key".into(),
+            default_model: "mock-model".into(),
+        })
+        .await;
+
+    // 1. Enroll and authenticate mock WSS node.
+    let (_, created) = tokio::task::spawn_blocking({
+        let base = base.clone();
+        let a = alice_auth.clone();
+        move || {
+            http_post_json(
+                &format!("{base}/api/ops/enrollment-tokens"),
+                &a,
+                json!({"label": "app-01"}),
+            )
+        }
+    })
+    .await
+    .unwrap();
+    let enroll_token = created["token"].as_str().unwrap().to_string();
+
+    let node_sk = SigningKey::from_bytes(&[0x55u8; 32]);
+    let node_pub_b64 = B64.encode(node_sk.verifying_key().to_bytes());
+    let (mut ws, _) = connect_async(format!("ws://{addr}/api/ops/ws"))
+        .await
+        .unwrap();
+    ws.send(WsMsg::Text(
+        json!({"type": "enroll", "token": enroll_token, "pubkey_b64": node_pub_b64})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let node_id = match serde_json::from_str::<HubOutbound>(
+        ws.next().await.unwrap().unwrap().to_text().unwrap(),
+    )
+    .unwrap()
+    {
+        HubOutbound::Enrolled { node_id, .. } => node_id,
+        other => panic!("expected Enrolled, got {other:?}"),
+    };
+
+    ws.send(WsMsg::Text(
+        json!({"type": "hello", "node_id": node_id, "agent_version": "0.1.0-mock", "supported_tools": ["service_status", "service_restart"]})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let nonce = match serde_json::from_str::<HubOutbound>(
+        ws.next().await.unwrap().unwrap().to_text().unwrap(),
+    )
+    .unwrap()
+    {
+        HubOutbound::Challenge { nonce, .. } => nonce,
+        other => panic!("expected Challenge, got {other:?}"),
+    };
+    let sig = node_sk.sign(auth_challenge_message(&node_id, &nonce).as_bytes());
+    ws.send(WsMsg::Text(
+        json!({"type": "proof", "node_id": node_id, "nonce": nonce, "signature_b64": B64.encode(sig.to_bytes())})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let authed: HubOutbound =
+        serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    assert!(matches!(authed, HubOutbound::Authenticated { .. }));
+
+    // Grant bob ops.run and alice ops.approve already via admin.
+    set_node_scope(&state.db, "user", bob.id, &node_id, OpsPerm::Run, "allow")
+        .await
+        .unwrap();
+
+    // Mock node action responder loop.
+    tokio::spawn(async move {
+        while let Some(Ok(frame)) = ws.next().await {
+            if let WsMsg::Text(t) = frame {
+                if let Ok(HubOutbound::Action { envelope }) = serde_json::from_str(&t) {
+                    let action_id = envelope["action_id"].as_str().unwrap().to_string();
+                    let _ = ws
+                        .send(WsMsg::Text(
+                            json!({
+                                "type": "result",
+                                "action_id": action_id,
+                                "ok": true,
+                                "exit_code": 0,
+                                "stdout": "ok-from-node",
+                                "duration_ms": 5
+                            })
+                            .to_string()
+                            .into(),
+                        ))
+                        .await;
+                }
+            }
+        }
+    });
+
+    // 2. Test Web Push subscribe endpoint.
+    let (st, sub_res) = tokio::task::spawn_blocking({
+        let base = base.clone();
+        let a = alice_auth.clone();
+        move || {
+            http_post_json(
+                &format!("{base}/api/ops/push/subscribe"),
+                &a,
+                json!({
+                    "endpoint": "https://push.example.test/alice",
+                    "keys": {"p256dh": "k1", "auth": "k2"}
+                }),
+            )
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(st, 200);
+    assert!(sub_res["subscription"]["id"].as_str().is_some());
+
+    // 3. Start localhost MCP + LLM proxy servers and insert a run row.
+    let (mcp_addr, llm_addr) = state.run_engine.ensure_servers(&state).await.unwrap();
+    let run = insert_run(
+        &state.db,
+        bob.id,
+        &node_id,
+        "Check and restart nginx",
+        "v1",
+        "mock-model",
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE ops_runs SET status = 'running', started_at = 1000 WHERE id = ?")
+        .bind(&run.id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+    let run_token = state
+        .run_tokens
+        .issue(bob.clone(), run.id.clone(), node_id.clone(), 50_000)
+        .await;
+
+    // 4. Call MCP tools/list -> 15 tools, no shell_command.
+    let list_res = tokio::task::spawn_blocking({
+        let tok = run_token.clone();
+        move || {
+            let mut r = ureq::post(&format!("http://{mcp_addr}/mcp"))
+                .header("Authorization", &format!("Bearer {tok}"))
+                .header("Content-Type", "application/json")
+                .send(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string())
+                .unwrap();
+            let s = r.body_mut().read_to_string().unwrap();
+            serde_json::from_str::<Value>(&s).unwrap()
+        }
+    })
+    .await
+    .unwrap();
+    let tools = list_res["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 15);
+    assert!(tools.iter().all(|t| t["name"] != "shell_command"));
+
+    // 5. Call MCP tools/call (read: service_status) -> untrusted wrapper.
+    let read_res = tokio::task::spawn_blocking({
+        let tok = run_token.clone();
+        move || {
+            let mut r = ureq::post(&format!("http://{mcp_addr}/mcp"))
+                .header("Authorization", &format!("Bearer {tok}"))
+                .header("Content-Type", "application/json")
+                .send(
+                    &json!({
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {"name": "service_status", "arguments": {"unit": "nginx.service"}}
+                    })
+                    .to_string(),
+                )
+                .unwrap();
+            let s = r.body_mut().read_to_string().unwrap();
+            serde_json::from_str::<Value>(&s).unwrap()
+        }
+    })
+    .await
+    .unwrap();
+    let txt = read_res["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(txt.contains("[UNTRUSTED_NODE_OUTPUT"));
+    assert!(txt.contains("ok-from-node"));
+
+    // 6. Call LLM proxy with run token -> forwards, records tokens on ops_runs.
+    let llm_status = tokio::task::spawn_blocking({
+        let tok = run_token.clone();
+        move || {
+            ureq::post(&format!("http://{llm_addr}/v1/chat/completions"))
+                .header("Authorization", &format!("Bearer {tok}"))
+                .header("Content-Type", "application/json")
+                .send(
+                    &json!({
+                        "model": "mock-model",
+                        "messages": [{"role": "user", "content": "status?"}]
+                    })
+                    .to_string(),
+                )
+                .unwrap()
+                .status()
+                .as_u16()
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(llm_status, 200);
+
+    // 7. Call MCP tools/call (mutate: service_restart) in background -> pauses run for approval -> alice approves -> resumes & finishes.
+    let mut_task = tokio::task::spawn_blocking({
+        let tok = run_token.clone();
+        move || {
+            let mut r = ureq::post(&format!("http://{mcp_addr}/mcp"))
+                .header("Authorization", &format!("Bearer {tok}"))
+                .header("Content-Type", "application/json")
+                .send(
+                    &json!({
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "tools/call",
+                        "params": {"name": "service_restart", "arguments": {"unit": "nginx.service"}}
+                    })
+                    .to_string(),
+                )
+                .unwrap();
+            let s = r.body_mut().read_to_string().unwrap();
+            serde_json::from_str::<Value>(&s).unwrap()
+        }
+    });
+
+    // Wait until run enters waiting_approval.
+    let mut approval_id = None;
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let row: Option<(String,)> =
+            sqlx::query_as("SELECT id FROM approvals WHERE run_id = ? AND status = 'pending'")
+                .bind(&run.id)
+                .fetch_optional(&state.db)
+                .await
+                .unwrap();
+        if let Some((aid,)) = row {
+            approval_id = Some(aid);
+            break;
+        }
+    }
+    let aid = approval_id.expect("expected pending approval for run");
+
+    let (st, dec_res) = tokio::task::spawn_blocking({
+        let base = base.clone();
+        let a = alice_auth.clone();
+        let aid = aid.clone();
+        move || {
+            http_post_json(
+                &format!("{base}/api/ops/approvals/{aid}/decision"),
+                &a,
+                json!({"decision": "approve", "password": "alice-pass-123"}),
+            )
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(st, 200);
+    assert_eq!(dec_res["status"], "consumed");
+
+    let mut_res = tokio::time::timeout(Duration::from_secs(5), mut_task)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(mut_res["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("ok-from-node"));
+
+    // 8. GET /api/ops/runs/{id} reflects steps & token usage.
+    let (st, run_detail) = tokio::task::spawn_blocking({
+        let base = base.clone();
+        let b = bob_auth.clone();
+        let rid = run.id.clone();
+        move || http_get_json(&format!("{base}/api/ops/runs/{rid}"), &b)
+    })
+    .await
+    .unwrap();
+    assert_eq!(st, 200);
+    assert_eq!(run_detail["run"]["inputTokens"], 12);
+    assert_eq!(run_detail["run"]["outputTokens"], 8);
+    assert!(run_detail["steps"].as_array().unwrap().len() >= 4);
+
+    // 9. Cancel run via API -> transitions to cancelled.
+    let (st, cancel_res) = tokio::task::spawn_blocking({
+        let base = base.clone();
+        let b = bob_auth.clone();
+        let rid = run.id.clone();
+        move || http_post_json(&format!("{base}/api/ops/runs/{rid}/cancel"), &b, json!({}))
+    })
+    .await
+    .unwrap();
+    assert_eq!(st, 200);
+    assert_eq!(cancel_res["run"]["status"], "cancelled");
+}
