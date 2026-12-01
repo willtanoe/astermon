@@ -1,7 +1,7 @@
 # Astermon Hub Native AlmaLinux 10 Deploy Log
 
 ## 1. Sensible Defaults Used (Part A)
-- **Bind address:** `127.0.0.1:8720` (loopback only, no TLS, no `firewalld` changes)
+- **Bind address:** `0.0.0.0:8270` (updated from `127.0.0.1:8720`; no TLS, no `firewalld` changes; `secure_cookies` defaults to `false` when `public_url` is unset so plain HTTP login works without weakening cookie/CSRF settings)
 - **Data directory:** `/var/lib/astermon` (`0700`, `astermon:astermon`)
 - **Sidecar state directory:** `/var/lib/astermon-agent` (`0700`, `astermon-agent:astermon-agent`, with `HOME` and `XDG_*` pointed here because `ProtectHome=yes` is enforced)
 - **LLM env file:** `/etc/astermon/llm.env` (`0600`, `root:root`, loaded via `EnvironmentFile=-/etc/astermon/llm.env` in `astermon.service`; created as an empty placeholder because it was absent on host)
@@ -22,8 +22,12 @@ Installed to `/etc/systemd/system/`:
 Observed `ss -tlnp` listeners:
 ```text
 LISTEN 0 512 127.0.0.1:4096 0.0.0.0:* users:(("opencode",pid=791069,fd=11))
-LISTEN 0 128 127.0.0.1:8720 0.0.0.0:* users:(("astermon",pid=790969,fd=15))
+LISTEN 0 128 0.0.0.0:8270   0.0.0.0:* users:(("astermon",pid=793919,fd=13))
 ```
+Verified on `10.252.244.42:8270`:
+- `curl -fsS http://10.252.244.42:8270/healthz` -> `ok`
+- `curl -fsS http://10.252.244.42:8270/api/bootstrap` -> `200 OK` (`setupRequired: false`)
+- `POST http://10.252.244.42:8270/api/auth/login` with `Origin: http://10.252.244.42:8270` -> `401 Unauthorized` (Origin accepted; no `Secure` cookie block over HTTP)
 
 ## 4. Admin Setup, Backup & Restore Verification
 - `curl -fsS http://127.0.0.1:8720/healthz` -> `ok`
