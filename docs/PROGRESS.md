@@ -45,7 +45,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **C4**: Audit window (filterable table, detail drawer, Verify chain button) — *done* (`frontend/src/apps/audit/index.ts`)
 - [x] **C5**: Pending-approvals shell badge, Web Push permission flow, remove leftover "Ask AI" dead UI — *done* (`frontend/src/shell/desktop.ts`, `frontend/src/apps/ops/push.ts`)
 - [x] **C6**: Permission-based UI gating, loading/empty/error/offline/expired states, keyboard & mobile support — *done* (`frontend/src/styles/ops.css`, all Ops windows)
-- [ ] **C7**: Frontend tests & manual QA checklist in `docs/FINAL-REPORT.md` — *todo*
+- [x] **C7**: Frontend tests & manual QA checklist in `docs/FINAL-REPORT.md` — *done* (`frontend/tests/ops-ui.test.ts`, `docs/FINAL-REPORT.md`)
 
 ### Stage D: Eval & Hardening
 - [ ] **D1**: Eval harness (`evals/`) — *todo*
