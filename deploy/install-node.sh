@@ -6,14 +6,22 @@ TOKEN="${ASTERMON_ENROLL_TOKEN:-}"
 TOKEN_FILE=""
 TARBALL=""
 SKIP_SERVICE=0
+NODE_USER="astermon-node"
+INSTALL_DIR="/opt/astermon-node"
+CONFIG_DIR="/etc/astermon-node"
+STATE_DIR="/var/lib/astermon-node"
+UNIT_DIR="/etc/systemd/system"
+SERVICE_NAME="astermon-node"
 
 usage() {
   cat <<'EOF'
 Usage: install-node.sh --hub-url <URL> --tarball <PATH> [--token <TOKEN> | --token-file <PATH>] [--skip-service]
+                       [--user <USER>] [--install-dir <DIR>] [--config-dir <DIR>] [--state-dir <DIR>]
+                       [--unit-dir <DIR>] [--service-name <NAME>]
 
-Installs astermon-node as an unprivileged user (astermon-node), writes default
-/etc/astermon-node/policy.toml if absent, enrolls with the hub, and enables
-astermon-node.service. Never prints the enrollment token.
+Installs astermon-node as an unprivileged user (default: astermon-node), writes default
+policy.toml if absent, enrolls with the hub, and enables the systemd service.
+Never prints the enrollment token.
 EOF
 }
 
@@ -38,6 +46,30 @@ while [[ $# -gt 0 ]]; do
     --skip-service)
       SKIP_SERVICE=1
       shift
+      ;;
+    --user)
+      NODE_USER="${2:?missing value for --user}"
+      shift 2
+      ;;
+    --install-dir)
+      INSTALL_DIR="${2:?missing value for --install-dir}"
+      shift 2
+      ;;
+    --config-dir)
+      CONFIG_DIR="${2:?missing value for --config-dir}"
+      shift 2
+      ;;
+    --state-dir)
+      STATE_DIR="${2:?missing value for --state-dir}"
+      shift 2
+      ;;
+    --unit-dir)
+      UNIT_DIR="${2:?missing value for --unit-dir}"
+      shift 2
+      ;;
+    --service-name)
+      SERVICE_NAME="${2:?missing value for --service-name}"
+      shift 2
       ;;
     -h|--help)
       usage
@@ -72,8 +104,8 @@ if [[ -z "$TOKEN" && -z "$TOKEN_FILE" ]]; then
   exit 2
 fi
 
-if ! id -u astermon-node >/dev/null 2>&1; then
-  useradd --system --no-create-home --home-dir /var/lib/astermon-node --shell /usr/sbin/nologin astermon-node
+if ! id -u "$NODE_USER" >/dev/null 2>&1; then
+  useradd --system --no-create-home --home-dir "$STATE_DIR" --shell /usr/sbin/nologin "$NODE_USER"
 fi
 
 TMP_DIR="$(mktemp -d)"
@@ -88,37 +120,52 @@ if [[ -z "$SRC_DIR" ]]; then
   SRC_DIR="$TMP_DIR"
 fi
 
-install -d -m 0755 /opt/astermon-node
-install -m 0755 "$SRC_DIR/astermon-node" /opt/astermon-node/astermon-node
+install -d -m 0755 "$INSTALL_DIR"
+install -m 0755 "$SRC_DIR/astermon-node" "$INSTALL_DIR/astermon-node"
 
-install -d -m 0755 /etc/astermon-node
-if [[ ! -f /etc/astermon-node/policy.toml ]]; then
-  install -m 0644 "$SRC_DIR/policy.toml.example" /etc/astermon-node/policy.toml
+install -d -m 0755 "$CONFIG_DIR"
+if [[ ! -f "$CONFIG_DIR/policy.toml" ]]; then
+  install -m 0644 "$SRC_DIR/policy.toml.example" "$CONFIG_DIR/policy.toml"
 fi
 
-install -d -m 0700 -o astermon-node -g astermon-node /var/lib/astermon-node
+install -d -m 0700 -o "$NODE_USER" -g "$NODE_USER" "$STATE_DIR"
 
-if [[ ! -f /var/lib/astermon-node/identity.json ]]; then
-  TOK_TMP="/var/lib/astermon-node/.enroll.tok"
+if [[ ! -f "$STATE_DIR/identity.json" ]]; then
+  TOK_TMP="$STATE_DIR/.enroll.tok"
   umask 077
   if [[ -n "$TOKEN_FILE" ]]; then
     cp "$TOKEN_FILE" "$TOK_TMP"
   else
     printf '%s' "$TOKEN" >"$TOK_TMP"
   fi
-  chown astermon-node:astermon-node "$TOK_TMP"
+  chown "$NODE_USER:$NODE_USER" "$TOK_TMP"
   chmod 0600 "$TOK_TMP"
-  su -s /bin/sh astermon-node -c "/opt/astermon-node/astermon-node enroll --hub-url $(printf '%q' "$HUB_URL") --token-file $(printf '%q' "$TOK_TMP") --state-dir /var/lib/astermon-node"
+  su -s /bin/sh "$NODE_USER" -c "$(printf '%q' "$INSTALL_DIR/astermon-node") enroll --hub-url $(printf '%q' "$HUB_URL") --token-file $(printf '%q' "$TOK_TMP") --state-dir $(printf '%q' "$STATE_DIR")"
   shred -u "$TOK_TMP" 2>/dev/null || rm -f "$TOK_TMP"
 else
-  echo "Existing identity found at /var/lib/astermon-node/identity.json; skipping re-enrollment"
+  echo "Existing identity found at $STATE_DIR/identity.json; skipping re-enrollment"
 fi
 
-install -m 0644 "$SRC_DIR/astermon-node.service" /etc/systemd/system/astermon-node.service
+UNIT_DST="$UNIT_DIR/${SERVICE_NAME}.service"
+if [[ "$NODE_USER" == "astermon-node" && "$INSTALL_DIR" == "/opt/astermon-node" && "$CONFIG_DIR" == "/etc/astermon-node" && "$STATE_DIR" == "/var/lib/astermon-node" && "$SERVICE_NAME" == "astermon-node" ]]; then
+  install -m 0644 "$SRC_DIR/astermon-node.service" "$UNIT_DST"
+else
+  sed \
+    -e "s|^User=astermon-node$|User=${NODE_USER}|" \
+    -e "s|^Group=astermon-node$|Group=${NODE_USER}|" \
+    -e "s|/opt/astermon-node|${INSTALL_DIR}|g" \
+    -e "s|/etc/astermon-node|${CONFIG_DIR}|g" \
+    -e "s|/var/lib/astermon-node|${STATE_DIR}|g" \
+    -e "s|^StateDirectory=astermon-node$|StateDirectory=${SERVICE_NAME}|" \
+    -e "s|^SyslogIdentifier=astermon-node$|SyslogIdentifier=${SERVICE_NAME}|" \
+    "$SRC_DIR/astermon-node.service" >"$UNIT_DST"
+  chmod 0644 "$UNIT_DST"
+fi
+
 if [[ $SKIP_SERVICE -eq 0 ]]; then
   systemctl daemon-reload
-  systemctl enable --now astermon-node.service
-  systemctl restart astermon-node.service
+  systemctl enable --now "${SERVICE_NAME}.service"
+  systemctl restart "${SERVICE_NAME}.service"
 fi
 
-echo "astermon-node installed successfully"
+echo "${SERVICE_NAME} installed successfully"

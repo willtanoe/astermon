@@ -64,7 +64,11 @@ Verify health:
 curl -fsS http://127.0.0.1:8270/healthz
 ```
 
-Create the initial admin account using the setup token printed in `journalctl -u astermon` (or open `https://<hub-host>` in a browser).
+Generate a one-time setup token and create the initial admin account (then open `https://<hub-host>` in a browser):
+
+```bash
+sudo -u astermon ASTERMON_CONFIG=/etc/astermon/astermon.toml /usr/local/bin/astermon setup-token
+```
 
 ## 6. Next Steps
 
