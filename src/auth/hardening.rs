@@ -126,22 +126,22 @@ mod tests {
     #[test]
     fn anti_lockout_rejects_allowlist_excluding_current_ip() {
         let mut s = SecuritySettings {
-            ip_allowlist: vec!["10.252.244.0/24".into()],
+            ip_allowlist: vec!["10.10.0.0/24".into()],
             ..Default::default()
         };
         let outside: IpAddr = "192.168.1.50".parse().unwrap();
         assert!(s.validate(Some(outside)).is_err());
 
-        let inside: IpAddr = "10.252.244.42".parse().unwrap();
+        let inside: IpAddr = "10.10.0.42".parse().unwrap();
         assert!(s.validate(Some(inside)).is_ok());
     }
 
     #[test]
     fn cidr_or_single_ip_matching() {
         assert!(ip_allowed("192.168.1.1".parse().unwrap(), &[]));
-        let list = vec!["127.0.0.1".into(), "10.252.0.0/16".into()];
+        let list = vec!["127.0.0.1".into(), "10.10.0.0/16".into()];
         assert!(ip_allowed("127.0.0.1".parse().unwrap(), &list));
-        assert!(ip_allowed("10.252.244.42".parse().unwrap(), &list));
+        assert!(ip_allowed("10.10.0.42".parse().unwrap(), &list));
         assert!(!ip_allowed("8.8.8.8".parse().unwrap(), &list));
     }
 }

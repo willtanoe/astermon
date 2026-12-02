@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 340" width="920" height="340" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect width="920" height="340" rx="12" fill="#0f172a"/>
+  <text x="28" y="34" fill="#f8fafc" font-size="16" font-weight="700">Astermon Architecture</text>
+  <text x="28" y="54" fill="#94a3b8" font-size="12">Zero inbound ports on managed nodes · Ed25519 signed envelopes · Fail-closed policy.toml</text>
+
+  <!-- Browser -->
+  <rect x="28" y="90" width="170" height="110" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="113" y="118" text-anchor="middle" fill="#38bdf8" font-size="13" font-weight="700">Web Desktop UI</text>
+  <text x="113" y="138" text-anchor="middle" fill="#cbd5e1" font-size="11">Ops Agent · Fleet · Audit</text>
+  <text x="113" y="154" text-anchor="middle" fill="#cbd5e1" font-size="11">Approvals · Control Panel</text>
+  <text x="113" y="176" text-anchor="middle" fill="#94a3b8" font-size="10">Session Cookie + CSRF</text>
+
+  <!-- Hub -->
+  <rect x="250" y="74" width="260" height="190" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="380" y="100" text-anchor="middle" fill="#22c55e" font-size="14" font-weight="700">Astermon Hub (Rust / Axum)</text>
+  <text x="380" y="122" text-anchor="middle" fill="#cbd5e1" font-size="11">SQLite + Hash-Chained ops_audit</text>
+  <text x="380" y="140" text-anchor="middle" fill="#cbd5e1" font-size="11">RBAC · Approvals · Alert Engine</text>
+  <rect x="270" y="156" width="220" height="42" rx="6" fill="#0f172a" stroke="#334155"/>
+  <text x="380" y="175" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="600">Localhost MCP + LLM Proxy</text>
+  <text x="380" y="190" text-anchor="middle" fill="#94a3b8" font-size="10">127.0.0.1 ephemeral · Secret redaction</text>
+  <rect x="270" y="208" width="220" height="42" rx="6" fill="#0f172a" stroke="#334155"/>
+  <text x="380" y="227" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="600">OpenCode Sidecar (1.19.6)</text>
+  <text x="380" y="242" text-anchor="middle" fill="#94a3b8" font-size="10">Built-ins denied · MCP tools only</text>
+
+  <!-- LLM Gateway -->
+  <rect x="250" y="284" width="260" height="40" rx="8" fill="#1e293b" stroke="#a855f7" stroke-width="1.5"/>
+  <text x="380" y="309" text-anchor="middle" fill="#e9d5ff" font-size="12" font-weight="600">LLM Gateway / Provider (HTTPS)</text>
+
+  <!-- Managed Nodes -->
+  <rect x="570" y="90" width="320" height="156" rx="8" fill="#1e293b" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="730" y="116" text-anchor="middle" fill="#fbbf24" font-size="14" font-weight="700">Managed Node (astermon-node)</text>
+  <text x="730" y="136" text-anchor="middle" fill="#cbd5e1" font-size="11">Outbound WSS only · Ed25519 Challenge Auth</text>
+  <text x="730" y="156" text-anchor="middle" fill="#cbd5e1" font-size="11">Verify sig, node_id, expiry, nonce, action_hash</text>
+  <text x="730" y="176" text-anchor="middle" fill="#cbd5e1" font-size="11">Local policy.toml allowlist + tool class table</text>
+  <rect x="590" y="190" width="280" height="42" rx="6" fill="#0f172a" stroke="#334155"/>
+  <text x="730" y="209" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="600">Typed execve Tools (No Shell)</text>
+  <text x="730" y="224" text-anchor="middle" fill="#94a3b8" font-size="10">systemctl · journalctl · ss · df · ps · fail2ban · firewall</text>
+
+  <!-- Arrows -->
+  <line x1="198" y1="145" x2="246" y2="145" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="246" y1="158" x2="198" y2="158" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="223" y="136" text-anchor="middle" fill="#94a3b8" font-size="10">HTTPS/SSE</text>
+
+  <line x1="570" y1="158" x2="514" y2="158" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="514" y1="172" x2="570" y2="172" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="542" y="148" text-anchor="middle" fill="#94a3b8" font-size="10">WSS</text>
+
+  <line x1="380" y1="264" x2="380" y2="281" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+</svg>

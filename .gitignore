@@ -10,6 +10,8 @@
 # Local runtime data and secrets
 /data/
 /evals/runs/
+/docs/DEPLOY-LOG.md
+*.tar.gz
 *.db
 *.db-wal
 *.db-shm

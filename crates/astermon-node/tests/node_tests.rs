@@ -228,7 +228,7 @@ protected_ips = ["198.51.100.10"]
     let hub_vk = hub_sk.verifying_key();
     let mut nonces = NonceCache::new();
     let now = 1_700_000_000_000i64;
-    let protected_runtime: Vec<IpAddr> = vec!["10.252.244.42".parse().unwrap()];
+    let protected_runtime: Vec<IpAddr> = vec!["192.0.2.42".parse().unwrap()];
 
     // Symlink escape must fail canonicalize check AND verify_and_execute.
     let resolved_escape = std::fs::canonicalize(&escape_link).unwrap();
@@ -269,7 +269,7 @@ protected_ips = ["198.51.100.10"]
     assert!(redacted.contains("[REDACTED]"));
 
     // Protected hub IP or CIDR containing it must be refused.
-    for target in ["10.252.244.42", "10.252.244.0/24", "198.51.100.10"] {
+    for target in ["192.0.2.42", "192.0.2.0/24", "198.51.100.10"] {
         let env_fw = sign_env(
             &hub_sk,
             "act-fw",

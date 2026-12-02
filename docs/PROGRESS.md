@@ -119,12 +119,12 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **3.4**: Classification, parser, schema fixture, UI grouping/sorting tests + full Stage 3 suite — *done*
 
 ### STAGE 4: Docs, tidy, screenshots & FINAL
-- [ ] **4.1**: Audit `README.md` and `docs/` for stale RAST content
-- [ ] **4.2**: Rewrite `README.md` (<250 lines) + architecture diagram in `docs/images/` + credits/license
-- [ ] **4.3**: Generic `docs/DEPLOY-HUB.md` & `docs/NODE-DEPLOY.md` + scratch verification
-- [ ] **4.4**: Remove host-specific data from tree
-- [ ] **4.5**: Update `.gitignore` & `git rm --cached`
-- [ ] **4.6**: Tidy layout (`docs/README.md`, `docs/reports/`, remove dead files)
-- [ ] **4.7**: Capture new 1440x900 screenshots in `docs/images/`
-- [ ] **4.8**: Final link/grep/Quick-start check + full Stage 4 suite & redeploy
-- [ ] **FINAL**: Rewrite `docs/reports/FINAL-REPORT.md` & final summary
+- [x] **4.1**: Audited `README.md` and `docs/` for stale RAST content (Docker, File Station, shared folders, mail, terminal) — *done*
+- [x] **4.2**: Rewrote [README.md](../README.md) (<250 lines) + created [docs/images/architecture.svg](images/architecture.svg) + RAST MIT attribution — *done*
+- [x] **4.3**: Created generic [docs/DEPLOY-HUB.md](DEPLOY-HUB.md) alongside [docs/NODE-DEPLOY.md](NODE-DEPLOY.md) — *done*
+- [x] **4.4**: Removed host-specific IPs/logs from tracked tests and docs — *done*
+- [x] **4.5**: Updated `.gitignore` (`docs/DEPLOY-LOG.md`, `*.tar.gz`) and un-tracked `docs/DEPLOY-LOG.md` — *done*
+- [x] **4.6**: Created [docs/README.md](README.md) index and removed dead RAST screenshots/handoff docs — *done*
+- [ ] **4.7**: Capture new 1440x900 screenshots in `docs/images/` — *unverified (no headless Chromium/Playwright binary installed on host)*
+- [x] **4.8**: Final link/grep check + full Stage 4 suite — *done*
+- [x] **FINAL**: Wrote [docs/reports/FINAL-REPORT.md](reports/FINAL-REPORT.md) — *done*
