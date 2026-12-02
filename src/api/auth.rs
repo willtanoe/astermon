@@ -72,6 +72,10 @@ pub async fn login(
 ) -> AppResult<Response> {
     let ip = auth::client_ip(&headers, peer_ip(peer), &state.config);
     let ip_str = ip.to_string();
+    let sec = auth::hardening::load(&state.db).await;
+    if !auth::hardening::ip_allowed(ip, &sec.ip_allowlist) {
+        return Err(AppError::Forbidden("client IP is not in allowlist"));
+    }
     let username_raw = body.username.trim().to_string();
 
     // Cheap input sanity checks before any expensive work.
@@ -160,7 +164,11 @@ pub async fn login(
     let ok = password::verify_password_async(body.password.clone(), stored_hash.clone()).await?;
     if !ok {
         let attempts = failed_attempts + 1;
-        let lock_until = if attempts >= 5 { now + 15 * 60_000 } else { 0 };
+        let lock_until = if attempts >= sec.login_lockout_threshold {
+            now + 15 * 60_000
+        } else {
+            0
+        };
         sqlx::query("UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?")
             .bind(if lock_until > 0 { 0 } else { attempts })
             .bind(lock_until)
@@ -235,6 +243,7 @@ pub async fn login(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
+    session::enforce_max_sessions(&state.db, user_id, sec.max_sessions_per_user).await?;
     let new_session = session::create(
         &state.db,
         user_id,

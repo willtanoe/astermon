@@ -3006,3 +3006,56 @@ async fn system_updates_endpoint_reports_version_and_handles_offline() {
         .unwrap_or("")
         .contains("redeploy-hub.sh"));
 }
+
+#[tokio::test]
+async fn security_settings_anti_lockout_and_session_enforcement() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+
+    let (st_get, _, sec) = server
+        .request("GET", "/api/system/security", None, admin.headers())
+        .await;
+    assert_eq!(st_get, StatusCode::OK, "{sec}");
+    assert!(sec["checks"].is_array());
+
+    // Anti-lockout: saving an allowlist that excludes 127.0.0.1 must fail with 400.
+    let (st_bad, _, bad) = server
+        .request(
+            "PUT",
+            "/api/system/security",
+            Some(json!({
+                "sessionIdleTimeoutMins": 30,
+                "maxSessionsPerUser": 1,
+                "loginLockoutThreshold": 3,
+                "ipAllowlist": ["10.99.99.0/24"]
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(st_bad, StatusCode::BAD_REQUEST, "{bad}");
+
+    // Including 127.0.0.1/32 succeeds, and maxSessionsPerUser = 1 revokes the prior session on next login.
+    let (st_ok, _, saved) = server
+        .request(
+            "PUT",
+            "/api/system/security",
+            Some(json!({
+                "sessionIdleTimeoutMins": 30,
+                "maxSessionsPerUser": 1,
+                "loginLockoutThreshold": 3,
+                "ipAllowlist": ["127.0.0.1/32"]
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(st_ok, StatusCode::OK, "{saved}");
+
+    let _admin2 = server.login("admin", ADMIN_PASSWORD).await;
+    let (st_old, _, _) = server
+        .request("GET", "/api/auth/me", None, admin.headers())
+        .await;
+    assert_eq!(st_old, StatusCode::UNAUTHORIZED);
+}

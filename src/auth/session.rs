@@ -136,6 +136,38 @@ pub async fn validate(
     Ok(Some(record))
 }
 
+/// Revoke oldest active sessions so a new session stays within `max_sessions`.
+pub async fn enforce_max_sessions(
+    pool: &SqlitePool,
+    user_id: i64,
+    max_sessions: i64,
+) -> AppResult<()> {
+    if max_sessions <= 0 {
+        return Ok(());
+    }
+    let keep = (max_sessions - 1).max(0);
+    let now = db::now_ms();
+    sqlx::query(
+        "UPDATE sessions SET revoked_at = ?
+         WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
+           AND id NOT IN (
+               SELECT id FROM sessions
+               WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
+               ORDER BY last_seen_at DESC, created_at DESC
+               LIMIT ?
+           )",
+    )
+    .bind(now)
+    .bind(user_id)
+    .bind(now)
+    .bind(user_id)
+    .bind(now)
+    .bind(keep)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// Revoke one session by id.
 pub async fn revoke(pool: &SqlitePool, session_id: &str) -> AppResult<()> {
     sqlx::query("UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")

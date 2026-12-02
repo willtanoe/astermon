@@ -11,6 +11,7 @@ import { renderAlertsTab } from "./alerts";
 import { renderAppearanceTab } from "./appearance";
 import { renderComponentsTab } from "./components";
 import { renderProfileTab } from "./profile";
+import { renderSecurityTab } from "./security";
 import { renderSettingsTab } from "./settings";
 import { renderUsersTab } from "./users";
 
@@ -29,6 +30,7 @@ const TABS: TabDefinition[] = [
   { id: "users", label: "Users & Groups", userLabel: "My Groups", icon: "users", adminOnly: false, render: renderUsersTab },
   { id: "components", label: "Components", icon: "activity", adminOnly: false, render: renderComponentsTab },
   { id: "alerts", label: "Alerts", icon: "bell", adminOnly: true, render: renderAlertsTab },
+  { id: "security", label: "Security", icon: "lock", adminOnly: true, render: renderSecurityTab },
   { id: "settings", label: "Settings", icon: "settings", adminOnly: true, render: renderSettingsTab },
 ];
 

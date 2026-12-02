@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 use tokio::sync::Mutex;
 
 use crate::{
-    auth::{AdminUser, AuthUser},
+    auth::{self, AdminUser, AuthUser, ClientIp},
     db,
     error::AppResult,
     state::AppState,
@@ -26,6 +26,7 @@ pub fn protected_routes() -> Router<AppState> {
         .route("/api/system/components", get(components))
         .route("/api/system/summary", get(system_summary))
         .route("/api/system/updates", get(system_updates))
+        .route("/api/system/security", get(get_security).put(put_security))
 }
 
 /// GET /healthz — minimal liveness probe for reverse proxies/monitoring.
@@ -392,4 +393,104 @@ async fn system_updates(_user: AuthUser, Query(q): Query<UpdatesQuery>) -> AppRe
         "checkError": check_error,
         "upgradeDocs": "To upgrade manually, pull the latest release and run scripts/redeploy-hub.sh (or cargo build --release && systemctl restart astermon). UI-triggered upgrades are disabled.",
     })))
+}
+
+async fn get_security(
+    State(state): State<AppState>,
+    AdminUser(_admin): AdminUser,
+    ClientIp(client_ip): ClientIp,
+) -> AppResult<Json<Value>> {
+    let settings = auth::hardening::load(&state.db).await;
+    let audit_status = crate::ops::audit::load_scheduled_status(&state.db).await;
+    let audit_ok = match &audit_status {
+        Some(s) => s.result.valid && !s.anchor_stale,
+        None => crate::ops::audit::verify_audit_chain(&state.db)
+            .await
+            .map(|r| r.valid)
+            .unwrap_or(false),
+    };
+    let llm_key_set = !state
+        .run_engine
+        .get_llm_config()
+        .await
+        .api_key
+        .trim()
+        .is_empty();
+    let active_sessions: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sessions WHERE revoked_at IS NULL AND expires_at > ?",
+    )
+    .bind(db::now_ms())
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(0);
+    let total_nodes: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM nodes WHERE revoked_at IS NULL")
+            .fetch_one(&state.db)
+            .await
+            .unwrap_or(0);
+
+    let checks = vec![
+        json!({
+            "id": "csrf",
+            "label": "CSRF token & origin checks on mutating routes",
+            "ok": true,
+            "detail": "Always enforced",
+        }),
+        json!({
+            "id": "secureCookies",
+            "label": "Secure cookies (HTTPS)",
+            "ok": state.config.secure_cookies,
+            "detail": if state.config.secure_cookies { "Enabled" } else { "Disabled (plain HTTP mode)" },
+        }),
+        json!({
+            "id": "auditChain",
+            "label": "Ops audit hash chain verified",
+            "ok": audit_ok,
+            "detail": if audit_ok { "Chain intact" } else { "Broken chain or stale anchor" },
+        }),
+        json!({
+            "id": "ipAllowlist",
+            "label": "Admin/API IP allowlist",
+            "ok": !settings.ip_allowlist.is_empty(),
+            "detail": if settings.ip_allowlist.is_empty() {
+                "Open to all IPs (configure CIDRs below to restrict)".to_string()
+            } else {
+                format!("{} CIDR rule(s) active", settings.ip_allowlist.len())
+            },
+        }),
+        json!({
+            "id": "idleTimeout",
+            "label": "Session idle timeout",
+            "ok": settings.session_idle_timeout_mins > 0,
+            "detail": if settings.session_idle_timeout_mins > 0 {
+                format!("{} minutes", settings.session_idle_timeout_mins)
+            } else {
+                format!("Uses session TTL ({}h)", state.config.session_ttl_hours)
+            },
+        }),
+        json!({
+            "id": "llmKey",
+            "label": "LLM gateway API key configured",
+            "ok": llm_key_set,
+            "detail": if llm_key_set { "Set in llm.env" } else { "Not set" },
+        }),
+    ];
+
+    Ok(Json(json!({
+        "settings": settings,
+        "clientIp": client_ip.to_string(),
+        "activeSessions": active_sessions,
+        "enrolledNodes": total_nodes,
+        "checks": checks,
+    })))
+}
+
+async fn put_security(
+    State(state): State<AppState>,
+    AdminUser(_admin): AdminUser,
+    ClientIp(client_ip): ClientIp,
+    Json(body): Json<auth::hardening::SecuritySettings>,
+) -> AppResult<Json<Value>> {
+    let saved = auth::hardening::save(&state.db, body, Some(client_ip)).await?;
+    Ok(Json(json!({ "settings": saved })))
 }

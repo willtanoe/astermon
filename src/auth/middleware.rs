@@ -47,12 +47,25 @@ pub async fn require_auth(
     let client_ip = auth::client_ip(req.headers(), peer_ip, &state.config);
     req.extensions_mut().insert(ClientIp(client_ip));
 
+    let sec = auth::hardening::load(&state.db).await;
+    if !auth::hardening::ip_allowed(client_ip, &sec.ip_allowlist) {
+        return Err(AppError::Forbidden("client IP is not in allowlist"));
+    }
+
     let token = auth::cookie_value(req.headers(), session::SESSION_COOKIE)
         .ok_or(AppError::Unauthorized("authentication required"))?;
 
     let record = session::validate(&state.db, &token, state.config.session_ttl_hours)
         .await?
         .ok_or(AppError::Unauthorized("session expired or revoked"))?;
+
+    if sec.session_idle_timeout_mins > 0
+        && crate::db::now_ms().saturating_sub(record.last_seen_at)
+            > sec.session_idle_timeout_mins * 60_000
+    {
+        let _ = session::revoke(&state.db, &record.session_id).await;
+        return Err(AppError::Unauthorized("session expired due to inactivity"));
+    }
 
     // Load the user on every request so deactivation takes effect immediately.
     let row = sqlx::query_as::<_, UserRow>(
