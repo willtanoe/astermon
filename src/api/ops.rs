@@ -41,6 +41,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/ops/approvals/{id}/decision", post(decide_approval))
         .route("/api/ops/audit", get(list_audit))
         .route("/api/ops/audit/verify", get(verify_audit))
+        .route("/api/ops/audit/status", get(audit_status))
         .route("/api/ops/audit/anchor", get(audit_anchor))
         .route(
             "/api/ops/conversations",
@@ -196,7 +197,16 @@ async fn verify_audit(State(state): State<AppState>, user: AuthUser) -> AppResul
         return Err(AppError::Forbidden("missing ops.audit.read permission"));
     }
     let res = audit::verify_audit_chain(&state.db).await?;
+    let _ = audit::save_scheduled_status(&state.db, res.clone()).await;
     Ok(Json(json!(res)))
+}
+
+async fn audit_status(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    if !has_any_ops_permission(&state.db, &user, OpsPerm::AuditRead).await? {
+        return Err(AppError::Forbidden("missing ops.audit.read permission"));
+    }
+    let status = audit::load_scheduled_status(&state.db).await;
+    Ok(Json(json!({ "status": status })))
 }
 
 async fn audit_anchor(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {

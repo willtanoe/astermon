@@ -265,6 +265,18 @@ export async function verifyAuditChain(api: ApiClient): Promise<AuditVerifyResul
   return api.get<AuditVerifyResult>("/api/ops/audit/verify");
 }
 
+export interface ScheduledAuditStatus {
+  lastVerifiedAt: number;
+  lastAnchorAt: number | null;
+  anchorStale: boolean;
+  result: AuditVerifyResult;
+}
+
+export async function getAuditStatus(api: ApiClient): Promise<ScheduledAuditStatus | null> {
+  const res = await api.get<{ status: ScheduledAuditStatus | null }>("/api/ops/audit/status");
+  return res.status ?? null;
+}
+
 export interface UsageBudgets {
   perRunTokens: number;
   perDayTokens: number;

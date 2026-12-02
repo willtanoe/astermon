@@ -573,6 +573,71 @@ impl AlertEngine {
         }
     }
 
+    /// Open or resolve a hub-level alert (e.g. `audit_chain` or `audit_anchor`).
+    pub async fn report_hub_alert(
+        &self,
+        kind: &str,
+        active: bool,
+        severity: &str,
+        message: &str,
+    ) -> AppResult<()> {
+        let now = now_ms();
+        let existing: Option<(String, String)> = sqlx::query_as(
+            "SELECT id, message FROM ops_alerts WHERE node_id = 'hub' AND kind = ? AND status = 'open'",
+        )
+        .bind(kind)
+        .fetch_optional(&self.db)
+        .await?;
+
+        if active {
+            if let Some((id, prev_msg)) = existing {
+                if prev_msg != message {
+                    sqlx::query("UPDATE ops_alerts SET message = ?, severity = ?, updated_at = ? WHERE id = ?")
+                        .bind(message)
+                        .bind(severity)
+                        .bind(now)
+                        .bind(&id)
+                        .execute(&self.db)
+                        .await?;
+                }
+            } else {
+                let id = format!("alrt_{}", &uuid::Uuid::new_v4().simple().to_string()[..16]);
+                sqlx::query(
+                    "INSERT INTO ops_alerts
+                     (id, node_id, kind, severity, bucket, value, threshold, message, status, created_at, updated_at, last_notified_at)
+                     VALUES (?, 'hub', ?, ?, 1, 1, 0, ?, 'open', ?, ?, ?)",
+                )
+                .bind(&id)
+                .bind(kind)
+                .bind(severity)
+                .bind(message)
+                .bind(now)
+                .bind(now)
+                .bind(now)
+                .execute(&self.db)
+                .await?;
+                self.deliver(
+                    "open", &id, "hub", "Hub", kind, severity, 1, 1.0, 0.0, message,
+                )
+                .await;
+            }
+        } else if let Some((id, _)) = existing {
+            sqlx::query(
+                "UPDATE ops_alerts SET status = 'resolved', resolved_at = ?, updated_at = ? WHERE id = ?",
+            )
+            .bind(now)
+            .bind(now)
+            .bind(&id)
+            .execute(&self.db)
+            .await?;
+            self.deliver(
+                "resolved", &id, "hub", "Hub", kind, "info", 0, 0.0, 0.0, message,
+            )
+            .await;
+        }
+        Ok(())
+    }
+
     async fn recipients(&self, node_id: &str) -> Vec<i64> {
         let rows = sqlx::query("SELECT id, role FROM users WHERE active = 1")
             .fetch_all(&self.db)

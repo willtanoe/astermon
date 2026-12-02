@@ -67,7 +67,7 @@ pub struct AuditQuery {
     pub limit: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuditVerifyResult {
     pub valid: bool,
@@ -75,6 +75,19 @@ pub struct AuditVerifyResult {
     pub first_broken_seq: Option<i64>,
     pub reason: Option<String>,
     pub latest_hash: Option<String>,
+}
+
+const AUDIT_STATUS_SETTING: &str = "ops.audit.last_verification";
+const AUDIT_ANCHOR_TS_SETTING: &str = "ops.audit.last_anchor_at";
+const ANCHOR_STALE_MS: i64 = 24 * 3600 * 1000;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduledAuditStatus {
+    pub last_verified_at: i64,
+    pub last_anchor_at: Option<i64>,
+    pub anchor_stale: bool,
+    pub result: AuditVerifyResult,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -101,6 +114,7 @@ pub async fn export_audit_anchor(
     let ts = now_ms();
     let msg = format!("astermon-audit-anchor:v1:{seq}:{hash}:{ts}");
     let signature_b64 = hub_keys.sign_b64(msg.as_bytes());
+    let _ = crate::db::set_setting(db, AUDIT_ANCHOR_TS_SETTING, &ts.to_string()).await;
     Ok(AuditAnchor {
         seq,
         hash,
@@ -520,4 +534,128 @@ mod tests {
         assert_eq!(received["seq"], 1);
         assert_eq!(received["hash"], anchor.hash);
     }
+
+    #[tokio::test]
+    async fn scheduled_verification_detects_tampering_and_saves_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::db::connect(&dir.path().join("t.db"), 4)
+            .await
+            .unwrap();
+        append_audit(
+            &db,
+            NewAuditEntry {
+                user_id: None,
+                run_id: None,
+                node_id: Some("n1"),
+                tool: Some("node_overview"),
+                action_hash: None,
+                approval_id: None,
+                event_type: "tool_exec",
+                status: "ok",
+                summary: "{}",
+            },
+        )
+        .await
+        .unwrap();
+
+        let ok_status = run_scheduled_verification(&db, None).await.unwrap();
+        assert!(ok_status.result.valid);
+        assert_eq!(ok_status.result.checked_rows, 1);
+        assert!(load_scheduled_status(&db).await.is_some());
+
+        // Appending a row with a forged prev_hash/hash breaks chain verification.
+        sqlx::query(
+            "INSERT INTO ops_audit (ts, event_type, status, summary, prev_hash, hash)
+             VALUES (123, 'tool_read', 'ok', 'bad', 'WRONG_PREV', 'WRONG_HASH')",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        let bad_status = run_scheduled_verification(&db, None).await.unwrap();
+        assert!(!bad_status.result.valid);
+        assert_eq!(bad_status.result.first_broken_seq, Some(2));
+    }
+}
+
+pub async fn load_scheduled_status(db: &SqlitePool) -> Option<ScheduledAuditStatus> {
+    crate::db::get_setting(db, AUDIT_STATUS_SETTING)
+        .await
+        .and_then(|s| serde_json::from_str(&s).ok())
+}
+
+pub async fn save_scheduled_status(
+    db: &SqlitePool,
+    result: AuditVerifyResult,
+) -> AppResult<ScheduledAuditStatus> {
+    let now = now_ms();
+    let last_anchor_at = crate::db::get_setting(db, AUDIT_ANCHOR_TS_SETTING)
+        .await
+        .and_then(|s| s.parse::<i64>().ok());
+    let anchor_stale = result.checked_rows > 0
+        && last_anchor_at
+            .map(|ts| now.saturating_sub(ts) > ANCHOR_STALE_MS)
+            .unwrap_or(false);
+    let status = ScheduledAuditStatus {
+        last_verified_at: now,
+        last_anchor_at,
+        anchor_stale,
+        result,
+    };
+    let raw = serde_json::to_string(&status)
+        .map_err(|e| AppError::internal(format!("audit status serialize: {e}")))?;
+    crate::db::set_setting(db, AUDIT_STATUS_SETTING, &raw).await?;
+    Ok(status)
+}
+
+pub async fn run_scheduled_verification(
+    db: &SqlitePool,
+    alert_engine: Option<&crate::ops::alerts::AlertEngine>,
+) -> AppResult<ScheduledAuditStatus> {
+    let result = verify_audit_chain(db).await?;
+    let status = save_scheduled_status(db, result.clone()).await?;
+    if let Some(engine) = alert_engine {
+        if !status.result.valid {
+            let msg = format!(
+                "Ops audit hash chain broken at seq {}: {}",
+                status.result.first_broken_seq.unwrap_or(0),
+                status.result.reason.as_deref().unwrap_or("hash mismatch")
+            );
+            let _ = engine
+                .report_hub_alert("audit_chain", true, "critical", &msg)
+                .await;
+        } else {
+            let _ = engine
+                .report_hub_alert("audit_chain", false, "info", "Ops audit chain verified")
+                .await;
+        }
+        if status.anchor_stale {
+            let _ = engine
+                .report_hub_alert(
+                    "audit_anchor",
+                    true,
+                    "warning",
+                    "External audit anchor is older than 24 hours",
+                )
+                .await;
+        } else {
+            let _ = engine
+                .report_hub_alert("audit_anchor", false, "info", "Audit anchor is up to date")
+                .await;
+        }
+    }
+    Ok(status)
+}
+
+pub fn spawn_verifier(db: SqlitePool, alert_engine: crate::ops::alerts::AlertEngine) {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(3600));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            ticker.tick().await;
+            if let Err(e) = run_scheduled_verification(&db, Some(&alert_engine)).await {
+                tracing::warn!(error = %e, "scheduled audit verification failed");
+            }
+        }
+    });
 }

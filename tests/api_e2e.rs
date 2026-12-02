@@ -2964,3 +2964,25 @@ async fn ops_model_settings_mask_key_and_persist() {
         assert_eq!(mode, 0o600);
     }
 }
+
+#[tokio::test]
+async fn ops_audit_scheduled_status_endpoint() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+
+    let (st_v, _, verify) = server
+        .request("GET", "/api/ops/audit/verify", None, admin.headers())
+        .await;
+    assert_eq!(st_v, StatusCode::OK, "{verify}");
+    assert_eq!(verify["valid"], true);
+
+    let (st_s, _, status) = server
+        .request("GET", "/api/ops/audit/status", None, admin.headers())
+        .await;
+    assert_eq!(st_s, StatusCode::OK, "{status}");
+    assert_eq!(status["status"]["result"]["valid"], true);
+    assert!(status["status"]["lastVerifiedAt"].as_i64().unwrap_or(0) > 0);
+}

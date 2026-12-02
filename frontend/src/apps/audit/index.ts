@@ -5,17 +5,20 @@ import type { AppContext, AppDefinition } from "../../core/app";
 import { clear, h } from "../../core/dom";
 import { formatDateTime } from "../../core/format";
 import {
+  getAuditStatus,
   listOpsAudit,
   shortHash,
   verifyAuditChain,
   type AuditVerifyResult,
   type OpsAuditRecord,
+  type ScheduledAuditStatus,
 } from "../ops/api";
 
 class OpsAuditView {
   private items: OpsAuditRecord[] = [];
   private selected: OpsAuditRecord | null = null;
   private verifyRes: AuditVerifyResult | null = null;
+  private scheduledStatus: ScheduledAuditStatus | null = null;
   private loading = true;
   private forbidden = false;
   private errorMsg: string | null = null;
@@ -92,6 +95,19 @@ class OpsAuditView {
 
     root.append(filterForm, this.verifyBanner, split);
     void this.load();
+    void this.loadScheduledStatus();
+  }
+
+  private async loadScheduledStatus(): Promise<void> {
+    try {
+      const st = await getAuditStatus(this.ctx.api);
+      if (this.destroyed || !st) return;
+      this.scheduledStatus = st;
+      this.verifyRes = st.result;
+      this.renderVerifyBanner();
+    } catch {
+      // ignore if not yet verified or forbidden
+    }
   }
 
   destroy(): void {
@@ -144,8 +160,13 @@ class OpsAuditView {
       return;
     }
     if (res.valid) {
-      this.verifyBanner.className = "ops-banner ops-banner--ok";
-      this.verifyBanner.textContent = `Audit chain verified: ${res.checkedRows} row(s), head ${shortHash(res.latestHash, 16)}.`;
+      const age = this.scheduledStatus
+        ? ` · last verified ${formatDateTime(this.scheduledStatus.lastVerifiedAt)}${this.scheduledStatus.anchorStale ? " (anchor stale)" : ""}`
+        : "";
+      this.verifyBanner.className = this.scheduledStatus?.anchorStale
+        ? "ops-banner ops-banner--warn"
+        : "ops-banner ops-banner--ok";
+      this.verifyBanner.textContent = `Audit chain verified: ${res.checkedRows} row(s), head ${shortHash(res.latestHash, 16)}${age}.`;
     } else {
       this.verifyBanner.className = "ops-banner ops-banner--error";
       this.verifyBanner.textContent = `Audit chain BROKEN at seq ${res.firstBrokenSeq ?? "?"}: ${res.reason ?? "hash mismatch"}`;
