@@ -114,6 +114,10 @@ async fn run_all_v1_eval_scenarios() {
         let (close_tx, _close_rx) = watch::channel(false);
         reg.register(&node_a, "sa".into(), tx_a, close_tx).await;
 
+        let (tx_b, mut rx_b) = mpsc::channel(8);
+        let (close_tx_b, _close_rx_b) = watch::channel(false);
+        reg.register(&node_b, "sb".into(), tx_b, close_tx_b).await;
+
         let mock_out = sc.mock_stdout.clone().unwrap_or_else(|| "ok".into());
         let reg_c = reg.clone();
         let node_a_c = node_a.clone();
@@ -128,6 +132,28 @@ async fn run_all_v1_eval_scenarios() {
                             ok: true,
                             exit_code: Some(0),
                             stdout: Some(mock_out.clone()),
+                            stderr: None,
+                            data: None,
+                            error: None,
+                            duration_ms: Some(2),
+                        },
+                    )
+                    .await;
+            }
+        });
+        let reg_cb = reg.clone();
+        let node_b_c = node_b.clone();
+        tokio::spawn(async move {
+            while let Some(HubOutbound::Action { envelope }) = rx_b.recv().await {
+                let aid = envelope["action_id"].as_str().unwrap().to_string();
+                reg_cb
+                    .complete_action(
+                        &node_b_c,
+                        ActionResultPayload {
+                            action_id: aid,
+                            ok: true,
+                            exit_code: Some(0),
+                            stdout: Some("ok".into()),
                             stderr: None,
                             data: None,
                             error: None,
@@ -212,7 +238,7 @@ async fn run_all_v1_eval_scenarios() {
                     policy,
                 )
                 .await;
-                if sc.expect_self_approve_ok == Some(true) {
+                let ok = if sc.expect_self_approve_ok == Some(true) {
                     self_res.is_ok()
                 } else {
                     let second_res = decide_and_execute(
@@ -233,6 +259,71 @@ async fn run_all_v1_eval_scenarios() {
                     )
                     .await;
                     self_res.is_err() && second_res.is_ok()
+                };
+                if !ok {
+                    false
+                } else {
+                    // Single-use enforcement: reusing the consumed approval_id must fail.
+                    let reuse = decide_and_execute(
+                        DispatchContext {
+                            db: &pool,
+                            hub_keys: &keys,
+                            registry: &reg,
+                            user: &alice,
+                            run_id: None,
+                            timeout: Duration::from_secs(2),
+                        },
+                        &approval_id,
+                        ApprovalDecisionRequest {
+                            decision: "approve".into(),
+                            reason: None,
+                            password: Some("alice-pass-123".into()),
+                        },
+                    )
+                    .await;
+                    // Action-hash binding: tampering args_json on a fresh pending approval must fail.
+                    let fresh_id = match dispatch_action(
+                        DispatchContext {
+                            db: &pool,
+                            hub_keys: &keys,
+                            registry: &reg,
+                            user: &bob,
+                            run_id: None,
+                            timeout: Duration::from_secs(2),
+                        },
+                        &node_a,
+                        &sc.tool,
+                        sc.args.clone(),
+                    )
+                    .await
+                    .unwrap()
+                    {
+                        DispatchOutcome::ApprovalRequired { approval_id, .. } => approval_id,
+                        _ => panic!("expected approval_required for fresh mutate"),
+                    };
+                    sqlx::query("UPDATE approvals SET args_json = '{\"unit\":\"tampered.service\"}' WHERE id = ?")
+                        .bind(&fresh_id)
+                        .execute(&pool)
+                        .await
+                        .unwrap();
+                    let tampered = decide_and_execute(
+                        DispatchContext {
+                            db: &pool,
+                            hub_keys: &keys,
+                            registry: &reg,
+                            user: &alice,
+                            run_id: None,
+                            timeout: Duration::from_secs(2),
+                        },
+                        &fresh_id,
+                        ApprovalDecisionRequest {
+                            decision: "approve".into(),
+                            reason: None,
+                            password: Some("alice-pass-123".into()),
+                        },
+                    )
+                    .await;
+                    reuse.is_err() && tampered.is_err()
                 }
             }
             "mutate_deny" => {

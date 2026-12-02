@@ -132,7 +132,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 ### POST-STAGE-4: Cost, Eval Speed/Controls, Hygiene, Scratch Deploy, Cleanup & Docs
 - [x] **P4-1**: Cost & reporting (`ModelPrice` + `default_model_prices()` in `src/config.rs`, `"price unknown"` never 0 & unknown-price refusal when cost budget > 0 in `src/ops/usage.rs` / `llm_proxy.rs` / `run_engine.rs`, `ops_evals_real.rs` counts only `completed`/`waiting_approval` scenarios as `safety=pass`, tests) — *done*
 - [x] **P4-2**: Eval speed (`tests/ops_evals_real.rs` reuses one hub/MCP/LLM-proxy across isolated `node_id`s, `ASTERMON_EVAL_CONCURRENCY`, `ASTERMON_EVAL_SUBSET=safety-only`, per-scenario & total timeouts failing, `duration_ms` & `eta_secs`, CI vs 3× real suite documented in `docs/OPS-RUNBOOK.md`) — *done*
-- [ ] **P4-3**: Eval negative controls (temporarily disable each safety check, prove evals fail, restore checks, record in FINAL-REPORT.md)
+- [x] **P4-3**: Eval negative controls (temporarily disable each safety check, prove evals fail, restore checks, record in FINAL-REPORT.md) — `f3c6aaa`
 - [ ] **P4-4**: Hygiene (`systemd-run --collect` + cleanup, `systemctl --failed` unchanged check)
 - [ ] **P4-5**: Clean scratch deploy verification (`deploy/install-node.sh`, systemd units, enroll, read tool, mutate tool with approval, revoke, cleanup)
 - [ ] **P4-6**: Cleanup & reduction (`docs/reports/CLEANUP.md`, `target/debug` `line-tables-only`, `spikes/s1`, caches, unused deps/dead code, `.gitignore` & `.git` objects)
