@@ -84,3 +84,4 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 
 ### Post-Audit Fixes & Live Verification
 - [x] **1-agent-app**: Removed `"agent"` from `OPTIONAL_APPS` (`src/access/mod.rs`) so `agent` is enabled by default on fresh installs, allowed `ops.run` users in `app_access`, added `agentEnabled` toggle in `src/api/settings.rs` & Control Panel (`frontend/src/apps/controlpanel/settings.ts`), and added backend + frontend tests (`cargo test --lib access`, 101/101 frontend tests) — *done*
+- [x] **2-stale-wording**: Removed stale removed-feature wording (`shared folders`, `storage`, `file operations`, `containers`) from Control Panel, Activity Logs, Auth/About/Shell descriptions (`frontend/src/apps/{controlpanel,logs}`, `frontend/src/shell/{auth,dialogs,index}.ts`) — *done*

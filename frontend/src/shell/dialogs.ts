@@ -168,7 +168,7 @@ export function showAboutDialog(version: string, siteName: string): void {
       h(
         "p",
         { class: "about-copy muted" },
-        "Astermon — Self-hosted server management, file storage, and web desktop. A self-hosted server administration workspace: files, users, containers, monitoring and backups in one desktop-like interface.",
+        "Astermon — Self-hosted hub-agent server operations and web desktop. Manage enrolled Linux nodes, approvals, audit trails, monitoring and users in one interface.",
       ),
       h("div", { class: "about-meta small faint" }, "Based on RAST by Enricko Putra Hartono (MIT). No telemetry. All data stays on your server."),
     ),

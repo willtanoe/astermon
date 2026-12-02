@@ -34,7 +34,7 @@ export const controlPanelApp: AppDefinition = {
   id: "controlpanel",
   name: "Control Panel",
   icon: "control",
-  description: "Profile, users, shared folders, storage and system settings",
+  description: "Profile, users, groups, appearance and system settings",
   singleton: true,
   defaultSize: { w: 1060, h: 700 },
   minSize: { w: 420, h: 380 },

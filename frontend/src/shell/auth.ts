@@ -47,7 +47,7 @@ function brandLockup(compact = false): HTMLElement {
       "div",
       { class: "auth-brand-text" },
       h("div", { class: "auth-brand-name" }, "Astermon"),
-      h("div", { class: "auth-brand-sub" }, "Self-hosted server management, file storage, and web desktop"),
+      h("div", { class: "auth-brand-sub" }, "Self-hosted hub-agent server operations and web desktop"),
     ),
   );
 }
@@ -63,9 +63,9 @@ function renderAuthLayout(
   deps.root.className = "auth-shell";
 
   const features: Array<{ icon: string; title: string; detail: string }> = [
-    { icon: "files", title: "Files & shared folders", detail: "Browse, upload and manage server storage." },
-    { icon: "users", title: "People & permissions", detail: "Accounts, quotas, roles and an audit trail." },
-    { icon: "activity", title: "Live operations", detail: "Monitoring, containers and backups in one place." },
+    { icon: "agent", title: "AI Ops Agent & Fleet", detail: "Inspect and remediate enrolled Linux nodes with signed approvals." },
+    { icon: "users", title: "People & permissions", detail: "Accounts, roles, node scopes and an audit trail." },
+    { icon: "activity", title: "Live operations", detail: "Monitoring, approvals and audit trails in one place." },
   ];
   const featureList = h("ul", { class: "auth-features" });
   for (const feature of features) {

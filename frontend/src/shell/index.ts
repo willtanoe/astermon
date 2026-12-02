@@ -149,7 +149,7 @@ function renderFatal(deps: ShellDeps, title: string, detail: string): void {
   const card = h(
     "div",
     { class: "auth-card auth-card-fatal", role: "alert" },
-    h("div", { class: "auth-brand" }, mark, h("div", { class: "auth-brand-text" }, h("div", { class: "auth-brand-name" }, "Astermon"), h("div", { class: "auth-brand-sub" }, "Self-hosted server management, file storage, and web desktop"))),
+    h("div", { class: "auth-brand" }, mark, h("div", { class: "auth-brand-text" }, h("div", { class: "auth-brand-name" }, "Astermon"), h("div", { class: "auth-brand-sub" }, "Self-hosted hub-agent server operations and web desktop"))),
     h("h1", { class: "auth-title" }, title),
     h("div", { class: "auth-subtitle" }, detail),
     h(

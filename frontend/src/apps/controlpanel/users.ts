@@ -567,12 +567,12 @@ async function renderUsersView(tab: TabRenderContext): Promise<() => void> {
       h("option", { value: "user", selected: true }, "User"),
       h("option", { value: "admin" }, "Administrator"),
     );
-    const roleField = formField({ label: "Role", control: role, hint: "Administrators can manage users, storage and system settings." });
+    const roleField = formField({ label: "Role", control: role, hint: "Administrators can manage users, groups and system settings." });
     const quota = h("input", { class: "input", type: "number", min: "0", step: "1", value: "0", dataset: { createField: "quota" } });
     const quotaField = formField({
       label: "Storage quota (GiB)",
       control: quota,
-      hint: "0 means unlimited. Applies to new uploads and file operations.",
+      hint: "0 means unlimited.",
     });
     const password = passwordField({
       label: "Initial password",

@@ -40,7 +40,7 @@ export const logsApp: AppDefinition = {
   id: "logs",
   name: "Activity Logs",
   icon: "logs",
-  description: "Audit trail of sign-ins, file operations and administrative actions",
+  description: "Audit trail of sign-ins and administrative actions",
   singleton: true,
   defaultSize: { w: 1080, h: 680 },
   minSize: { w: 420, h: 360 },
@@ -435,7 +435,7 @@ async function mountLogs(ctx: AppContext): Promise<() => void> {
                 { class: "empty-detail" },
                 activeFilterCount() > 0
                   ? "Try clearing the filters or widening the date range. New matching activity appears here automatically."
-                  : "Actions such as sign-ins, file operations and settings changes will appear here.",
+                  : "Actions such as sign-ins, ops actions and settings changes will appear here.",
               ),
               activeFilterCount() > 0
                 ? h("button", { class: "btn btn-sm", type: "button", onClick: () => resetFilters() }, "Reset filters")
