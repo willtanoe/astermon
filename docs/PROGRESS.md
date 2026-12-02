@@ -103,7 +103,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **1.8**: Added `tests/ops_stage1_e2e.rs` + updated `docs/step0-spec.md`, `docs/OPS-RUNBOOK.md`, `docs/FINAL-REPORT.md` + full Stage 1 suite, redeploy, live UI check — *done*
 
 ### STAGE 2: Fix, audit and useful features
-- [ ] **2.1**: Fix Control Panel > Components (`available` property error) + test against real `/api` response
+- [x] **2.1**: Fixed Control Panel > Components (`Cannot read properties of undefined (reading 'available')`): added `dataDisk` to `/api/system/info` (`src/api/system.rs`), removed `info.storage` reference and made `diskRow` gracefully skip missing/unavailable disks (`frontend/src/apps/controlpanel/components.ts`), and added backend + frontend tests — *done*
 - [ ] **2.2**: Feature audit (`docs/reports/FEATURE-AUDIT.md`) + wire/remove dead features + test per remaining setting
 - [ ] **2.3**: Proactive alerts (disk %, memory %, failed units, offline, load; recovery margin, escalation, cooldown; bell + Web Push + optional webhook; settings UI & alert history)
 - [ ] **2.4**: Usage and budgets (per run, user, day; enforced by hub & shown in chat)

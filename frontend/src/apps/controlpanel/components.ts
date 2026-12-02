@@ -151,8 +151,7 @@ export async function renderComponentsTab(tab: TabRenderContext): Promise<(() =>
             ),
             h("div", { class: "small muted" }, `Uptime ${formatDuration(info.host.uptimeSecs)} · ${info.host.arch}`),
           ),
-          diskRow("Storage disk", info.storage),
-          diskRow("Data disk", info.dataDisk),
+          diskRow("Data disk", info.dataDisk ?? info.storage),
         ],
       }),
     );
@@ -276,14 +275,9 @@ export async function renderComponentsTab(tab: TabRenderContext): Promise<(() =>
     content.appendChild(grid);
   }
 
-  function diskRow(label: string, disk: SystemInfo["storage"]): HTMLElement {
-    if (!disk.available) {
-      return h(
-        "div",
-        { class: "resource-row" },
-        h("div", { class: "resource-head" }, h("span", { class: "resource-label" }, iconSvg("disk", 15), label), h("span", { class: "small muted" }, "unavailable")),
-        h("div", { class: "small faint" }, disk.reason ?? ""),
-      );
+  function diskRow(label: string, disk: SystemInfo["dataDisk"] | null): HTMLElement | null {
+    if (!disk || !disk.available) {
+      return null;
     }
     return h(
       "div",

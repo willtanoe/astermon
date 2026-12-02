@@ -152,3 +152,12 @@ test("Agent app is enabled by default in registry and gated by installed/allowed
   };
   assert.equal(isAppAllowed("agent", permsDisabled, true), false);
 });
+
+test("Control Panel Components handles /api/system/info without optional storage field", () => {
+  const compSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src", "apps", "controlpanel", "components.ts"),
+    "utf8",
+  );
+  assert.equal(compSrc.includes('diskRow("Storage disk"'), false);
+  assert.equal(compSrc.includes("if (!disk || !disk.available)"), true);
+});

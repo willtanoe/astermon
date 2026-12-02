@@ -569,6 +569,7 @@ async fn system_info_and_components_report_real_data() {
     assert!(body["host"]["hostname"]
         .as_str()
         .is_some_and(|h| !h.is_empty()));
+    assert_eq!(body["dataDisk"]["available"], true);
 
     let (status, _, body) = server
         .request("GET", "/api/system/components", None, admin.headers())

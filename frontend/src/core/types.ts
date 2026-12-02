@@ -352,8 +352,8 @@ export interface SystemInfo {
   server: Record<string, unknown>;
   counts: { users: number; admins: number; managedApps: number };
   database: { mainBytes: number; walBytes: number; totalBytes: number };
-  storage: DiskUsage;
-  dataDisk: DiskUsage;
+  storage?: DiskUsage;
+  dataDisk?: DiskUsage;
   serverTime: number;
 }
 

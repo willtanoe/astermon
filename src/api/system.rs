@@ -234,6 +234,7 @@ pub async fn system_info(
             "trustedProxies": state.config.trusted_proxies.iter().map(|n| n.to_string()).collect::<Vec<_>>(),
             "startedAt": state.started_at,
         },
+        "dataDisk": disk_usage(&state.config.data_dir),
         "counts": {
             "users": users_count,
             "admins": admin_count,
@@ -319,6 +320,7 @@ pub async fn system_summary(
         "server": {
             "startedAt": state.started_at,
         },
+        "dataDisk": disk_usage(&state.config.data_dir),
         "serverTime": db::now_ms(),
     })))
 }
