@@ -38,12 +38,19 @@ pub struct LlmProxyConfig {
 
 impl Default for LlmProxyConfig {
     fn default() -> Self {
+        let api_key = std::env::var("ASTERMON_LLM_API_KEY").unwrap_or_default();
+        let default_model = std::env::var("ASTERMON_LLM_MODEL").unwrap_or_else(|_| {
+            if api_key.trim().is_empty() {
+                crate::ops::sidecar::DEFAULT_MODEL.to_string()
+            } else {
+                "deepseek-chat".to_string()
+            }
+        });
         Self {
             upstream_base_url: std::env::var("ASTERMON_LLM_BASE_URL")
                 .unwrap_or_else(|_| "https://api.deepseek.com/v1".to_string()),
-            api_key: std::env::var("ASTERMON_LLM_API_KEY").unwrap_or_default(),
-            default_model: std::env::var("ASTERMON_LLM_MODEL")
-                .unwrap_or_else(|_| "deepseek-chat".to_string()),
+            api_key,
+            default_model,
         }
     }
 }

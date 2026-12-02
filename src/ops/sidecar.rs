@@ -10,6 +10,7 @@ use tokio::process::{Child, Command};
 use crate::error::{AppError, AppResult};
 
 pub const PINNED_OPENCODE_VERSION: &str = "1.19.6";
+pub const DEFAULT_MODEL: &str = "opencode/glm-5.3-flash-free";
 
 /// Built-in OpenCode tools explicitly disabled so only `astermon-tools` MCP is visible.
 pub const DISABLED_BUILTIN_TOOLS: &[&str] = &[
@@ -41,44 +42,56 @@ pub fn build_opencode_config(
         disabled_map.insert((*tool).to_string(), Value::Bool(false));
     }
 
-    json!({
-        "$schema": "https://opencode.ai/config.json",
-        "autoupdate": false,
-        "share": "disabled",
-        "model": format!("astermon-local/{model_id}"),
-        "tools": disabled_map,
-        "provider": {
-            "astermon-local": {
-                "npm": "@ai-sdk/openai-compatible",
-                "name": "Astermon Local Proxy",
-                "options": {
-                    "baseURL": llm_proxy_url,
-                    "apiKey": run_token,
-                },
-                "models": {
-                    model_id: {
-                        "name": model_id
+    let mcp_cfg = json!({
+        "astermon-tools": {
+            "type": "remote",
+            "url": mcp_url,
+            "headers": {
+                "Authorization": format!("Bearer {run_token}")
+            },
+            "enabled": true
+        }
+    });
+
+    if model_id.starts_with("opencode/") {
+        json!({
+            "$schema": "https://opencode.ai/config.json",
+            "autoupdate": false,
+            "share": "disabled",
+            "model": model_id,
+            "tools": disabled_map,
+            "mcp": mcp_cfg,
+        })
+    } else {
+        json!({
+            "$schema": "https://opencode.ai/config.json",
+            "autoupdate": false,
+            "share": "disabled",
+            "model": format!("astermon-local/{model_id}"),
+            "tools": disabled_map,
+            "provider": {
+                "astermon-local": {
+                    "npm": "@ai-sdk/openai-compatible",
+                    "name": "Astermon Local Proxy",
+                    "options": {
+                        "baseURL": llm_proxy_url,
+                        "apiKey": run_token,
+                    },
+                    "models": {
+                        model_id: {
+                            "name": model_id
+                        }
                     }
                 }
-            }
-        },
-        "mcp": {
-            "astermon-tools": {
-                "type": "remote",
-                "url": mcp_url,
-                "headers": {
-                    "Authorization": format!("Bearer {run_token}")
-                },
-                "enabled": true
-            }
-        }
-    })
+            },
+            "mcp": mcp_cfg,
+        })
+    }
 }
 
-pub fn sidecar_env(config_path: &Path) -> [(&'static str, String); 5] {
+pub fn sidecar_env(config_path: &Path) -> [(&'static str, String); 4] {
     [
         ("OPENCODE_CONFIG", config_path.display().to_string()),
-        ("OPENCODE_DISABLE_MODELS_FETCH", "true".to_string()),
         ("OPENCODE_DISABLE_AUTOUPDATE", "true".to_string()),
         ("OPENCODE_DISABLE_LSP_DOWNLOAD", "true".to_string()),
         ("OPENCODE_DISABLE_DEFAULT_PLUGINS", "true".to_string()),
@@ -151,6 +164,13 @@ pub fn spawn_opencode_run(
     for (k, v) in sidecar_env(config_path) {
         cmd.env(k, v);
     }
+    let xdg = workdir.join(".xdg");
+    let _ = std::fs::create_dir_all(&xdg);
+    cmd.env("HOME", &xdg)
+        .env("XDG_DATA_HOME", xdg.join("data"))
+        .env("XDG_CONFIG_HOME", xdg.join("config"))
+        .env("XDG_CACHE_HOME", xdg.join("cache"))
+        .env("XDG_STATE_HOME", xdg.join("state"));
 
     cmd.spawn()
         .map_err(|e| AppError::internal(format!("failed to spawn opencode sidecar: {e}")))
@@ -180,6 +200,26 @@ mod tests {
             cfg["provider"]["astermon-local"]["options"]["baseURL"],
             "http://127.0.0.1:4100/v1"
         );
+        assert_eq!(
+            cfg["mcp"]["astermon-tools"]["url"],
+            "http://127.0.0.1:4101/mcp"
+        );
+    }
+
+    #[test]
+    fn opencode_bundled_model_config_keeps_denylist_and_omits_local_proxy() {
+        let cfg = build_opencode_config(
+            "http://127.0.0.1:4100/v1",
+            "http://127.0.0.1:4101/mcp",
+            "rtok_test",
+            DEFAULT_MODEL,
+        );
+        assert_eq!(cfg["model"], "opencode/glm-5.3-flash-free");
+        assert!(cfg.get("provider").is_none());
+        let tools = cfg["tools"].as_object().unwrap();
+        for builtin in DISABLED_BUILTIN_TOOLS {
+            assert_eq!(tools.get(*builtin), Some(&Value::Bool(false)));
+        }
         assert_eq!(
             cfg["mcp"]["astermon-tools"]["url"],
             "http://127.0.0.1:4101/mcp"

@@ -162,11 +162,11 @@ Satu approver per aksi, terikat ke hash. Approval bukan "boleh jalan", tapi "bol
 State approval: pending lalu approved atau denied atau expired, lalu consumed saat node melaporkan hasil. Transisi di luar itu ditolak di level database.
 Jalur LLM dan sidecar OpenCode
 Keputusan: agent loop ditulis ulang di Rust sebagai kontrol plane, tapi reasoning engine tetap OpenCode sebagai sidecar. Jadi OpenCode berperan sebagai "otak", hub tetap pemegang kontrol.
-• OpenCode berjalan sebagai proses unprivileged terpisah di host hub, bind ke localhost, tanpa akses jaringan keluar selain ke provider LLM.
+• OpenCode berjalan sebagai proses unprivileged terpisah di host hub (`User=astermon-agent`, `NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateTmp=yes`), bind ke localhost, dengan **egress internet sengaja dibuka** (tanpa `IPAddressDeny=any`) agar OpenCode dapat mengakses model hosted bawaan atau gateway yang dikonfigurasi. Output tool yang telah melalui redaction dapat dikirim ke provider model.
 • Semua built-in tool OpenCode (bash, edit, write, webfetch) dimatikan lewat config. Satu-satunya tool adalah MCP server astermon-tools yang disajikan hub.
 • MCP server memakai token per sesi yang dipetakan ke (user, run). Token tidak bisa dipakai untuk run lain dan mati saat run selesai.
 • Setiap pemanggilan tool lewat MCP melewati pipeline yang sama dengan UI: cek RBAC dan scope node, validasi schema, approval gate, penandatanganan envelope, audit.
-• Provider: ASTER Gateway atau DeepSeek milik sendiri. Bukan model gratis hosted bawaan OpenCode, karena data log server kantor tidak boleh lewat provider yang tidak dikontrol.
+• Provider & model default: `opencode/glm-5.3-flash-free` (model hosted bawaan OpenCode, `OPENCODE_DISABLE_MODELS_FETCH` boleh tidak disetel), dengan opsional gateway override (`ASTERMON_LLM_BASE_URL`, `ASTERMON_LLM_MODEL`, `ASTERMON_LLM_API_KEY` dari `/etc/astermon/llm.env`) di konfigurasi hub. Catatan: karena egress sidecar terbuka, output tool (setelah redaction) dikirim ke provider model yang aktif.
 • Redaction berjalan di tool boundary: di node sebelum output keluar, dan di hub sebelum output masuk ke konteks LLM.
 • Budget per run: maksimal token, maksimal step, timeout total. Melewati batas menghentikan run dan dicatat di audit.
 Spike S1 (wajib sebelum M2): buktikan bahwa OpenCode benar-benar bisa dibatasi seperti di atas. Kriteria lulus: built-in tool tidak bisa dipanggil sama sekali, hanya tool MCP yang terlihat, dan konfigurasi provider tidak jatuh ke default hosted. Kalau gagal, fallback adalah agent loop langsung di Rust ke API provider.

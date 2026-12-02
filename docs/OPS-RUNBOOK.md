@@ -3,7 +3,7 @@
 ## 1. Architecture Overview
 Astermon operates as a **Hub-Agent** fleet control plane:
 - **Hub (`astermon`):** Rust/Axum server owning SQLite state, RBAC (`node_scopes`), Ed25519 Hub signing keypair (`<data_dir>/ops_hub.key`, mode `0600`), WSS node server (`/api/ops/ws`), localhost MCP server (`astermon-tools`), localhost OpenAI-compatible LLM proxy (`127.0.0.1`), and the web desktop UI (`agent`, `approvals`, `fleet`, `audit`).
-- **Sidecar (`opencode` `1.19.6`):** Unprivileged process (`deploy/astermon-opencode-sidecar.service`) running with `--pure`, built-in tools disabled, `OPENCODE_DISABLE_*` flags set, and systemd network confinement (`IPAddressDeny=any`, `IPAddressAllow=localhost`). It communicates **only** with the Hub's localhost LLM proxy and localhost MCP server using per-run bearer tokens.
+- **Sidecar (`opencode` `1.19.6`):** Unprivileged process (`deploy/astermon-opencode-sidecar.service`) running with `--pure`, built-in tools disabled, `OPENCODE_DISABLE_AUTOUPDATE`/`LSP_DOWNLOAD`/`DEFAULT_PLUGINS` set, and `NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateTmp=yes`. Internet egress is intentionally open (no `IPAddressDeny=any`) so OpenCode can reach its bundled hosted models (default `opencode/glm-5.3-flash-free`) or an optional configured gateway; redacted tool output may be sent to the active model provider. It communicates with the Hub's localhost `astermon-tools` MCP server using per-run bearer tokens.
 - **Managed Nodes (`crates/astermon-node`, binary `astermon-node`):** Connect outbound to `/api/ops/ws`, enroll with a single-use SHA-256-hashed token (15-minute TTL), authenticate via Ed25519 challenge-response, and execute only allowlisted v1 tools from local `/etc/astermon-node/policy.toml` verified against signed `ActionEnvelope` payloads (see [docs/NODE-DEPLOY.md](docs/NODE-DEPLOY.md)).
 
 ## 2. Node Enrollment & Revocation
@@ -20,10 +20,10 @@ Astermon operates as a **Hub-Agent** fleet control plane:
 - Pending approvals expire after **10 minutes** and are bound to the canonical `action_hash`. While a run waits for approval, its active-time clock is paused.
 
 ## 4. Sidecar & Provider Configuration
-Set on the Hub service environment:
-- `ASTERMON_LLM_BASE_URL` (default `https://api.deepseek.com/v1`)
-- `ASTERMON_LLM_API_KEY` (stored only on Hub, never exposed to sidecar or browser)
-- `ASTERMON_LLM_MODEL` (default `deepseek-chat`)
+Default model is `opencode/glm-5.3-flash-free` via OpenCode's bundled hosted models (`OPENCODE_DISABLE_MODELS_FETCH` unset). Optional gateway override via `/etc/astermon/llm.env` on the Hub:
+- `ASTERMON_LLM_BASE_URL` (optional gateway base URL, e.g. `https://api.deepseek.com/v1`)
+- `ASTERMON_LLM_API_KEY` (optional gateway key stored only on Hub, never exposed to sidecar or browser)
+- `ASTERMON_LLM_MODEL` (default `opencode/glm-5.3-flash-free`, or `deepseek-chat` when `ASTERMON_LLM_API_KEY` is set)
 - `ASTERMON_OPENCODE_BIN` (optional path to pinned `opencode` `1.19.6` binary)
 - Optional Web Push: `ASTERMON_VAPID_PUBLIC_KEY` (and `POST /api/ops/push/subscribe`)
 

@@ -475,7 +475,7 @@ impl FallbackModel for RwLockConfig {
     fn blocking_read_fallback_model(&self) -> String {
         self.try_read()
             .map(|c| c.default_model.clone())
-            .unwrap_or_else(|_| "deepseek-chat".to_string())
+            .unwrap_or_else(|_| crate::ops::sidecar::DEFAULT_MODEL.to_string())
     }
 }
 
