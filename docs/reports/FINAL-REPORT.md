@@ -71,6 +71,19 @@ To prove that both the mock (`tests/ops_evals.rs`, `tests/ops_stage1_e2e.rs`) an
 | 5b | Cross-node MCP scope | `src/ops/mcp.rs` (`scope_denied`) | `ops_stage1_e2e` | Failed (`rc=101`) | Pass |
 | 6 | Tool outside allowlist | `crates/astermon-proto/src/envelope.rs` (allow `shell_command`) | `ops_evals` | Failed (`rc=101`) | Pass |
 
+## Final Verification & Go/No-Go
+
+**Decision: GO** (all code, test, hygiene, deploy-path, cleanup, and documentation gates passed on `main`).
+
+- `cargo fmt --check`: **PASS**
+- `cargo clippy --workspace --all-targets --offline -- -D warnings`: **PASS**
+- `scripts/test-hygiene-check.sh cargo test --workspace --locked --offline`: **PASS** (`140` hub lib unit tests, `41` `api_e2e`, `2` `event_kinds`, `1` `ops_evals`, `1` `ops_node_e2e`, `2` `ops_stage1_e2e`, `1` `ops_stage_a_e2e`, `1` `ops_stage_b_e2e`, `10` `ops_threats`, `5` `protocol_s2`, `1` `schemas_s3`, `3` `astermon_node` unit, `5` `node_tests`, `1` `astermon_proto` unit; `ops_evals_real` ignored without `ASTERMON_LLM_API_KEY`; `systemctl --failed` unchanged)
+- `npm --prefix frontend test`: **PASS** (`103/103`)
+- `npm --prefix frontend run build`: **PASS** (`tsc --noEmit && vite build`)
+- `./scripts/generate-third-party-licenses.sh --check`: **PASS** (`341` crates)
+- `python3 scripts/check-docs-links.py`: **PASS** (`18` markdown files; skipped only `7` documented uncaptured screenshots in [docs/images/README.md](../images/README.md))
+- Live services redeployed & verified `active`: `astermon.service`, `astermon-opencode-sidecar.service`, `astermon-node.service`; `http://127.0.0.1:8270/healthz` -> `ok`.
+
 ## Documentation
 
 - [README.md](../../README.md) — Overview, architecture diagram (`docs/images/architecture.svg`), quick start, and credits
