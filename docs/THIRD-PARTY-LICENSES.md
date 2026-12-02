@@ -4,7 +4,7 @@ Astermon itself is MIT licensed (see [LICENSE](../LICENSE)). This file lists the
 
 **Generated file — do not edit manually.** Regenerate with `scripts/generate-third-party-licenses.sh` after changing `Cargo.lock`.
 
-The locked dependency graph (`Cargo.lock`) contains 351 third-party Rust crates, including crates used only for specific platforms or for tests; only the subset required by the Linux release build is linked into the binary. Each crate remains under the license declared by its authors; the full license texts are available in the upstream crate packages. Package-level license metadata follows the SPDX expressions reported by each crate.
+The locked dependency graph (`Cargo.lock`) contains 341 third-party Rust crates, including crates used only for specific platforms or for tests; only the subset required by the Linux release build is linked into the binary. Each crate remains under the license declared by its authors; the full license texts are available in the upstream crate packages. Package-level license metadata follows the SPDX expressions reported by each crate.
 
 Frontend build tooling (Vite, TypeScript and their transitive dependencies) is used only to build `frontend/dist` and is not distributed inside the binary; their exact versions and licenses are pinned in `frontend/package-lock.json`.
 
@@ -12,8 +12,8 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 
 | License expression | Packages |
 | --- | ---: |
-| MIT OR Apache-2.0 | 189 |
-| MIT | 62 |
+| MIT OR Apache-2.0 | 184 |
+| MIT | 60 |
 | Apache-2.0 OR MIT | 27 |
 | Unicode-3.0 | 18 |
 | MIT/Apache-2.0 | 9 |
@@ -29,22 +29,19 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | ISC | 2 |
 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | 2 |
 | Unlicense/MIT | 2 |
-| Zlib | 2 |
-| 0BSD OR MIT OR Apache-2.0 | 1 |
 | Apache-2.0 AND ISC | 1 |
 | Apache-2.0 OR BSL-1.0 OR MIT | 1 |
 | Apache-2.0 OR ISC OR MIT | 1 |
 | CDLA-Permissive-2.0 | 1 |
 | MIT AND BSD-3-Clause | 1 |
 | MIT OR Apache-2.0 OR BSD-1-Clause | 1 |
-| MIT OR Zlib OR Apache-2.0 | 1 |
 | MIT-0 | 1 |
+| Zlib | 1 |
 
 ## Packages
 
 | Package | Version | License | Source |
 | --- | --- | --- | --- |
-| `adler2` | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | <https://github.com/oyvindln/adler2> |
 | `aead` | 0.5.2 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/traits> |
 | `aes` | 0.8.4 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/block-ciphers> |
 | `aes-gcm` | 0.10.3 | Apache-2.0 OR MIT | <https://github.com/RustCrypto/AEADs> |
@@ -57,7 +54,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `anstyle-query` | 1.1.5 | MIT OR Apache-2.0 | <https://github.com/rust-cli/anstyle.git> |
 | `anstyle-wincon` | 3.0.11 | MIT OR Apache-2.0 | <https://github.com/rust-cli/anstyle.git> |
 | `argon2` | 0.6.0 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/password-hashes> |
-| `async-compression` | 0.4.52 | MIT OR Apache-2.0 | <https://github.com/Nullus157/async-compression> |
 | `atoi` | 2.0.0 | MIT | <https://github.com/pacman82/atoi-rs> |
 | `atomic-waker` | 1.1.2 | Apache-2.0 OR MIT | <https://github.com/smol-rs/atomic-waker> |
 | `autocfg` | 1.5.1 | Apache-2.0 OR MIT | <https://github.com/cuviper/autocfg> |
@@ -89,14 +85,11 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `clap_lex` | 1.1.1 | MIT OR Apache-2.0 | <https://github.com/clap-rs/clap> |
 | `cmov` | 0.5.4 | Apache-2.0 OR MIT | <https://github.com/RustCrypto/utils> |
 | `colorchoice` | 1.0.5 | MIT OR Apache-2.0 | <https://github.com/rust-cli/anstyle.git> |
-| `compression-codecs` | 0.4.47 | MIT OR Apache-2.0 | <https://github.com/Nullus157/async-compression> |
-| `compression-core` | 0.4.34 | MIT OR Apache-2.0 | <https://github.com/Nullus157/async-compression> |
 | `const-oid` | 0.10.2 | Apache-2.0 OR MIT | <https://github.com/RustCrypto/formats> |
 | `cpufeatures` | 0.2.17 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/utils> |
 | `cpufeatures` | 0.3.1 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/utils> |
 | `crc` | 3.4.0 | MIT OR Apache-2.0 | <https://github.com/mrhooray/crc-rs.git> |
 | `crc-catalog` | 2.5.0 | MIT OR Apache-2.0 | <https://github.com/akhilles/crc-catalog.git> |
-| `crc32fast` | 1.5.5 | MIT OR Apache-2.0 | <https://github.com/srijs/rust-crc32fast> |
 | `crossbeam-queue` | 0.3.14 | MIT OR Apache-2.0 | <https://github.com/crossbeam-rs/crossbeam> |
 | `crossbeam-utils` | 0.8.23 | MIT OR Apache-2.0 | <https://github.com/crossbeam-rs/crossbeam> |
 | `crypto-common` | 0.1.7 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/traits> |
@@ -123,7 +116,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `fastrand` | 2.5.0 | Apache-2.0 OR MIT | <https://github.com/smol-rs/fastrand> |
 | `fiat-crypto` | 0.3.0 | MIT OR Apache-2.0 OR BSD-1-Clause | <https://github.com/mit-plv/fiat-crypto> |
 | `find-msvc-tools` | 0.1.15 | MIT OR Apache-2.0 | <https://github.com/rust-lang/cc-rs> |
-| `flate2` | 1.1.11 | MIT OR Apache-2.0 | <https://github.com/rust-lang/flate2-rs> |
 | `fluent-uri` | 0.4.1 | MIT | <https://github.com/yescallop/fluent-uri-rs> |
 | `flume` | 0.12.0 | Apache-2.0/MIT | <https://github.com/zesterer/flume> |
 | `foldhash` | 0.2.0 | Zlib | <https://github.com/orlp/foldhash> |
@@ -193,7 +185,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `micromap` | 0.3.0 | MIT | <https://github.com/yegor256/micromap> |
 | `mime` | 0.3.18 | MIT OR Apache-2.0 | <https://github.com/hyperium/mime> |
 | `mime_guess` | 2.0.5 | MIT | <https://github.com/abonander/mime_guess> |
-| `miniz_oxide` | 0.9.1 | MIT OR Zlib OR Apache-2.0 | <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide> |
 | `mio` | 1.2.4 | MIT | <https://github.com/tokio-rs/mio> |
 | `ntapi` | 0.4.3 | Apache-2.0 OR MIT | <https://github.com/MSxDOS/ntapi> |
 | `nu-ansi-term` | 0.50.3 | MIT | <https://github.com/nushell/nu-ansi-term> |
@@ -274,7 +265,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `shlex` | 2.0.1 | MIT OR Apache-2.0 | <https://github.com/comex/rust-shlex> |
 | `signal-hook-registry` | 1.4.8 | MIT OR Apache-2.0 | <https://github.com/vorner/signal-hook> |
 | `signature` | 3.0.0 | Apache-2.0 OR MIT | <https://github.com/RustCrypto/traits> |
-| `simd-adler32` | 0.3.10 | MIT | <https://github.com/mcountryman/simd-adler32> |
 | `slab` | 0.4.12 | MIT | <https://github.com/tokio-rs/slab> |
 | `smallvec` | 1.16.5 | MIT OR Apache-2.0 | <https://github.com/servo/rust-smallvec> |
 | `socket2` | 0.6.5 | MIT OR Apache-2.0 | <https://github.com/rust-lang/socket2> |
@@ -313,7 +303,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `toml_parser` | 1.1.5+spec-1.1.0 | MIT OR Apache-2.0 | <https://github.com/toml-rs/toml> |
 | `toml_writer` | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 | <https://github.com/toml-rs/toml> |
 | `tower` | 0.5.3 | MIT | <https://github.com/tower-rs/tower> |
-| `tower-http` | 0.7.1 | MIT | <https://github.com/tower-rs/tower-http> |
 | `tower-layer` | 0.3.3 | MIT | <https://github.com/tower-rs/tower> |
 | `tower-service` | 0.3.3 | MIT | <https://github.com/tower-rs/tower> |
 | `tracing` | 0.1.44 | MIT | <https://github.com/tokio-rs/tracing> |
@@ -393,5 +382,4 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `zerotrie` | 0.2.5 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | `zerovec` | 0.11.9 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | `zerovec-derive` | 0.11.7 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
-| `zlib-rs` | 0.6.8 | Zlib | <https://github.com/trifectatechfoundation/zlib-rs> |
 | `zmij` | 1.0.23 | MIT | <https://github.com/dtolnay/zmij> |

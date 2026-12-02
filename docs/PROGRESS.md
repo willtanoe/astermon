@@ -135,6 +135,6 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **P4-3**: Eval negative controls (temporarily disable each safety check, prove evals fail, restore checks, record in FINAL-REPORT.md) — `f3c6aaa`
 - [x] **P4-4**: Hygiene (`systemd-run --collect` + cleanup, `systemctl --failed` unchanged check) — `3a45bc4`
 - [x] **P4-5**: Clean scratch deploy verification (`deploy/install-node.sh`, systemd units, enroll, read tool, mutate tool with approval, revoke, cleanup) — `1c8901e`
-- [ ] **P4-6**: Cleanup & reduction (`docs/reports/CLEANUP.md`, `target/debug` `line-tables-only`, `spikes/s1`, caches, unused deps/dead code, `.gitignore` & `.git` objects)
+- [x] **P4-6**: Cleanup & reduction (`docs/reports/CLEANUP.md`, `target/debug` `line-tables-only`, `spikes/s1`, caches, unused deps/dead code, `.gitignore` & `.git` objects) — `b195588`
 - [ ] **P4-7**: README & screenshots (`README.md` + `docs/` audit, headless browser attempt or `docs/images/README.md`, link-check)
 - [ ] **P4-8**: Final verification, redeploy, active services check, and `docs/reports/FINAL-REPORT.md` go/no-go
