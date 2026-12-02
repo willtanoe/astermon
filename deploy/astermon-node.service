@@ -1,0 +1,42 @@
+[Unit]
+Description=Astermon Typed-Tool Node Agent (Outbound WSS Only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=astermon-node
+Group=astermon-node
+ExecStart=/opt/astermon-node/astermon-node run --state-dir /var/lib/astermon-node --policy /etc/astermon-node/policy.toml
+Restart=on-failure
+RestartSec=5s
+
+# Hardening (read-only mode by default).
+# If you enable sudo_systemctl or sudo_firewall in /etc/astermon-node/policy.toml,
+# set NoNewPrivileges=no so scoped setuid sudo can run.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=no
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+ReadOnlyPaths=/etc/astermon-node
+ReadWritePaths=/var/lib/astermon-node
+StateDirectory=astermon-node
+StateDirectoryMode=0700
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=astermon-node
+
+[Install]
+WantedBy=multi-user.target

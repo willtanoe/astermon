@@ -1,0 +1,38 @@
+# Fail-closed local policy for astermon-node.
+# Missing or invalid policy.toml denies all tools.
+
+# Only tools listed here may run on this node.
+allowed_tools = [
+  "node_overview",
+  "service_status",
+  "failed_units",
+  "journal_read",
+  "disk_usage",
+  "top_processes",
+  "listening_ports",
+  "fail2ban_status",
+  "firewall_summary",
+  "config_read",
+]
+
+# Required for service_restart / service_reload (exact units only, no globs).
+allowed_units = [
+  # "nginx.service",
+]
+
+# Required for config_read (resolved realpath after symlink canonicalization must be under one of these).
+allowed_config_paths = [
+  "/etc/nginx",
+  "/etc/httpd",
+]
+
+# Additional IPs/CIDRs that fail2ban_ban and firewall_block_ip will always refuse to target.
+# The hub host IP and active SSH client IP are automatically protected at runtime.
+protected_ips = []
+
+max_output_bytes = 65536
+
+# Set true only if you configure the scoped /etc/sudoers.d/astermon-node drop-in
+# and set NoNewPrivileges=no in /etc/systemd/system/astermon-node.service.
+sudo_systemctl = false
+sudo_firewall = false
