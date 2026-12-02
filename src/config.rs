@@ -30,6 +30,15 @@ pub struct ModelPrice {
 
 /// Documented default per-1M-token USD prices for known models.
 /// Models absent from this table report "price unknown" and are blocked when a cost budget is active.
+///
+/// Sources (checked 2026-12-02):
+/// - `deepseek-chat`: DeepSeek API pricing (`https://api-docs.deepseek.com/quick_start/pricing`,
+///   cache-miss input $0.27/1M, output $1.10/1M).
+/// - `deepseek-reasoner`: DeepSeek API pricing (`https://api-docs.deepseek.com/quick_start/pricing`,
+///   cache-miss input $0.55/1M, output $2.19/1M).
+/// - `deepseek-v4.1-flash`: estimate, verify against your gateway (gateway-specific model ID;
+///   no separate public pricing sheet entry as of 2026-12-02).
+/// - `opencode/glm-5.3-flash-free`: OpenCode v1.19.6 bundled free-tier model ($0.00/1M as of 2026-12-02).
 pub fn default_model_prices() -> HashMap<String, ModelPrice> {
     HashMap::from([
         (
