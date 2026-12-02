@@ -184,7 +184,15 @@ async fn execute_verified_tool(
             }
             run_argv(id, "journalctl", &argv, false).await
         }
-        "disk_usage" => run_argv(id, "df", &["-P", "-h"], false).await,
+        "disk_usage" => {
+            let mut res = run_argv(id, "df", &["-P", "-h"], false).await;
+            if res.ok {
+                if let Some(data) = parse_df_usage(res.stdout.as_deref().unwrap_or("")) {
+                    res.data = Some(data);
+                }
+            }
+            res
+        }
         "top_processes" => {
             let limit = env.args.get("limit").and_then(Value::as_u64).unwrap_or(10) as usize;
             let mut res = run_argv(
@@ -320,6 +328,7 @@ async fn exec_node_overview(action_id: String) -> ActionResultPayload {
     let meminfo = tokio::fs::read_to_string("/proc/meminfo")
         .await
         .unwrap_or_default();
+    let meminfo_full = meminfo.clone();
     let mem_summary: Vec<&str> = meminfo.lines().take(5).collect();
     let uname = run_argv(action_id.clone(), "uname", &["-a"], false).await;
     let body = format!(
@@ -329,18 +338,94 @@ async fn exec_node_overview(action_id: String) -> ActionResultPayload {
         loadavg.trim(),
         mem_summary.join("\n")
     );
+    let mut data = json!({
+        "uptime": uptime.trim(),
+        "loadavg": loadavg.trim(),
+    });
+    if let Some(obj) = data.as_object_mut() {
+        if let Some(load1) = parse_load1(&loadavg) {
+            obj.insert("load1".into(), json!(load1));
+        }
+        if let Ok(n) = std::thread::available_parallelism() {
+            obj.insert("cores".into(), json!(n.get()));
+        }
+        let (total, avail) = parse_meminfo_kb(&meminfo_full);
+        if let Some(t) = total {
+            obj.insert("memTotalKb".into(), json!(t));
+        }
+        if let Some(a) = avail {
+            obj.insert("memAvailableKb".into(), json!(a));
+        }
+    }
     ActionResultPayload {
         action_id,
         ok: true,
         exit_code: Some(0),
         stdout: Some(body),
         stderr: None,
-        data: Some(json!({
-            "uptime": uptime.trim(),
-            "loadavg": loadavg.trim(),
-        })),
+        data: Some(data),
         error: None,
         duration_ms: None,
+    }
+}
+
+/// First field of `/proc/loadavg`.
+pub fn parse_load1(loadavg: &str) -> Option<f64> {
+    loadavg.split_whitespace().next()?.parse().ok()
+}
+
+/// `(MemTotal, MemAvailable)` in kB from `/proc/meminfo` text; absent fields stay `None`.
+pub fn parse_meminfo_kb(meminfo: &str) -> (Option<u64>, Option<u64>) {
+    let mut total = None;
+    let mut avail = None;
+    for line in meminfo.lines() {
+        let mut parts = line.split_whitespace();
+        match parts.next() {
+            Some("MemTotal:") => total = parts.next().and_then(|v| v.parse().ok()),
+            Some("MemAvailable:") => avail = parts.next().and_then(|v| v.parse().ok()),
+            _ => {}
+        }
+    }
+    (total, avail)
+}
+
+/// Count from the trailing `N loaded units listed.` line of `systemctl --failed`.
+pub fn parse_failed_units_count(out: &str) -> Option<u64> {
+    out.lines().rev().find_map(|l| {
+        let l = l.trim();
+        let rest = l.strip_suffix("loaded units listed.")?;
+        rest.trim().parse().ok()
+    })
+}
+
+/// Parse `df -P -h` into `{filesystems:[{mount,usedPercent}], maxUsedPercent}`, skipping
+/// pseudo filesystems. Returns `None` when no real filesystem row could be parsed.
+pub fn parse_df_usage(out: &str) -> Option<Value> {
+    let mut fs = Vec::new();
+    let mut max = 0u64;
+    for line in out.lines().skip(1) {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 6 {
+            continue;
+        }
+        let name = cols[0];
+        if matches!(name, "tmpfs" | "devtmpfs" | "overlay" | "shm") || name.starts_with("/dev/loop")
+        {
+            continue;
+        }
+        let Some(pct) = cols[4]
+            .strip_suffix('%')
+            .and_then(|v| v.parse::<u64>().ok())
+        else {
+            continue;
+        };
+        max = max.max(pct);
+        fs.push(json!({ "mount": cols[5], "usedPercent": pct }));
+    }
+    if fs.is_empty() {
+        None
+    } else {
+        Some(json!({ "filesystems": fs, "maxUsedPercent": max }))
     }
 }
 
@@ -550,4 +635,40 @@ fn truncate_utf8(s: &mut String, max_bytes: usize) {
     }
     s.truncate(idx);
     s.push_str("\n...[TRUNCATED]");
+}
+
+#[cfg(test)]
+mod parser_tests {
+    use super::*;
+
+    #[test]
+    fn df_parser_skips_pseudo_fs_and_reports_max() {
+        let out = "Filesystem Size Used Avail Use% Mounted on\n\
+                   devtmpfs 1.9G 0 1.9G 0% /dev\n\
+                   tmpfs 1.9G 0 1.9G 0% /dev/shm\n\
+                   /dev/vda1 40G 36G 4G 91% /\n\
+                   /dev/vdb1 100G 10G 90G 10% /data\n";
+        let v = parse_df_usage(out).unwrap();
+        assert_eq!(v["maxUsedPercent"], 91);
+        assert_eq!(v["filesystems"].as_array().unwrap().len(), 2);
+        assert!(parse_df_usage("Filesystem Size Used Avail Use% Mounted on\n").is_none());
+    }
+
+    #[test]
+    fn failed_units_and_meminfo_parsers() {
+        assert_eq!(
+            parse_failed_units_count("UNIT LOAD\n\n0 loaded units listed.\n"),
+            Some(0)
+        );
+        assert_eq!(
+            parse_failed_units_count("x.service loaded failed\n\n3 loaded units listed.\n"),
+            Some(3)
+        );
+        assert_eq!(parse_failed_units_count("garbage"), None);
+        let (t, a) = parse_meminfo_kb("MemTotal: 100 kB\nMemFree: 1 kB\nMemAvailable: 40 kB\n");
+        assert_eq!((t, a), (Some(100), Some(40)));
+        let (t, a) = parse_meminfo_kb("MemTotal: 100 kB\n");
+        assert_eq!((t, a), (Some(100), None));
+        assert_eq!(parse_load1("0.52 0.58 0.59 1/200 123"), Some(0.52));
+    }
 }

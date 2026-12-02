@@ -2832,3 +2832,51 @@ async fn settings_all_take_effect() {
         .await;
     assert_eq!(me2["permissions"]["apps"]["agent"]["installed"], true);
 }
+
+#[tokio::test]
+async fn ops_alerts_config_and_history_endpoints() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+
+    let (st_get, _, cfg) = server
+        .request("GET", "/api/ops/alerts/config", None, admin.headers())
+        .await;
+    assert_eq!(st_get, StatusCode::OK, "{cfg}");
+    assert_eq!(cfg["config"]["global"]["diskPercent"], 85.0);
+
+    let (st_put, _, saved) = server
+        .request(
+            "PUT",
+            "/api/ops/alerts/config",
+            Some(json!({
+                "global": {
+                    "diskPercent": 80.0,
+                    "memoryPercent": 88.0,
+                    "failedUnits": 1.0,
+                    "loadPerCore": 2.5,
+                    "offlineSecs": 120.0,
+                    "recoveryMargin": 5.0,
+                    "cooldownSecs": 1800.0,
+                    "bucketStep": 5.0,
+                    "pollSecs": 30.0
+                },
+                "nodes": {
+                    "node-1": { "diskPercent": 70.0 }
+                }
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(st_put, StatusCode::OK, "{saved}");
+    assert_eq!(saved["config"]["global"]["diskPercent"], 80.0);
+    assert_eq!(saved["config"]["nodes"]["node-1"]["diskPercent"], 70.0);
+
+    let (st_list, _, list) = server
+        .request("GET", "/api/ops/alerts", None, admin.headers())
+        .await;
+    assert_eq!(st_list, StatusCode::OK, "{list}");
+    assert!(list["alerts"].is_array());
+}

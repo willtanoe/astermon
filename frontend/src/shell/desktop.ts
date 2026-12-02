@@ -1015,10 +1015,10 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
         notifBadge.hidden = true;
       }
       const label = state.dnd
-        ? `Notifications (Do Not Disturb${state.unreadCount > 0 ? `, ${state.unreadCount} unread` : ""})`
+        ? `Notifications — unread alerts, jobs & system notices (Do Not Disturb${state.unreadCount > 0 ? `, ${state.unreadCount} unread` : ""})`
         : state.unreadCount > 0
-          ? `Notifications (${state.unreadCount} unread)`
-          : "Notifications";
+          ? `Notifications — ${state.unreadCount} unread (alerts, jobs & system notices)`
+          : "Notifications (alerts, jobs & system notices)";
       notificationButton.setAttribute("aria-label", label);
       notificationButton.dataset.tip = label;
     }),

@@ -71,6 +71,13 @@ impl AppState {
             events.clone(),
             config.monitor_interval_secs,
         );
+        let alert_engine = crate::ops::alerts::AlertEngine::new(
+            db.clone(),
+            events.clone(),
+            config.alert_webhook_url.clone(),
+        );
+        crate::ops::alerts::install(alert_engine.clone());
+        crate::ops::alerts::spawn_poller(alert_engine, hub_keys.clone(), node_registry.clone());
         let secrets = Arc::new(secrets);
 
         let state = Self {

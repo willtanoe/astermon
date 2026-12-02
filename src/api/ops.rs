@@ -17,6 +17,7 @@ use crate::{
     auth::{rate_limit::Decision, AuthUser},
     error::{AppError, AppResult},
     ops::{
+        alerts::{self, AlertConfig},
         approvals::{self, ApprovalDecisionRequest},
         audit::{self, AuditQuery},
         dispatch::{DispatchContext, DEFAULT_ACTION_TIMEOUT},
@@ -57,6 +58,12 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/ops/push/subscribe",
             post(push_subscribe).delete(push_unsubscribe),
+        )
+        .route("/api/ops/alerts", get(list_alerts))
+        .route("/api/ops/alerts/{id}/ack", post(ack_alert))
+        .route(
+            "/api/ops/alerts/config",
+            get(get_alert_config).put(put_alert_config),
         )
 }
 
@@ -482,4 +489,61 @@ async fn delete_conversation(
         return Err(AppError::NotFound("conversation not found"));
     }
     Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Debug, Deserialize)]
+struct AlertsQuery {
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    limit: Option<i64>,
+}
+
+async fn list_alerts(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<AlertsQuery>,
+) -> AppResult<Json<Value>> {
+    if !user.is_admin() && !has_any_ops_permission(&state.db, &user, OpsPerm::Run).await? {
+        return Err(AppError::Forbidden("missing ops.run permission"));
+    }
+    let status = q
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| matches!(*s, "open" | "resolved"));
+    let items = alerts::list_alerts(&state.db, status, q.limit.unwrap_or(100)).await?;
+    Ok(Json(json!({ "alerts": items })))
+}
+
+async fn ack_alert(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<Value>> {
+    if !user.is_admin() && !has_any_ops_permission(&state.db, &user, OpsPerm::Run).await? {
+        return Err(AppError::Forbidden("missing ops.run permission"));
+    }
+    alerts::acknowledge(&state.db, &id, user.id).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn get_alert_config(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    if !user.is_admin() && !has_any_ops_permission(&state.db, &user, OpsPerm::Run).await? {
+        return Err(AppError::Forbidden("missing ops.run permission"));
+    }
+    let config = alerts::load_config(&state.db).await;
+    Ok(Json(json!({ "config": config })))
+}
+
+async fn put_alert_config(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(config): Json<AlertConfig>,
+) -> AppResult<Json<Value>> {
+    if !user.is_admin() {
+        return Err(AppError::Forbidden("admin required"));
+    }
+    alerts::save_config(&state.db, &config).await?;
+    Ok(Json(json!({ "config": config })))
 }

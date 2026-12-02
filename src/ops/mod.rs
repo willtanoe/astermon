@@ -1,5 +1,6 @@
 //! Hub-Agent ops control plane modules (Stage A & B).
 
+pub mod alerts;
 pub mod approvals;
 pub mod audit;
 pub mod dispatch;

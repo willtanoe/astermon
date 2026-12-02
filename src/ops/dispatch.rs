@@ -179,6 +179,7 @@ pub async fn execute_signed_envelope(
         .send_action(node_id, &action_id, env_val, timeout)
         .await?;
     redact_action_result(&mut result);
+    crate::ops::alerts::observe(node_id, tool, &result);
     Ok(result)
 }
 

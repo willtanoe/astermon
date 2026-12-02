@@ -70,6 +70,7 @@ pub struct FileConfig {
     /// Optional ops approval hardening flags (both default false for single-approver one-click).
     pub require_reauth_for_high_risk: Option<bool>,
     pub require_second_approver_for_high_risk: Option<bool>,
+    pub alert_webhook_url: Option<String>,
 }
 
 /// Fully resolved configuration.
@@ -89,6 +90,7 @@ pub struct Config {
     pub trust_forwarded_headers: bool,
     pub require_reauth_for_high_risk: bool,
     pub require_second_approver_for_high_risk: bool,
+    pub alert_webhook_url: Option<String>,
     /// Config file that was actually loaded, if any.
     pub loaded_from: Option<PathBuf>,
 }
@@ -270,6 +272,11 @@ impl Config {
         )?
         .unwrap_or(false);
 
+        let alert_webhook_url = env("ASTERMON_ALERT_WEBHOOK_URL")
+            .or(file.alert_webhook_url)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
         if data_dir.as_os_str().is_empty() {
             return Err(ConfigError::Invalid("data_dir must not be empty".into()));
         }
@@ -289,6 +296,7 @@ impl Config {
             trust_forwarded_headers,
             require_reauth_for_high_risk,
             require_second_approver_for_high_risk,
+            alert_webhook_url,
             loaded_from,
         })
     }

@@ -150,7 +150,7 @@ async fn t3_privilege_escalation_and_self_approval_blocked() {
         panic!("expected approval");
     };
 
-    let err = decide_and_execute(
+    let err = astermon::ops::approvals::decide_and_execute_with_policy(
         DispatchContext {
             db: &pool,
             hub_keys: &keys,
@@ -164,6 +164,10 @@ async fn t3_privilege_escalation_and_self_approval_blocked() {
             decision: "approve".into(),
             reason: None,
             password: Some("pass-123456".into()),
+        },
+        astermon::ops::approvals::ApprovalPolicy {
+            require_reauth_for_high_risk: true,
+            require_second_approver_for_high_risk: true,
         },
     )
     .await

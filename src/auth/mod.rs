@@ -294,6 +294,7 @@ mod tests {
             trust_forwarded_headers: true,
             require_reauth_for_high_risk: false,
             require_second_approver_for_high_risk: false,
+            alert_webhook_url: None,
             loaded_from: None,
         }
     }

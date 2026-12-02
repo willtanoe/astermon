@@ -140,6 +140,7 @@ version = "0.10.0"
 dependencies = [
  "aes-gcm",
  "argon2",
+ "astermon-node",
  "astermon-proto",
  "axum",
  "base64 0.22.1",

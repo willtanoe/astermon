@@ -814,7 +814,8 @@ mod tests {
     #[tokio::test]
     async fn agent_enabled_by_default_and_allowed_for_ops_run_and_toggleable() {
         let dir = tempfile::tempdir().unwrap();
-        let mut cfg = crate::config::Config::from_parts(None, Default::default(), |_| None).unwrap();
+        let mut cfg =
+            crate::config::Config::from_parts(None, Default::default(), |_| None).unwrap();
         cfg.data_dir = dir.path().to_path_buf();
         let pool = crate::db::init(&cfg).await.unwrap();
         assert!(app_installed(&pool, "agent").await);

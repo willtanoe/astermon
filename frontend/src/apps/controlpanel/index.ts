@@ -7,6 +7,7 @@ import { h } from "../../core/dom";
 import { iconSvg } from "../../core/icons";
 import { errorMessage } from "../../core/ui";
 import type { TabRenderer } from "./common";
+import { renderAlertsTab } from "./alerts";
 import { renderAppearanceTab } from "./appearance";
 import { renderComponentsTab } from "./components";
 import { renderProfileTab } from "./profile";
@@ -27,6 +28,7 @@ const TABS: TabDefinition[] = [
   { id: "appearance", label: "Appearance", icon: "wallpaper", adminOnly: false, render: renderAppearanceTab },
   { id: "users", label: "Users & Groups", userLabel: "My Groups", icon: "users", adminOnly: false, render: renderUsersTab },
   { id: "components", label: "Components", icon: "activity", adminOnly: false, render: renderComponentsTab },
+  { id: "alerts", label: "Alerts", icon: "bell", adminOnly: true, render: renderAlertsTab },
   { id: "settings", label: "Settings", icon: "settings", adminOnly: true, render: renderSettingsTab },
 ];
 
