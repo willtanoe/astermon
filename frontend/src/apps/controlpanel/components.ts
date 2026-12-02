@@ -256,6 +256,65 @@ export async function renderComponentsTab(tab: TabRenderContext): Promise<(() =>
 
     const failing = components.components.filter((component) => component.status === "error").length;
     const warnings = components.components.filter((component) => component.status === "warning").length;
+
+    // Version & Updates --------------------------------------------------
+    const updateBody = h("div", { class: "small muted" }, "Checking release feed…");
+    const checkUpdatesBtn = h(
+      "button",
+      {
+        class: "btn btn-sm btn-secondary",
+        type: "button",
+        onClick: () => void loadUpdates(true),
+      },
+      "Check for updates",
+    );
+    async function loadUpdates(refresh: boolean): Promise<void> {
+      try {
+        const res = await ctx.api.get<{
+          currentVersion: string;
+          commit: string;
+          updateAvailable: boolean;
+          latest: { version: string; name: string; notes: string; url: string; publishedAt: string } | null;
+          checkError: string | null;
+          upgradeDocs: string;
+        }>(`/api/system/updates${refresh ? "?refresh=1" : ""}`);
+        const lines: HTMLElement[] = [
+          h("div", {}, `Running v${res.currentVersion} (commit ${res.commit})`),
+        ];
+        if (res.latest) {
+          lines.push(
+            h(
+              "div",
+              { style: "margin-top:4px" },
+              res.updateAvailable
+                ? badge(`Update available: v${res.latest.version}`, "warn")
+                : badge(`Up to date (latest v${res.latest.version})`, "ok"),
+            ),
+          );
+          if (res.latest.notes) {
+            lines.push(
+              h("pre", { class: "ops-pre", style: "margin-top:8px;max-height:140px;overflow:auto" }, res.latest.notes),
+            );
+          }
+        } else if (res.checkError) {
+          lines.push(h("div", { class: "small muted", style: "margin-top:4px" }, `Release feed unavailable: ${res.checkError}`));
+        }
+        lines.push(h("div", { class: "small faint", style: "margin-top:8px" }, res.upgradeDocs));
+        updateBody.replaceChildren(...lines);
+      } catch (err) {
+        updateBody.replaceChildren(h("div", { class: "small muted" }, apiErrorMessage(err)));
+      }
+    }
+    grid.appendChild(
+      card({
+        title: "Version & updates",
+        actions: checkUpdatesBtn,
+        class: "cp-span-2",
+        children: [updateBody],
+      }),
+    );
+    void loadUpdates(false);
+
     grid.appendChild(
       h(
         "div",

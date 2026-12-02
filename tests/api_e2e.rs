@@ -2986,3 +2986,23 @@ async fn ops_audit_scheduled_status_endpoint() {
     assert_eq!(status["status"]["result"]["valid"], true);
     assert!(status["status"]["lastVerifiedAt"].as_i64().unwrap_or(0) > 0);
 }
+
+#[tokio::test]
+async fn system_updates_endpoint_reports_version_and_handles_offline() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+
+    let (st, _, body) = server
+        .request("GET", "/api/system/updates?check=0", None, admin.headers())
+        .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["currentVersion"], astermon::VERSION);
+    assert_eq!(body["commit"], astermon::GIT_SHA);
+    assert!(body["upgradeDocs"]
+        .as_str()
+        .unwrap_or("")
+        .contains("redeploy-hub.sh"));
+}

@@ -1,15 +1,17 @@
 //! System information, component health and public bootstrap endpoints.
 
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::{header, HeaderMap, HeaderValue},
     response::{IntoResponse, Response},
     routing::get,
     Json, Router,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::Row;
+use std::sync::OnceLock;
+use tokio::sync::Mutex;
 
 use crate::{
     auth::{AdminUser, AuthUser},
@@ -23,6 +25,7 @@ pub fn protected_routes() -> Router<AppState> {
         .route("/api/system/info", get(system_info))
         .route("/api/system/components", get(components))
         .route("/api/system/summary", get(system_summary))
+        .route("/api/system/updates", get(system_updates))
 }
 
 /// GET /healthz — minimal liveness probe for reverse proxies/monitoring.
@@ -328,4 +331,65 @@ pub async fn system_summary(
 /// Helper for row decoding in other modules.
 pub fn row_i64(row: &sqlx::sqlite::SqliteRow, col: &str) -> i64 {
     row.get::<i64, _>(col)
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdatesQuery {
+    #[serde(default)]
+    refresh: Option<u8>,
+    #[serde(default)]
+    check: Option<u8>,
+}
+
+type UpdateCache = Mutex<Option<(i64, Result<crate::update::Release, String>)>>;
+static UPDATE_CACHE: OnceLock<UpdateCache> = OnceLock::new();
+
+async fn system_updates(_user: AuthUser, Query(q): Query<UpdatesQuery>) -> AppResult<Json<Value>> {
+    let should_check = q.check.unwrap_or(1) != 0;
+    let force_refresh = q.refresh.unwrap_or(0) != 0;
+    let now = db::now_ms();
+    let mut latest: Option<crate::update::Release> = None;
+    let mut check_error: Option<String> = None;
+
+    if should_check {
+        let cache = UPDATE_CACHE.get_or_init(|| Mutex::new(None));
+        let cached = if !force_refresh {
+            let guard = cache.lock().await;
+            guard
+                .as_ref()
+                .filter(|(ts, _)| now.saturating_sub(*ts) < 15 * 60 * 1000)
+                .map(|(_, r)| r.clone())
+        } else {
+            None
+        };
+        let res = match cached {
+            Some(r) => r,
+            None => {
+                let r = tokio::task::spawn_blocking(crate::update::latest_release_blocking)
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()));
+                let mut guard = cache.lock().await;
+                *guard = Some((now, r.clone()));
+                r
+            }
+        };
+        match res {
+            Ok(rel) => latest = Some(rel),
+            Err(err) => check_error = Some(err),
+        }
+    }
+
+    let update_available = latest
+        .as_ref()
+        .map(|r| crate::update::is_newer(&r.version, crate::VERSION))
+        .unwrap_or(false);
+
+    Ok(Json(json!({
+        "currentVersion": crate::VERSION,
+        "commit": crate::GIT_SHA,
+        "updateAvailable": update_available,
+        "latest": latest,
+        "checkError": check_error,
+        "upgradeDocs": "To upgrade manually, pull the latest release and run scripts/redeploy-hub.sh (or cargo build --release && systemctl restart astermon). UI-triggered upgrades are disabled.",
+    })))
 }

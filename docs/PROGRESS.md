@@ -108,8 +108,8 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **2.3** (`bc98e5a`): Proactive alerts (`migrations/0033_ops_alerts.sql`, `src/ops/alerts.rs`, structured `node_overview`/`disk_usage`/`failed_units` data in `astermon-node`, `/api/ops/alerts*` API, Control Panel > Alerts UI, bell tooltip clarification, tests) — *done*
 - [x] **2.4** (`7380485`): Usage and budgets (`src/ops/usage.rs`, per-run & per-day token/cost enforcement in `llm_proxy.rs` & `run_engine.rs`, `/api/ops/usage` & `/api/ops/usage/budgets`, chat usage & budget pill in `agent/index.ts`, tests) — *done*
 - [x] **2.5** (`6cb2f3e`): Model settings in Control Panel (`GET`/`PUT /api/ops/model-settings`, `POST /api/ops/model-settings/test`, live `Arc<RwLock<LlmProxyConfig>>` update without restart, `0600` `llm.env` persistence with masked API key, UI card in `controlpanel/settings.ts`, tests) — *done*
-- [x] **2.6**: Scheduled audit verification (`spawn_verifier` hourly task + `run_scheduled_verification` + `report_hub_alert` for broken chain/stale anchor, `GET /api/ops/audit/status`, Ops Audit UI banner age/status, tests) — *done*
-- [ ] **2.7**: Update awareness (version/commit, check remote/feed, changelog, manual upgrade docs)
+- [x] **2.6** (`8b91559`): Scheduled audit verification (`spawn_verifier` hourly task + `run_scheduled_verification` + `report_hub_alert` for broken chain/stale anchor, `GET /api/ops/audit/status`, Ops Audit UI banner age/status, tests) — *done*
+- [x] **2.7**: Update awareness (`GIT_SHA` in `src/lib.rs`, cached `GET /api/system/updates` with offline fallback & changelog, Version & Updates card in Control Panel > Components with manual upgrade docs, E2E test) — *done*
 - [ ] **2.8**: Security panel in Control Panel + session idle timeout, max sessions/user, login lockout, IP allowlist (anti-lockout check) + full Stage 2 suite, redeploy, UI check
 
 ### STAGE 3: Node status like sysagent, graceful absence

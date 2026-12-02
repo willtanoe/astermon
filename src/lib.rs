@@ -27,5 +27,7 @@ pub mod users;
 pub const NAME: &str = "Astermon";
 /// Semantic version of this build (from Cargo.toml).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Short Git commit SHA embedded at build time.
+pub const GIT_SHA: &str = env!("ASTERMON_GIT_SHA");
 /// Product description used in UI/metadata.
 pub const DESCRIPTION: &str = "Self-hosted server management, file storage, and web desktop";
