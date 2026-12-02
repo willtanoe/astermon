@@ -423,25 +423,6 @@ export interface ManagedApp {
   env?: AppEnvVar[];
 }
 
-export interface DockerStatus {
-  enabled: boolean;
-  available: boolean;
-  version?: string;
-  reason?: string;
-  /** Astermon version of the Docker helper (null before 0.9.1). */
-  workerVersion?: string | null;
-  /** The helper still runs another Astermon binary and needs a restart. */
-  workerOutdated?: boolean;
-}
-
-export interface ContainerInfo {
-  id: string;
-  name: string;
-  image: string;
-  state: string;
-  managed: boolean;
-}
-
 export interface Backup {
   id: string;
   fileName: string;
@@ -453,17 +434,6 @@ export interface Backup {
   createdAt: number;
   finishedAt: number | null;
   error: string;
-}
-
-export interface BackupSchedule {
-  enabled: boolean;
-  frequency: "hourly" | "daily" | "weekly";
-  timeOfDay: string;
-  weekday: number;
-  retentionCount: number;
-  scopes: string[];
-  lastRunAt: number | null;
-  nextRunAt: number;
 }
 
 /** POST /api/auth/login response (note: features arrive via /api/auth/me). */
@@ -498,27 +468,7 @@ export interface ComponentStatusResponse {
   serverTime: number;
 }
 
-/** GET /api/settings/storage */
-export interface StorageSettings {
-  dataDir: string;
-  storageDir: string;
-  homesDir: string;
-  sharedDir: string;
-  trashDir: string;
-  homes: string[];
-  sharedFolders: string[];
-  usedBytes: number;
-  filesystem: DiskUsage;
-}
-
 /** GET /api/users/{id}/sessions */
 export interface UserSessionList {
   items: SessionInfo[];
-}
-
-/** POST/PATCH /api/shares body. */
-export interface ShareInput {
-  name?: string;
-  description?: string;
-  members?: Array<{ userId: number; perms: ShareMember["perms"] }>;
 }

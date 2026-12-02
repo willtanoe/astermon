@@ -300,7 +300,7 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
   const unsubscribe = realtime.on<{ keys?: string[] }>("settings.changed", (data) => {
     if (saving) return;
     const keys = Array.isArray(data?.keys) ? data.keys : [];
-    const relevant = ["siteName", "loginMessage", "auditRetentionDays"];
+    const relevant = ["siteName", "loginMessage", "auditRetentionDays", "agentEnabled"];
     if (keys.length > 0 && !keys.some((key) => relevant.includes(key))) return;
     void (async () => {
       try {

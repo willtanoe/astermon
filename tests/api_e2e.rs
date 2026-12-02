@@ -2784,3 +2784,51 @@ async fn demoted_admin_loses_admin_privileges() {
         .unwrap();
     assert_eq!(agent["allowed"], false, "{review}");
 }
+
+#[tokio::test]
+async fn settings_all_take_effect() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+
+    let (status, _, updated) = server
+        .request(
+            "PATCH",
+            "/api/settings",
+            Some(json!({
+                "siteName": "Astermon Lab",
+                "loginMessage": "Authorized operators only",
+                "auditRetentionDays": 30,
+                "agentEnabled": false
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["siteName"], "Astermon Lab");
+    assert_eq!(updated["loginMessage"], "Authorized operators only");
+    assert_eq!(updated["auditRetentionDays"], 30);
+    assert_eq!(updated["agentEnabled"], false);
+
+    let (st_me, _, me) = server
+        .request("GET", "/api/auth/me", None, admin.headers())
+        .await;
+    assert_eq!(st_me, StatusCode::OK);
+    assert_eq!(me["permissions"]["apps"]["agent"]["installed"], false);
+
+    let (st_re, _, reenabled) = server
+        .request(
+            "PATCH",
+            "/api/settings",
+            Some(json!({ "agentEnabled": true })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(st_re, StatusCode::OK, "{reenabled}");
+    let (_, _, me2) = server
+        .request("GET", "/api/auth/me", None, admin.headers())
+        .await;
+    assert_eq!(me2["permissions"]["apps"]["agent"]["installed"], true);
+}

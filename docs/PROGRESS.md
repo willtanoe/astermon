@@ -104,7 +104,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 
 ### STAGE 2: Fix, audit and useful features
 - [x] **2.1**: Fixed Control Panel > Components (`Cannot read properties of undefined (reading 'available')`): added `dataDisk` to `/api/system/info` (`src/api/system.rs`), removed `info.storage` reference and made `diskRow` gracefully skip missing/unavailable disks (`frontend/src/apps/controlpanel/components.ts`), and added backend + frontend tests — *done*
-- [ ] **2.2**: Feature audit (`docs/reports/FEATURE-AUDIT.md`) + wire/remove dead features + test per remaining setting
+- [x] **2.2**: Completed feature audit (`docs/reports/FEATURE-AUDIT.md`), removed dead RAST types (`DockerStatus`, `ContainerInfo`, `BackupSchedule`, `StorageSettings`, `ShareInput`), added `agentEnabled` to settings realtime sync, and added `settings_all_take_effect` test (`tests/api_e2e.rs`) — *done*
 - [ ] **2.3**: Proactive alerts (disk %, memory %, failed units, offline, load; recovery margin, escalation, cooldown; bell + Web Push + optional webhook; settings UI & alert history)
 - [ ] **2.4**: Usage and budgets (per run, user, day; enforced by hub & shown in chat)
 - [ ] **2.5**: Model settings in Control Panel (default model, gateway URL, write-only API key, Test connection button, persist with `0600`)
