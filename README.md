@@ -31,6 +31,7 @@ Based on RAST by Enricko Putra Hartono (MIT).
 
 Astermon serves as the **Hub UI and control plane** for an AI ops agent and managed Linux fleet:
 - **Hub Control Plane (`src/ops/`):** Manages node enrollment (`POST /api/ops/enrollment-tokens`), live WSS sessions (`/api/ops/ws` with Ed25519 challenge-response), signed `ActionEnvelope` dispatch (`RFC 8785` JCS + `Ed25519`), JSON Schema Draft-07 argument validation (`schemas/tools/`), per-node RBAC (`node_scopes`), two-person high-risk approvals with password re-authentication, secret redaction, and an append-only hash-chained `ops_audit` ledger.
+- **Rust Node Agent (`crates/astermon-node`, binary `astermon-node`):** Outbound-only WebSocket agent sharing `crates/astermon-proto` with the hub (zero hub/axum/sqlx dependencies), enforcing local fail-closed `/etc/astermon-node/policy.toml`, `0600` Ed25519 keys, nonce replay protection, and `execve` argv-only execution for all 15 v1 tools (see [docs/NODE-DEPLOY.md](docs/NODE-DEPLOY.md)).
 - **Isolated Agent Runtime:** Runs `opencode` `1.19.6` as an unprivileged `--pure` sidecar (`deploy/astermon-opencode-sidecar.service`, `IPAddressDeny=any`, `IPAddressAllow=localhost`) talking only to the Hub's localhost `astermon-tools` MCP server and localhost OpenAI-compatible LLM proxy using per-run bearer tokens.
 - **Hub UI (`frontend/src/apps/`):** **Ops Agent** (`agent`), **Approvals** (`approvals`), **Fleet** (`fleet`), and **Ops Audit** (`audit`), plus a live pending-approvals shell badge and Web Push support.
 

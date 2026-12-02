@@ -243,7 +243,7 @@ M0 Spikes
 S1 konformansi OpenCode, S2 protokol bertanda tangan, S3 schema JSON bersama
 S1 lulus atau fallback diputuskan, S2 menolak replay dan tamper, S3 dipakai Rust dan TS
 M1 Node agent
-Refactor sysagent node: tool terstruktur, verifikasi envelope, policy.toml, hapus ECC dan OpenCode di node
+Node agent Rust (`crates/astermon-node`, binary `astermon-node`) memakai `crates/astermon-proto`: tool terstruktur, verifikasi envelope, fail-closed `policy.toml`, tanpa ECC dan OpenCode di node
 Semua tool v1 lewat schema, tes bypass classifier lama tidak relevan lagi
 M2 Hub backend
 Migration, WSS server, registry node, approval, MCP server, sidecar, audit
