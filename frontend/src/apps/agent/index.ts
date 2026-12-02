@@ -595,7 +595,9 @@ class OpsAgentView {
       const costText =
         typeof run.costUsd === "number" && run.costUsd > 0
           ? ` · $${run.costUsd.toFixed(4)}`
-          : "";
+          : run.inputTokens + run.outputTokens > 0 && run.model && !run.model.includes("free") && !run.model.startsWith("deepseek-")
+            ? " · price unknown"
+            : "";
       runBlock.append(
         h(
           "div",

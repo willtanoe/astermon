@@ -6,6 +6,7 @@
 //! - Streams or forwards responses, records token usage on `ops_runs`, and audits calls.
 
 use std::{
+    collections::HashMap,
     io::{BufRead, BufReader},
     net::SocketAddr,
     path::Path,
@@ -28,6 +29,7 @@ use tokio::net::TcpListener;
 use tokio_stream::wrappers::ReceiverStream;
 
 use crate::{
+    config::{default_model_prices, ModelPrice},
     db::now_ms,
     ops::{
         audit::{append_audit, NewAuditEntry},
@@ -42,6 +44,7 @@ pub struct LlmProxyConfig {
     pub upstream_base_url: String,
     pub api_key: String,
     pub default_model: String,
+    pub model_prices: HashMap<String, ModelPrice>,
 }
 
 impl Default for LlmProxyConfig {
@@ -59,6 +62,7 @@ impl Default for LlmProxyConfig {
                 .unwrap_or_else(|_| "https://api.deepseek.com/v1".to_string()),
             api_key,
             default_model,
+            model_prices: default_model_prices(),
         }
     }
 }
@@ -115,6 +119,14 @@ async fn handle_chat_completions(
             .into_response();
     };
 
+    let cfg = state.config.read().await.clone();
+    let model = payload
+        .get("model")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&cfg.default_model)
+        .to_string();
+
     if binding.input_tokens.saturating_add(binding.output_tokens) >= binding.max_tokens {
         return (
             StatusCode::TOO_MANY_REQUESTS,
@@ -125,11 +137,13 @@ async fn handle_chat_completions(
     let budgets = usage::load_budgets(&state.db).await;
     if let Ok(today) = usage::user_today_usage(&state.db, binding.user.id, now_ms()).await {
         let run_cost = usage::run_cost_usd(&state.db, &binding.run_id).await;
+        let price_known = usage::model_has_price(&cfg.model_prices, &model);
         if let Err(msg) = usage::check_budgets(
             &budgets,
             binding.input_tokens.saturating_add(binding.output_tokens),
             run_cost,
             &today,
+            price_known,
         ) {
             return (
                 StatusCode::TOO_MANY_REQUESTS,
@@ -143,13 +157,6 @@ async fn handle_chat_completions(
     if let Some(msgs) = payload.get_mut("messages") {
         *msgs = redact_value(msgs);
     }
-    let cfg = state.config.read().await.clone();
-    let model = payload
-        .get("model")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&cfg.default_model)
-        .to_string();
     let is_stream = payload
         .get("stream")
         .and_then(|v| v.as_bool())
@@ -329,7 +336,9 @@ async fn record_llm_usage(
         .run_tokens
         .add_usage(token, prompt_tok, comp_tok)
         .await;
-    let cost_delta = usage::estimate_cost_usd(model, prompt_tok, comp_tok, explicit_cost);
+    let prices = &state.config.read().await.model_prices;
+    let cost_opt = usage::calculate_cost_usd(prices, model, prompt_tok, comp_tok, explicit_cost);
+    let cost_delta = cost_opt.unwrap_or(0.0);
     let _ = sqlx::query(
         "UPDATE ops_runs
          SET input_tokens = input_tokens + ?,
@@ -350,7 +359,8 @@ async fn record_llm_usage(
         "model": model,
         "input_tokens": prompt_tok,
         "output_tokens": comp_tok,
-        "cost_usd": cost_delta,
+        "cost_usd": cost_opt,
+        "price_status": if cost_opt.is_some() { "known" } else { "price unknown" },
     })
     .to_string();
     let _ = append_audit(
@@ -531,6 +541,13 @@ mod tests {
                 upstream_base_url: format!("http://{mock_addr}/v1"),
                 api_key: "upstream-secret".into(),
                 default_model: "mock".into(),
+                model_prices: HashMap::from([(
+                    "mock".to_string(),
+                    ModelPrice {
+                        input_per_million: 0.10,
+                        output_per_million: 0.20,
+                    },
+                )]),
             })),
         })
         .await

@@ -15,10 +15,53 @@
 //! ```
 
 use std::{
+    collections::HashMap,
     net::SocketAddr,
     path::{Path, PathBuf},
     str::FromStr,
 };
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelPrice {
+    pub input_per_million: f64,
+    pub output_per_million: f64,
+}
+
+/// Documented default per-1M-token USD prices for known models.
+/// Models absent from this table report "price unknown" and are blocked when a cost budget is active.
+pub fn default_model_prices() -> HashMap<String, ModelPrice> {
+    HashMap::from([
+        (
+            "deepseek-v4.1-flash".to_string(),
+            ModelPrice {
+                input_per_million: 0.14,
+                output_per_million: 0.28,
+            },
+        ),
+        (
+            "deepseek-chat".to_string(),
+            ModelPrice {
+                input_per_million: 0.27,
+                output_per_million: 1.10,
+            },
+        ),
+        (
+            "deepseek-reasoner".to_string(),
+            ModelPrice {
+                input_per_million: 0.55,
+                output_per_million: 2.19,
+            },
+        ),
+        (
+            "opencode/glm-5.3-flash-free".to_string(),
+            ModelPrice {
+                input_per_million: 0.0,
+                output_per_million: 0.0,
+            },
+        ),
+    ])
+}
 
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
@@ -72,6 +115,7 @@ pub struct FileConfig {
     pub require_second_approver_for_high_risk: Option<bool>,
     pub alert_webhook_url: Option<String>,
     pub llm_env_path: Option<PathBuf>,
+    pub model_prices: Option<HashMap<String, ModelPrice>>,
 }
 
 /// Fully resolved configuration.
@@ -93,6 +137,7 @@ pub struct Config {
     pub require_second_approver_for_high_risk: bool,
     pub alert_webhook_url: Option<String>,
     pub llm_env_path: PathBuf,
+    pub model_prices: HashMap<String, ModelPrice>,
     /// Config file that was actually loaded, if any.
     pub loaded_from: Option<PathBuf>,
 }
@@ -284,6 +329,22 @@ impl Config {
             .or(file.llm_env_path)
             .unwrap_or_else(|| PathBuf::from("/etc/astermon/llm.env"));
 
+        let mut model_prices = default_model_prices();
+        if let Some(file_prices) = file.model_prices {
+            for (k, v) in file_prices {
+                model_prices.insert(k.trim().to_ascii_lowercase(), v);
+            }
+        }
+        if let Some(raw_json) = env("ASTERMON_MODEL_PRICES_JSON") {
+            let parsed: HashMap<String, ModelPrice> =
+                serde_json::from_str(&raw_json).map_err(|e| {
+                    ConfigError::Invalid(format!("invalid ASTERMON_MODEL_PRICES_JSON: {e}"))
+                })?;
+            for (k, v) in parsed {
+                model_prices.insert(k.trim().to_ascii_lowercase(), v);
+            }
+        }
+
         if data_dir.as_os_str().is_empty() {
             return Err(ConfigError::Invalid("data_dir must not be empty".into()));
         }
@@ -305,6 +366,7 @@ impl Config {
             require_second_approver_for_high_risk,
             alert_webhook_url,
             llm_env_path,
+            model_prices,
             loaded_from,
         })
     }

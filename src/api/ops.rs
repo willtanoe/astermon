@@ -666,6 +666,7 @@ async fn put_model_settings(
         upstream_base_url: base_url,
         api_key,
         default_model: model,
+        model_prices: current.model_prices,
     };
     llm_proxy::write_llm_env(&state.config.llm_env_path, &next).map_err(AppError::bad_request)?;
     state.run_engine.set_llm_config(next.clone()).await;
@@ -702,6 +703,7 @@ async fn test_model_settings(
             } else {
                 current.api_key
             },
+            model_prices: current.model_prices,
         },
         None => current,
     };

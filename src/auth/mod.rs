@@ -297,6 +297,7 @@ mod tests {
             require_second_approver_for_high_risk: false,
             alert_webhook_url: None,
             llm_env_path: std::path::PathBuf::from("/etc/astermon/llm.env"),
+            model_prices: crate::config::default_model_prices(),
             loaded_from: None,
         }
     }

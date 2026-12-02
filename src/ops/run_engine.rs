@@ -286,16 +286,6 @@ impl RunEngine {
             conv.id
         };
 
-        let budgets = usage::load_budgets(&state.db).await;
-        let today_usage = usage::user_today_usage(&state.db, user.id, now_ms()).await?;
-        if let Err(msg) = usage::check_budgets(&budgets, 0, 0.0, &today_usage) {
-            return Err(AppError::TooManyRequests {
-                retry_after_secs: 60,
-                message: msg,
-            });
-        }
-
-        let (mcp_addr, llm_addr) = self.ensure_servers(state).await?;
         let model = req
             .model
             .as_deref()
@@ -303,6 +293,18 @@ impl RunEngine {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| self.llm_config.blocking_read_fallback_model());
+
+        let budgets = usage::load_budgets(&state.db).await;
+        let today_usage = usage::user_today_usage(&state.db, user.id, now_ms()).await?;
+        let price_known = usage::model_has_price(&state.config.model_prices, &model);
+        if let Err(msg) = usage::check_budgets(&budgets, 0, 0.0, &today_usage, price_known) {
+            return Err(AppError::TooManyRequests {
+                retry_after_secs: 60,
+                message: msg,
+            });
+        }
+
+        let (mcp_addr, llm_addr) = self.ensure_servers(state).await?;
 
         let run = insert_run_with_scope(
             &state.db,

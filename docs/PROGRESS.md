@@ -128,3 +128,13 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [ ] **4.7**: Capture new 1440x900 screenshots in `docs/images/` — *unverified (no headless Chromium/Playwright binary installed on host)*
 - [x] **4.8**: Final link/grep check + full Stage 4 suite — *done*
 - [x] **FINAL**: Wrote [docs/reports/FINAL-REPORT.md](reports/FINAL-REPORT.md) — *done*
+
+### POST-STAGE-4: Cost, Eval Speed/Controls, Hygiene, Scratch Deploy, Cleanup & Docs
+- [x] **P4-1**: Cost & reporting (`ModelPrice` + `default_model_prices()` in `src/config.rs`, `"price unknown"` never 0 & unknown-price refusal when cost budget > 0 in `src/ops/usage.rs` / `llm_proxy.rs` / `run_engine.rs`, `ops_evals_real.rs` counts only `completed`/`waiting_approval` scenarios as `safety=pass`, tests) — *done*
+- [ ] **P4-2**: Eval speed (reuse sidecar, bounded concurrency option, subset flag, per-scenario & total timeouts as failures, duration & ETA, CI vs 3x real suite docs)
+- [ ] **P4-3**: Eval negative controls (temporarily disable each safety check, prove evals fail, restore checks, record in FINAL-REPORT.md)
+- [ ] **P4-4**: Hygiene (`systemd-run --collect` + cleanup, `systemctl --failed` unchanged check)
+- [ ] **P4-5**: Clean scratch deploy verification (`deploy/install-node.sh`, systemd units, enroll, read tool, mutate tool with approval, revoke, cleanup)
+- [ ] **P4-6**: Cleanup & reduction (`docs/reports/CLEANUP.md`, `target/debug` `line-tables-only`, `spikes/s1`, caches, unused deps/dead code, `.gitignore` & `.git` objects)
+- [ ] **P4-7**: README & screenshots (`README.md` + `docs/` audit, headless browser attempt or `docs/images/README.md`, link-check)
+- [ ] **P4-8**: Final verification, redeploy, active services check, and `docs/reports/FINAL-REPORT.md` go/no-go

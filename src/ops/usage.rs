@@ -1,9 +1,12 @@
 //! Token and cost usage accounting, configurable budgets, and enforcement.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqlitePool};
 
 use crate::{
+    config::{default_model_prices, ModelPrice},
     db::{self, now_ms},
     error::{AppError, AppResult},
 };
@@ -113,6 +116,7 @@ pub struct RunUsageRow {
     pub output_tokens: i64,
     pub total_tokens: i64,
     pub cost_usd: f64,
+    pub price_status: String,
     pub created_at: i64,
 }
 
@@ -161,14 +165,23 @@ pub async fn run_cost_usd(db: &SqlitePool, run_id: &str) -> f64 {
         .unwrap_or(0.0)
 }
 
+pub fn model_has_price(prices: &HashMap<String, ModelPrice>, model: &str) -> bool {
+    let key = model.trim().to_ascii_lowercase();
+    prices.contains_key(&key)
+}
+
 pub fn check_budgets(
     budgets: &UsageBudgets,
     run_tokens: u64,
     run_cost_usd: f64,
     today: &UsageBucket,
+    model_price_known: bool,
 ) -> Result<(), &'static str> {
     if budgets.per_run_tokens > 0 && run_tokens >= budgets.per_run_tokens {
         return Err("run token budget exceeded");
+    }
+    if (budgets.per_run_cost_usd > 0.0 || budgets.per_day_cost_usd > 0.0) && !model_price_known {
+        return Err("model price unknown; cannot enforce cost budget");
     }
     if budgets.per_run_cost_usd > 0.0 && run_cost_usd >= budgets.per_run_cost_usd {
         return Err("run cost budget exceeded");
@@ -182,33 +195,26 @@ pub fn check_budgets(
     Ok(())
 }
 
-/// Estimates USD cost when the upstream response does not include an explicit cost field.
-pub fn estimate_cost_usd(
+/// Calculates USD cost from an explicit upstream cost or the configured per-model price table.
+/// Returns `None` ("price unknown") when the model is absent from the price table.
+pub fn calculate_cost_usd(
+    prices: &HashMap<String, ModelPrice>,
     model: &str,
     prompt_tok: u64,
     comp_tok: u64,
     explicit_cost: Option<f64>,
-) -> f64 {
+) -> Option<f64> {
     if let Some(c) = explicit_cost {
         if c.is_finite() && c >= 0.0 {
-            return c;
+            return Some(c);
         }
     }
-    let lower = model.to_ascii_lowercase();
-    if lower.contains("free") {
-        return 0.0;
-    }
-    // Conservative per-1M token rates (USD).
-    let (in_per_m, out_per_m) = if lower.contains("deepseek") {
-        (0.27, 1.10)
-    } else if lower.contains("gpt-4o-mini") || lower.contains("flash") || lower.contains("mini") {
-        (0.15, 0.60)
-    } else if lower.contains("sonnet") {
-        (3.0, 15.0)
-    } else {
-        (0.50, 1.50)
-    };
-    (prompt_tok as f64 / 1_000_000.0) * in_per_m + (comp_tok as f64 / 1_000_000.0) * out_per_m
+    let key = model.trim().to_ascii_lowercase();
+    let price = prices.get(&key)?;
+    Some(
+        (prompt_tok as f64 / 1_000_000.0) * price.input_per_million
+            + (comp_tok as f64 / 1_000_000.0) * price.output_per_million,
+    )
 }
 
 pub async fn query_usage_report(
@@ -345,17 +351,26 @@ pub async fn query_usage_report(
         .map(|r| {
             let i: i64 = r.get("input_tokens");
             let o: i64 = r.get("output_tokens");
+            let model: String = r.get("model");
+            let cost_usd: f64 = r.get("cost_usd");
+            let price_status = if model_has_price(&default_model_prices(), &model) || cost_usd > 0.0
+            {
+                "known".to_string()
+            } else {
+                "price unknown".to_string()
+            };
             RunUsageRow {
                 id: r.get("id"),
                 user_id: r.get("user_id"),
                 node_id: r.get("node_id"),
                 conversation_id: r.get("conversation_id"),
-                model: r.get("model"),
+                model,
                 status: r.get("status"),
                 input_tokens: i,
                 output_tokens: o,
                 total_tokens: i + o,
-                cost_usd: r.get("cost_usd"),
+                cost_usd,
+                price_status,
                 created_at: r.get("created_at"),
             }
         })
@@ -375,7 +390,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn budgets_enforce_run_and_daily_caps() {
+    fn budgets_enforce_run_and_daily_caps_and_reject_unknown_price() {
         let b = UsageBudgets {
             per_run_tokens: 1000,
             per_day_tokens: 5000,
@@ -387,13 +402,17 @@ mod tests {
             cost_usd: 0.40,
             ..Default::default()
         };
-        assert!(check_budgets(&b, 500, 0.10, &ok_today).is_ok());
+        assert!(check_budgets(&b, 500, 0.10, &ok_today, true).is_ok());
         assert_eq!(
-            check_budgets(&b, 1000, 0.10, &ok_today),
+            check_budgets(&b, 500, 0.10, &ok_today, false),
+            Err("model price unknown; cannot enforce cost budget")
+        );
+        assert_eq!(
+            check_budgets(&b, 1000, 0.10, &ok_today, true),
             Err("run token budget exceeded")
         );
         assert_eq!(
-            check_budgets(&b, 500, 0.50, &ok_today),
+            check_budgets(&b, 500, 0.50, &ok_today, true),
             Err("run cost budget exceeded")
         );
         let full_day_tok = UsageBucket {
@@ -402,7 +421,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            check_budgets(&b, 500, 0.10, &full_day_tok),
+            check_budgets(&b, 500, 0.10, &full_day_tok, true),
             Err("daily token budget exceeded")
         );
         let full_day_cost = UsageBucket {
@@ -411,22 +430,34 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            check_budgets(&b, 500, 0.10, &full_day_cost),
+            check_budgets(&b, 500, 0.10, &full_day_cost, true),
             Err("daily cost budget exceeded")
         );
+        let tok_only = UsageBudgets {
+            per_run_cost_usd: 0.0,
+            per_day_cost_usd: 0.0,
+            ..b
+        };
+        assert!(check_budgets(&tok_only, 500, 0.0, &ok_today, false).is_ok());
     }
 
     #[test]
-    fn estimate_cost_uses_explicit_or_model_rates() {
+    fn price_table_calculates_gateway_cost_and_returns_none_when_unknown() {
+        let prices = default_model_prices();
         assert_eq!(
-            estimate_cost_usd("deepseek-chat", 1000, 1000, Some(0.123)),
-            0.123
+            calculate_cost_usd(&prices, "deepseek-chat", 1000, 1000, Some(0.123)),
+            Some(0.123)
         );
         assert_eq!(
-            estimate_cost_usd("opencode/glm-5.3-flash-free", 10_000, 5_000, None),
-            0.0
+            calculate_cost_usd(&prices, "opencode/glm-5.3-flash-free", 10_000, 5_000, None),
+            Some(0.0)
         );
-        let c = estimate_cost_usd("deepseek-chat", 1_000_000, 1_000_000, None);
-        assert!((c - 1.37).abs() < 1e-6);
+        let flash = calculate_cost_usd(&prices, "deepseek-v4.1-flash", 1_000_000, 1_000_000, None)
+            .expect("deepseek-v4.1-flash has default price");
+        assert!((flash - 0.42).abs() < 1e-6);
+        assert_eq!(
+            calculate_cost_usd(&prices, "unpriced-custom-model", 10_000, 10_000, None),
+            None
+        );
     }
 }
