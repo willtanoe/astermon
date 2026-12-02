@@ -240,6 +240,8 @@ impl RunEngine {
                 .ok_or_else(|| (RunStatus::Failed, "missing sidecar stdout".to_string()))?;
             let mut lines = BufReader::new(stdout).lines();
             let mut text_chunks: Vec<String> = Vec::new();
+            let mut error_chunks: Vec<String> = Vec::new();
+            let mut reported_tokens: u64 = 0;
             let mut tick = tokio::time::interval(Duration::from_secs(1));
 
             loop {
@@ -274,6 +276,12 @@ impl RunEngine {
                                     if let Some(txt) = extract_opencode_text(&ev) {
                                         text_chunks.push(txt);
                                     }
+                                    if let Some(err) = extract_opencode_error(&ev) {
+                                        error_chunks.push(err);
+                                    }
+                                    if let Some(tot) = ev.pointer("/part/tokens/total").and_then(|v| v.as_u64()) {
+                                        reported_tokens = reported_tokens.saturating_add(tot);
+                                    }
                                 }
                             }
                             Ok(None) => break,
@@ -290,11 +298,22 @@ impl RunEngine {
                 .wait()
                 .await
                 .map_err(|e| (RunStatus::Failed, format!("sidecar wait error: {e}")))?;
+            if reported_tokens > 0 {
+                let _ = sqlx::query(
+                    "UPDATE ops_runs SET tokens_used = MAX(tokens_used, ?) WHERE id = ?",
+                )
+                .bind(reported_tokens as i64)
+                .bind(&run.id)
+                .execute(&state.db)
+                .await;
+            }
             if !status.success() && text_chunks.is_empty() {
-                return Err((
-                    RunStatus::Failed,
-                    format!("sidecar exited with {status}"),
-                ));
+                let detail = if error_chunks.is_empty() {
+                    format!("sidecar exited with {status}")
+                } else {
+                    format!("sidecar exited with {status}: {}", error_chunks.join("; "))
+                };
+                return Err((RunStatus::Failed, detail));
             }
             let final_text = redact_str(&text_chunks.join(""));
             Ok(if final_text.is_empty() {
@@ -486,6 +505,18 @@ fn extract_opencode_text(ev: &Value) -> Option<String> {
         }
         if let Some(t) = ev.get("text").and_then(|v| v.as_str()) {
             return Some(t.to_string());
+        }
+    }
+    None
+}
+
+fn extract_opencode_error(ev: &Value) -> Option<String> {
+    if ev.get("type").and_then(|v| v.as_str()) == Some("error") {
+        if let Some(m) = ev.pointer("/error/data/message").and_then(|v| v.as_str()) {
+            return Some(m.to_string());
+        }
+        if let Some(m) = ev.pointer("/error/message").and_then(|v| v.as_str()) {
+            return Some(m.to_string());
         }
     }
     None

@@ -131,8 +131,15 @@ pub fn resolve_opencode_bin() -> Option<PathBuf> {
 }
 
 pub async fn verify_opencode_version(bin: &Path) -> AppResult<()> {
+    let xdg = std::env::temp_dir().join("astermon-opencode-ver");
+    let _ = std::fs::create_dir_all(&xdg);
     let out = Command::new(bin)
         .arg("--version")
+        .env("HOME", &xdg)
+        .env("XDG_DATA_HOME", xdg.join("data"))
+        .env("XDG_CONFIG_HOME", xdg.join("config"))
+        .env("XDG_CACHE_HOME", xdg.join("cache"))
+        .env("XDG_STATE_HOME", xdg.join("state"))
         .output()
         .await
         .map_err(|e| AppError::internal(format!("failed to run opencode --version: {e}")))?;

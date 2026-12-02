@@ -99,7 +99,7 @@ fi
 install -d -m 0700 -o astermon-node -g astermon-node /var/lib/astermon-node
 
 if [[ ! -f /var/lib/astermon-node/identity.json ]]; then
-  TOK_TMP="$TMP_DIR/enroll.tok"
+  TOK_TMP="/var/lib/astermon-node/.enroll.tok"
   umask 077
   if [[ -n "$TOKEN_FILE" ]]; then
     cp "$TOKEN_FILE" "$TOK_TMP"
