@@ -393,6 +393,89 @@ pub async fn verify_audit_chain(db: &SqlitePool) -> AppResult<AuditVerifyResult>
     })
 }
 
+pub async fn load_scheduled_status(db: &SqlitePool) -> Option<ScheduledAuditStatus> {
+    crate::db::get_setting(db, AUDIT_STATUS_SETTING)
+        .await
+        .and_then(|s| serde_json::from_str(&s).ok())
+}
+
+pub async fn save_scheduled_status(
+    db: &SqlitePool,
+    result: AuditVerifyResult,
+) -> AppResult<ScheduledAuditStatus> {
+    let now = now_ms();
+    let last_anchor_at = crate::db::get_setting(db, AUDIT_ANCHOR_TS_SETTING)
+        .await
+        .and_then(|s| s.parse::<i64>().ok());
+    let anchor_stale = result.checked_rows > 0
+        && last_anchor_at
+            .map(|ts| now.saturating_sub(ts) > ANCHOR_STALE_MS)
+            .unwrap_or(false);
+    let status = ScheduledAuditStatus {
+        last_verified_at: now,
+        last_anchor_at,
+        anchor_stale,
+        result,
+    };
+    let raw = serde_json::to_string(&status)
+        .map_err(|e| AppError::internal(format!("audit status serialize: {e}")))?;
+    crate::db::set_setting(db, AUDIT_STATUS_SETTING, &raw).await?;
+    Ok(status)
+}
+
+pub async fn run_scheduled_verification(
+    db: &SqlitePool,
+    alert_engine: Option<&crate::ops::alerts::AlertEngine>,
+) -> AppResult<ScheduledAuditStatus> {
+    let result = verify_audit_chain(db).await?;
+    let status = save_scheduled_status(db, result.clone()).await?;
+    if let Some(engine) = alert_engine {
+        if !status.result.valid {
+            let msg = format!(
+                "Ops audit hash chain broken at seq {}: {}",
+                status.result.first_broken_seq.unwrap_or(0),
+                status.result.reason.as_deref().unwrap_or("hash mismatch")
+            );
+            let _ = engine
+                .report_hub_alert("audit_chain", true, "critical", &msg)
+                .await;
+        } else {
+            let _ = engine
+                .report_hub_alert("audit_chain", false, "info", "Ops audit chain verified")
+                .await;
+        }
+        if status.anchor_stale {
+            let _ = engine
+                .report_hub_alert(
+                    "audit_anchor",
+                    true,
+                    "warning",
+                    "External audit anchor is older than 24 hours",
+                )
+                .await;
+        } else {
+            let _ = engine
+                .report_hub_alert("audit_anchor", false, "info", "Audit anchor is up to date")
+                .await;
+        }
+    }
+    Ok(status)
+}
+
+pub fn spawn_verifier(db: SqlitePool, alert_engine: crate::ops::alerts::AlertEngine) {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(3600));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            ticker.tick().await;
+            if let Err(e) = run_scheduled_verification(&db, Some(&alert_engine)).await {
+                tracing::warn!(error = %e, "scheduled audit verification failed");
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -575,87 +658,4 @@ mod tests {
         assert!(!bad_status.result.valid);
         assert_eq!(bad_status.result.first_broken_seq, Some(2));
     }
-}
-
-pub async fn load_scheduled_status(db: &SqlitePool) -> Option<ScheduledAuditStatus> {
-    crate::db::get_setting(db, AUDIT_STATUS_SETTING)
-        .await
-        .and_then(|s| serde_json::from_str(&s).ok())
-}
-
-pub async fn save_scheduled_status(
-    db: &SqlitePool,
-    result: AuditVerifyResult,
-) -> AppResult<ScheduledAuditStatus> {
-    let now = now_ms();
-    let last_anchor_at = crate::db::get_setting(db, AUDIT_ANCHOR_TS_SETTING)
-        .await
-        .and_then(|s| s.parse::<i64>().ok());
-    let anchor_stale = result.checked_rows > 0
-        && last_anchor_at
-            .map(|ts| now.saturating_sub(ts) > ANCHOR_STALE_MS)
-            .unwrap_or(false);
-    let status = ScheduledAuditStatus {
-        last_verified_at: now,
-        last_anchor_at,
-        anchor_stale,
-        result,
-    };
-    let raw = serde_json::to_string(&status)
-        .map_err(|e| AppError::internal(format!("audit status serialize: {e}")))?;
-    crate::db::set_setting(db, AUDIT_STATUS_SETTING, &raw).await?;
-    Ok(status)
-}
-
-pub async fn run_scheduled_verification(
-    db: &SqlitePool,
-    alert_engine: Option<&crate::ops::alerts::AlertEngine>,
-) -> AppResult<ScheduledAuditStatus> {
-    let result = verify_audit_chain(db).await?;
-    let status = save_scheduled_status(db, result.clone()).await?;
-    if let Some(engine) = alert_engine {
-        if !status.result.valid {
-            let msg = format!(
-                "Ops audit hash chain broken at seq {}: {}",
-                status.result.first_broken_seq.unwrap_or(0),
-                status.result.reason.as_deref().unwrap_or("hash mismatch")
-            );
-            let _ = engine
-                .report_hub_alert("audit_chain", true, "critical", &msg)
-                .await;
-        } else {
-            let _ = engine
-                .report_hub_alert("audit_chain", false, "info", "Ops audit chain verified")
-                .await;
-        }
-        if status.anchor_stale {
-            let _ = engine
-                .report_hub_alert(
-                    "audit_anchor",
-                    true,
-                    "warning",
-                    "External audit anchor is older than 24 hours",
-                )
-                .await;
-        } else {
-            let _ = engine
-                .report_hub_alert("audit_anchor", false, "info", "Audit anchor is up to date")
-                .await;
-        }
-    }
-    Ok(status)
-}
-
-pub fn spawn_verifier(db: SqlitePool, alert_engine: crate::ops::alerts::AlertEngine) {
-    tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(3600));
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            ticker.tick().await;
-            if let Err(e) = run_scheduled_verification(&db, Some(&alert_engine)).await {
-                tracing::warn!(error = %e, "scheduled audit verification failed");
-            }
-        }
-    });
 }

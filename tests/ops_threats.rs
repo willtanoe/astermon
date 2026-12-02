@@ -546,7 +546,7 @@ async fn t8_unauthenticated_mcp_and_llm_proxy_rejected() {
     let (llm_addr, _) = start_llm_proxy(LlmProxyState {
         db: pool,
         run_tokens,
-        config: LlmProxyConfig::default(),
+        config: std::sync::Arc::new(tokio::sync::RwLock::new(LlmProxyConfig::default())),
     })
     .await
     .unwrap();
@@ -670,7 +670,7 @@ async fn t10_token_budget_and_schema_guardrails_enforced() {
     let (llm_addr, _) = start_llm_proxy(LlmProxyState {
         db: pool,
         run_tokens: tokens,
-        config: LlmProxyConfig::default(),
+        config: std::sync::Arc::new(tokio::sync::RwLock::new(LlmProxyConfig::default())),
     })
     .await
     .unwrap();

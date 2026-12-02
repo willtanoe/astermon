@@ -50,6 +50,7 @@ const KNOWN_EVENTS = [
   "access.changed",
   "ops.run",
   "ops.approval",
+  "ops.alert",
   "package.changed",
   "package.catalog",
   "ai.delta",
