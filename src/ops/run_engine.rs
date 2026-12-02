@@ -40,6 +40,7 @@ use crate::{
 
 pub const DEFAULT_MAX_RUN_TOKENS: u64 = 100_000;
 pub const DEFAULT_ACTIVE_TIMEOUT_MS: i64 = 300_000;
+pub const DEFAULT_SIDECAR_IDLE_SECS: u64 = 30;
 
 fn configured_run_timeout_ms() -> i64 {
     std::env::var("ASTERMON_RUN_TIMEOUT_SECS")
@@ -48,6 +49,15 @@ fn configured_run_timeout_ms() -> i64 {
         .filter(|&s| s > 0)
         .map(|s| s.saturating_mul(1000))
         .unwrap_or(DEFAULT_ACTIVE_TIMEOUT_MS)
+}
+
+fn configured_sidecar_idle_timeout() -> Duration {
+    let secs = std::env::var("ASTERMON_SIDECAR_IDLE_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|&s| s > 0)
+        .unwrap_or(DEFAULT_SIDECAR_IDLE_SECS);
+    Duration::from_secs(secs)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -446,6 +456,8 @@ impl RunEngine {
                     .unwrap_or(1500),
             );
             let max_run_ms = configured_run_timeout_ms();
+            let idle_timeout = configured_sidecar_idle_timeout();
+            let mut last_activity = tokio::time::Instant::now();
             let mut tick = tokio::time::interval(Duration::from_millis(500));
 
             loop {
@@ -470,6 +482,13 @@ impl RunEngine {
                             .ok()
                             .flatten()
                             .flatten();
+                        let in_flight = state.run_tokens.has_in_flight(&run.id);
+                        if in_flight || is_paused.is_some() {
+                            last_activity = tokio::time::Instant::now();
+                        } else if last_activity.elapsed() >= idle_timeout {
+                            kill_child_process_group(&mut child).await;
+                            return Err((RunStatus::Failed, "sidecar_stalled".into()));
+                        }
                         if is_paused.is_none() {
                             let active = now_ms() - started_at - paused_ms;
                             if active >= max_run_ms {
@@ -481,6 +500,7 @@ impl RunEngine {
                     line_res = lines.next_line() => {
                         match line_res {
                             Ok(Some(line)) => {
+                                last_activity = tokio::time::Instant::now();
                                 if let Ok(ev) = serde_json::from_str::<Value>(&line) {
                                     if let Some(txt) = extract_opencode_text(&ev) {
                                         text_chunks.push(txt);
@@ -625,6 +645,8 @@ impl RunEngine {
                         approval_id: None,
                         event_type: if msg == "run_timeout" {
                             "run_timeout"
+                        } else if msg == "sidecar_stalled" {
+                            "sidecar_stalled"
                         } else {
                             "run_ended"
                         },

@@ -53,11 +53,47 @@ pub struct RunTokenBinding {
 #[derive(Clone, Default)]
 pub struct RunTokenRegistry {
     tokens: Arc<RwLock<HashMap<String, RunTokenBinding>>>,
+    in_flight: Arc<std::sync::Mutex<HashMap<String, usize>>>,
+}
+
+pub struct InFlightGuard {
+    map: Arc<std::sync::Mutex<HashMap<String, usize>>>,
+    run_id: String,
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        if let Ok(mut g) = self.map.lock() {
+            if let Some(c) = g.get_mut(&self.run_id) {
+                *c = c.saturating_sub(1);
+                if *c == 0 {
+                    g.remove(&self.run_id);
+                }
+            }
+        }
+    }
 }
 
 impl RunTokenRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn begin_in_flight(&self, run_id: &str) -> InFlightGuard {
+        if let Ok(mut g) = self.in_flight.lock() {
+            *g.entry(run_id.to_string()).or_insert(0) += 1;
+        }
+        InFlightGuard {
+            map: self.in_flight.clone(),
+            run_id: run_id.to_string(),
+        }
+    }
+
+    pub fn has_in_flight(&self, run_id: &str) -> bool {
+        self.in_flight
+            .lock()
+            .map(|g| g.get(run_id).copied().unwrap_or(0) > 0)
+            .unwrap_or(false)
     }
 
     pub async fn issue(
@@ -327,6 +363,7 @@ async fn execute_mcp_tool(
     tool: &str,
     mut args: Value,
 ) -> Result<(String, bool), String> {
+    let _mcp_guard = state.run_tokens.begin_in_flight(&binding.run_id);
     if tool_spec(tool).is_none() {
         return Err(format!("tool not permitted: {tool}"));
     }

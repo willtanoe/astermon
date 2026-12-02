@@ -463,8 +463,11 @@ async fn stage_b_mcp_llm_proxy_approval_pause_and_cancel_e2e() {
     assert_eq!(cancel_res["run"]["status"], "cancelled");
 }
 
+static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 async fn regression_run_completes_when_sidecar_hangs_after_final_turn() {
+    let _env_guard = ENV_LOCK.lock().await;
     let (_tmp, state, _addr) = spawn_hub().await;
     let (admin, _, _, _) = seed_users(&state).await;
 
@@ -553,6 +556,7 @@ sleep 30
 
 #[tokio::test]
 async fn regression_run_timeout_kills_process_group_and_audits() {
+    let _env_guard = ENV_LOCK.lock().await;
     let (_tmp, state, _addr) = spawn_hub().await;
     let (admin, _, _, _) = seed_users(&state).await;
 
@@ -654,4 +658,186 @@ async fn regression_run_timeout_kills_process_group_and_audits() {
             }
         }
     }
+}
+
+#[tokio::test]
+async fn regression_idle_watchdog_kills_stalled_sidecar_and_audits() {
+    let _env_guard = ENV_LOCK.lock().await;
+    let (_tmp, state, _addr) = spawn_hub().await;
+    let (admin, _, _, _) = seed_users(&state).await;
+
+    sqlx::query(
+        "INSERT INTO nodes (id, label, status, created_at) VALUES ('node_idle', 'idle-node', 'enrolled', 1)",
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+    let (node_tx, _node_rx) = tokio::sync::mpsc::channel(4);
+    let (rev_tx, _rev_rx) = tokio::sync::watch::channel(false);
+    state
+        .node_registry
+        .register("node_idle", "idle-node".into(), node_tx, rev_tx)
+        .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let fake_oc = dir.path().join("fake-opencode-idle");
+    std::fs::write(
+        &fake_oc,
+        "#!/usr/bin/env bash\nif [ \"$1\" = \"--version\" ]; then\n  echo \"opencode 1.19.6\"\n  exit 0\nfi\nprintf '{\"type\":\"step_start\",\"part\":{\"type\":\"step-start\"}}\\n'\nsleep 60\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_oc, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    unsafe {
+        std::env::set_var("ASTERMON_OPENCODE_BIN", &fake_oc);
+        std::env::set_var("ASTERMON_SIDECAR_IDLE_SECS", "1");
+    }
+
+    let run = state
+        .run_engine
+        .start_run(
+            &state,
+            &admin,
+            astermon::ops::run_engine::StartRunRequest {
+                conversation_id: None,
+                node_id: Some("node_idle".into()),
+                scope_mode: Some("single".into()),
+                scope_node_ids: None,
+                prompt: "idle stall".into(),
+                model: Some("opencode/glm-5.3-flash-free".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    let mut final_status = String::new();
+    let mut final_error = None;
+    while tokio::time::Instant::now() < deadline {
+        let cur = astermon::ops::runs::get_run_by_id(&state.db, &run.id)
+            .await
+            .unwrap()
+            .unwrap();
+        final_status = cur.status.clone();
+        final_error = cur.error.clone();
+        if final_status == "failed" || final_status == "completed" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    unsafe {
+        std::env::remove_var("ASTERMON_OPENCODE_BIN");
+        std::env::remove_var("ASTERMON_SIDECAR_IDLE_SECS");
+    }
+
+    assert_eq!(final_status, "failed");
+    assert_eq!(final_error.as_deref(), Some("sidecar_stalled"));
+    let audit_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM ops_audit WHERE run_id = ? AND event_type = 'sidecar_stalled' AND status = 'failed'",
+    )
+    .bind(&run.id)
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+    assert_eq!(audit_count, 1);
+}
+
+#[tokio::test]
+async fn regression_idle_watchdog_does_not_kill_pending_approval_or_slow_tool() {
+    let _env_guard = ENV_LOCK.lock().await;
+    let (_tmp, state, _addr) = spawn_hub().await;
+    let (admin, _, _, _) = seed_users(&state).await;
+
+    sqlx::query(
+        "INSERT INTO nodes (id, label, status, created_at) VALUES ('node_slow', 'slow-node', 'enrolled', 1)",
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+    let (node_tx, _node_rx) = tokio::sync::mpsc::channel(4);
+    let (rev_tx, _rev_rx) = tokio::sync::watch::channel(false);
+    state
+        .node_registry
+        .register("node_slow", "slow-node".into(), node_tx, rev_tx)
+        .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let fake_oc = dir.path().join("fake-opencode-slow");
+    std::fs::write(
+        &fake_oc,
+        "#!/usr/bin/env bash\nif [ \"$1\" = \"--version\" ]; then\n  echo \"opencode 1.19.6\"\n  exit 0\nfi\nprintf '{\"type\":\"step_start\",\"part\":{\"type\":\"step-start\"}}\\n'\nsleep 2.5\nprintf '{\"type\":\"text\",\"part\":{\"type\":\"text\",\"text\":\"Slow tool finished.\"}}\\n'\nprintf '{\"type\":\"step_finish\",\"part\":{\"reason\":\"stop\",\"tokens\":{\"total\":10}}}\\n'\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_oc, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    unsafe {
+        std::env::set_var("ASTERMON_OPENCODE_BIN", &fake_oc);
+        std::env::set_var("ASTERMON_SIDECAR_IDLE_SECS", "1");
+    }
+
+    let run = state
+        .run_engine
+        .start_run(
+            &state,
+            &admin,
+            astermon::ops::run_engine::StartRunRequest {
+                conversation_id: None,
+                node_id: Some("node_slow".into()),
+                scope_mode: Some("single".into()),
+                scope_node_ids: None,
+                prompt: "slow tool".into(),
+                model: Some("opencode/glm-5.3-flash-free".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    // Hold an in-flight guard (simulating slow MCP/LLM call) and pending approval (paused_at) for 2.2s (> 1s idle limit).
+    let guard = state.run_tokens.begin_in_flight(&run.id);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    sqlx::query("UPDATE ops_runs SET paused_at = 1, status = 'waiting_approval' WHERE id = ?")
+        .bind(&run.id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    drop(guard);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    sqlx::query("UPDATE ops_runs SET paused_at = NULL, status = 'running' WHERE id = ?")
+        .bind(&run.id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut final_status = String::new();
+    while tokio::time::Instant::now() < deadline {
+        let cur = astermon::ops::runs::get_run_by_id(&state.db, &run.id)
+            .await
+            .unwrap()
+            .unwrap();
+        final_status = cur.status.clone();
+        if final_status == "completed" || final_status == "failed" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    unsafe {
+        std::env::remove_var("ASTERMON_OPENCODE_BIN");
+        std::env::remove_var("ASTERMON_SIDECAR_IDLE_SECS");
+    }
+
+    assert_eq!(
+        final_status, "completed",
+        "idle watchdog must not kill run during in-flight work or pending approval"
+    );
 }

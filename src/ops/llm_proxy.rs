@@ -170,6 +170,7 @@ async fn handle_chat_completions(
     let body_str = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into());
     let req_id = format!("lreq_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
     let req_started = std::time::Instant::now();
+    let llm_guard = state.run_tokens.begin_in_flight(&binding.run_id);
 
     if is_stream {
         let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(32);
@@ -182,6 +183,7 @@ async fn handle_chat_completions(
         let req_id_c = req_id.clone();
 
         tokio::task::spawn_blocking(move || {
+            let _llm_guard = llm_guard;
             let agent = ureq::Agent::new_with_config(
                 ureq::config::Config::builder()
                     .timeout_global(Some(std::time::Duration::from_secs(60)))
