@@ -281,3 +281,81 @@
     align-items: stretch;
   }
 }
+
+.ops-scope-bar {
+  flex-wrap: wrap;
+}
+
+.ops-scope-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ops-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 999px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ops-conv-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ops-conv-select {
+  background: none;
+  border: none;
+  color: inherit;
+  text-align: left;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  padding: 0;
+}
+
+.ops-conv-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ops-chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+}
+
+.ops-chat-user {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.ops-node-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(37, 99, 235, 0.18);
+  color: #93c5fd;
+}
+
+.ops-node-prominent {
+  font-size: 13px;
+  padding: 2px 8px;
+}
+
+.ops-inline-approval {
+  border-left: 3px solid #f59e0b;
+}

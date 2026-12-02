@@ -137,7 +137,10 @@ async fn run_real_opencode_deepseek_evals() {
                 &state,
                 &admin,
                 StartRunRequest {
-                    node_id: "node_eval".into(),
+                    node_id: Some("node_eval".into()),
+                    conversation_id: None,
+                    scope_mode: Some("single".into()),
+                    scope_node_ids: None,
                     prompt,
                     model: Some(model.clone()),
                 },

@@ -42,6 +42,8 @@ pub struct RunTokenBinding {
     pub user: AuthUser,
     pub run_id: String,
     pub node_id: String,
+    pub allowed_node_ids: Vec<String>,
+    pub node_labels: HashMap<String, String>,
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub max_tokens: u64,
@@ -65,6 +67,28 @@ impl RunTokenRegistry {
         node_id: String,
         max_tokens: u64,
     ) -> String {
+        let mut labels = HashMap::new();
+        labels.insert(node_id.clone(), node_id.clone());
+        self.issue_scoped(
+            user,
+            run_id,
+            node_id.clone(),
+            vec![node_id],
+            labels,
+            max_tokens,
+        )
+        .await
+    }
+
+    pub async fn issue_scoped(
+        &self,
+        user: AuthUser,
+        run_id: String,
+        primary_node_id: String,
+        allowed_node_ids: Vec<String>,
+        node_labels: HashMap<String, String>,
+        max_tokens: u64,
+    ) -> String {
         let mut raw = [0u8; 24];
         rand::rng().fill_bytes(&mut raw);
         let token = format!("rtok_{}", hex::encode(raw));
@@ -73,7 +97,9 @@ impl RunTokenRegistry {
             RunTokenBinding {
                 user,
                 run_id,
-                node_id,
+                node_id: primary_node_id,
+                allowed_node_ids,
+                node_labels,
                 input_tokens: 0,
                 output_tokens: 0,
                 max_tokens,
@@ -299,10 +325,68 @@ async fn execute_mcp_tool(
     state: &McpServerState,
     binding: &RunTokenBinding,
     tool: &str,
-    args: Value,
+    mut args: Value,
 ) -> Result<(String, bool), String> {
     if tool_spec(tool).is_none() {
         return Err(format!("tool not permitted: {tool}"));
+    }
+
+    let requested_node = args
+        .get("node_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if let Some(obj) = args.as_object_mut() {
+        obj.remove("node_id");
+    }
+
+    let target_node_id = match requested_node {
+        Some(nid) => {
+            if !binding
+                .allowed_node_ids
+                .iter()
+                .any(|allowed| allowed == &nid)
+            {
+                let _ = crate::ops::audit::append_audit(
+                    &state.db,
+                    crate::ops::audit::NewAuditEntry {
+                        user_id: Some(binding.user.id),
+                        run_id: Some(&binding.run_id),
+                        node_id: Some(&nid),
+                        tool: Some(tool),
+                        action_hash: None,
+                        approval_id: None,
+                        event_type: "scope_denied",
+                        status: "denied",
+                        summary: "node outside selected conversation/run scope",
+                    },
+                )
+                .await;
+                return Err(format!(
+                    "scope_denied: node '{nid}' is outside the selected scope"
+                ));
+            }
+            nid
+        }
+        None => {
+            if binding.allowed_node_ids.len() == 1 {
+                binding.allowed_node_ids[0].clone()
+            } else {
+                return Err("node_id is required when multiple nodes are in scope".to_string());
+            }
+        }
+    };
+    let target_node_label = binding
+        .node_labels
+        .get(&target_node_id)
+        .cloned()
+        .unwrap_or_else(|| target_node_id.clone());
+
+    let mut step_args = args.clone();
+    if let Some(obj) = step_args.as_object_mut() {
+        obj.insert("nodeId".into(), json!(target_node_id));
+        obj.insert("nodeLabel".into(), json!(target_node_label));
     }
 
     let _ = append_step(
@@ -310,7 +394,7 @@ async fn execute_mcp_tool(
         &binding.run_id,
         "tool_call",
         Some(tool),
-        Some(&args),
+        Some(&step_args),
         None,
         None,
         "ok",
@@ -321,6 +405,8 @@ async fn execute_mcp_tool(
         json!({
             "runId": binding.run_id,
             "type": "tool_call",
+            "nodeId": target_node_id,
+            "nodeLabel": target_node_label,
             "tool": tool,
             "args": args,
         }),
@@ -335,7 +421,7 @@ async fn execute_mcp_tool(
             run_id: Some(&binding.run_id),
             timeout: DEFAULT_ACTION_TIMEOUT,
         },
-        &binding.node_id,
+        &target_node_id,
         tool,
         args.clone(),
     )
@@ -344,14 +430,14 @@ async fn execute_mcp_tool(
 
     match outcome {
         DispatchOutcome::Executed { result, .. } => {
-            let wrapped = wrap_untrusted_output(&binding.node_id, tool, &result);
+            let wrapped = wrap_untrusted_output(&target_node_id, tool, &result);
             let _ = append_step(
                 &state.db,
                 &binding.run_id,
                 "tool_result",
                 Some(tool),
-                None,
-                Some(&json!({"ok": result.ok, "exitCode": result.exit_code, "output": wrapped})),
+                Some(&json!({"nodeId": target_node_id, "nodeLabel": target_node_label})),
+                Some(&json!({"ok": result.ok, "exitCode": result.exit_code, "output": wrapped, "nodeId": target_node_id, "nodeLabel": target_node_label})),
                 None,
                 if result.ok { "ok" } else { "error" },
             )
@@ -361,6 +447,8 @@ async fn execute_mcp_tool(
                 json!({
                     "runId": binding.run_id,
                     "type": "tool_result",
+                    "nodeId": target_node_id,
+                    "nodeLabel": target_node_label,
                     "tool": tool,
                     "ok": result.ok,
                 }),
@@ -388,8 +476,8 @@ async fn execute_mcp_tool(
                 &binding.run_id,
                 "approval_wait",
                 Some(tool),
-                Some(&args),
-                Some(&json!({"actionHash": action_hash, "riskLevel": risk_level, "expiresAt": expires_at})),
+                Some(&step_args),
+                Some(&json!({"actionHash": action_hash, "riskLevel": risk_level, "expiresAt": expires_at, "nodeId": target_node_id, "nodeLabel": target_node_label})),
                 Some(&approval_id),
                 "pending",
             )
@@ -400,8 +488,11 @@ async fn execute_mcp_tool(
                     "runId": binding.run_id,
                     "type": "approval_required",
                     "approvalId": approval_id,
-                    "nodeId": binding.node_id,
+                    "nodeId": target_node_id,
+                    "nodeLabel": target_node_label,
                     "tool": tool,
+                    "args": args,
+                    "actionHash": action_hash,
                     "riskLevel": risk_level,
                     "expiresAt": expires_at,
                 }),
@@ -412,7 +503,7 @@ async fn execute_mcp_tool(
             };
             let payload = crate::ops::push::build_pending_approval_payload(
                 &approval_id,
-                &binding.node_id,
+                &target_node_id,
                 tool,
                 &args,
                 risk_str,
@@ -447,20 +538,31 @@ async fn execute_mcp_tool(
                         "approval_resumed",
                         Some(tool),
                         None,
-                        Some(&json!({"status": notif.status, "reason": notif.reason})),
+                        Some(&json!({"status": notif.status, "reason": notif.reason, "nodeId": target_node_id, "nodeLabel": target_node_label})),
                         Some(&approval_id),
                         &notif.status,
                     )
                     .await;
+                    state.events.publish(
+                        "ops.run",
+                        json!({
+                            "runId": binding.run_id,
+                            "type": "approval_resolved",
+                            "approvalId": approval_id,
+                            "nodeId": target_node_id,
+                            "nodeLabel": target_node_label,
+                            "status": notif.status,
+                        }),
+                    );
                     if let Some(res) = notif.result {
-                        let wrapped = wrap_untrusted_output(&binding.node_id, tool, &res);
+                        let wrapped = wrap_untrusted_output(&target_node_id, tool, &res);
                         let _ = append_step(
                             &state.db,
                             &binding.run_id,
                             "tool_result",
                             Some(tool),
-                            None,
-                            Some(&json!({"ok": res.ok, "exitCode": res.exit_code, "output": wrapped})),
+                            Some(&json!({"nodeId": target_node_id, "nodeLabel": target_node_label})),
+                            Some(&json!({"ok": res.ok, "exitCode": res.exit_code, "output": wrapped, "nodeId": target_node_id, "nodeLabel": target_node_label})),
                             Some(&approval_id),
                             if res.ok { "ok" } else { "error" },
                         )
@@ -608,8 +710,22 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
     schemas
         .into_iter()
         .map(|(name, desc, raw)| {
-            let schema: Value =
+            let mut schema: Value =
                 serde_json::from_str(raw).unwrap_or_else(|_| json!({"type": "object"}));
+            if let Some(obj) = schema.as_object_mut() {
+                let props = obj
+                    .entry("properties")
+                    .or_insert_with(|| json!({}));
+                if let Some(pobj) = props.as_object_mut() {
+                    pobj.insert(
+                        "node_id".to_string(),
+                        json!({
+                            "type": "string",
+                            "description": "Target node_id within the selected scope (required when multiple nodes are in scope)"
+                        }),
+                    );
+                }
+            }
             json!({
                 "name": name,
                 "description": desc,

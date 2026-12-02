@@ -39,6 +39,16 @@ pub fn routes() -> Router<AppState> {
         .route("/api/ops/audit", get(list_audit))
         .route("/api/ops/audit/verify", get(verify_audit))
         .route("/api/ops/audit/anchor", get(audit_anchor))
+        .route(
+            "/api/ops/conversations",
+            get(list_conversations).post(create_conversation),
+        )
+        .route(
+            "/api/ops/conversations/{id}",
+            get(get_conversation)
+                .patch(update_conversation)
+                .delete(delete_conversation),
+        )
         .route("/api/ops/runs", get(list_runs).post(start_run))
         .route("/api/ops/runs/{id}", get(get_run))
         .route("/api/ops/runs/{id}/cancel", post(cancel_run))
@@ -209,7 +219,14 @@ async fn get_run(
         require_node_permission(&state.db, &user, &run.node_id, OpsPerm::Run).await?;
     }
     let steps = runs::list_steps(&state.db, &id).await?;
-    Ok(Json(json!({ "run": run, "steps": steps })))
+    let all_approvals = approvals::list_approvals_for_user(&state.db, &user, None).await?;
+    let run_approvals: Vec<_> = all_approvals
+        .into_iter()
+        .filter(|a| a.run_id.as_deref() == Some(run.id.as_str()))
+        .collect();
+    Ok(Json(
+        json!({ "run": run, "steps": steps, "approvals": run_approvals }),
+    ))
 }
 
 async fn cancel_run(
@@ -332,5 +349,131 @@ async fn push_unsubscribe(
     Json(req): Json<PushUnsubscribeRequest>,
 ) -> AppResult<Json<Value>> {
     push::delete_subscription(&state.db, user.id, &req.endpoint).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateConversationRequest {
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    scope_mode: Option<String>,
+    #[serde(default)]
+    scope_node_ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateConversationRequest {
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    scope_mode: Option<String>,
+    #[serde(default)]
+    scope_node_ids: Option<Vec<String>>,
+}
+
+async fn list_conversations(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> AppResult<Json<Value>> {
+    if !has_any_ops_permission(&state.db, &user, OpsPerm::Run).await? {
+        return Err(AppError::Forbidden("missing ops.run permission"));
+    }
+    let items = runs::list_conversations_for_user(&state.db, user.id).await?;
+    Ok(Json(json!({ "items": items })))
+}
+
+async fn create_conversation(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<CreateConversationRequest>,
+) -> AppResult<Json<Value>> {
+    if !has_any_ops_permission(&state.db, &user, OpsPerm::Run).await? {
+        return Err(AppError::Forbidden("missing ops.run permission"));
+    }
+    let title = req
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("New Ops Chat");
+    let scope_mode = req
+        .scope_mode
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| matches!(*s, "single" | "selected" | "all"))
+        .unwrap_or("all");
+    let scope_node_ids = req.scope_node_ids.unwrap_or_default();
+    let conv =
+        runs::create_conversation(&state.db, user.id, title, scope_mode, &scope_node_ids).await?;
+    Ok(Json(json!({ "conversation": conv })))
+}
+
+async fn get_conversation(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<Value>> {
+    let conv = runs::get_conversation_for_user(&state.db, user.id, &id)
+        .await?
+        .ok_or(AppError::NotFound("conversation not found"))?;
+    let conv_runs = runs::list_runs_for_conversation(&state.db, &conv.id).await?;
+    let all_approvals = approvals::list_approvals_for_user(&state.db, &user, None).await?;
+    let mut runs_json = Vec::with_capacity(conv_runs.len());
+    for r in conv_runs {
+        let steps = runs::list_steps(&state.db, &r.id).await?;
+        let run_approvals: Vec<_> = all_approvals
+            .iter()
+            .filter(|a| a.run_id.as_deref() == Some(r.id.as_str()))
+            .cloned()
+            .collect();
+        runs_json.push(json!({
+            "run": r,
+            "steps": steps,
+            "approvals": run_approvals,
+        }));
+    }
+    Ok(Json(json!({
+        "conversation": conv,
+        "runs": runs_json,
+    })))
+}
+
+async fn update_conversation(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(req): Json<UpdateConversationRequest>,
+) -> AppResult<Json<Value>> {
+    if !has_any_ops_permission(&state.db, &user, OpsPerm::Run).await? {
+        return Err(AppError::Forbidden("missing ops.run permission"));
+    }
+    let scope_mode = req
+        .scope_mode
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| matches!(*s, "single" | "selected" | "all"));
+    let conv = runs::update_conversation(
+        &state.db,
+        user.id,
+        &id,
+        req.title.as_deref(),
+        scope_mode,
+        req.scope_node_ids.as_deref(),
+    )
+    .await?;
+    Ok(Json(json!({ "conversation": conv })))
+}
+
+async fn delete_conversation(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<Value>> {
+    if !runs::delete_conversation(&state.db, user.id, &id).await? {
+        return Err(AppError::NotFound("conversation not found"));
+    }
     Ok(Json(json!({ "ok": true })))
 }

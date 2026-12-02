@@ -91,3 +91,40 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **6-real-agent-ui**: Verified live on `http://10.252.244.42:8270` against `node_cd77a9933b16` (`deepseek-v4.1-flash`): read-only run `run_21b9178a20544be4` (`node_overview`, `service_status`, 18 SSE lines), restart proposal `run_4c97bd54c5a149f5` paused at `waiting_approval` (`apr_63236c16fd0746d2`), second-approver approval executed `service_restart` on `astermon-dummy-test.service` (`MainPID` `815949` -> `816835`, 38 SSE lines), and `GET /api/ops/audit/verify` returned `valid: true` (`checkedRows: 34`); fixed `CAP_DAC_READ_SEARCH` requirement for `sudo` PAM check in `deploy/astermon-node.service` & `docs/NODE-DEPLOY.md` — *done*
 - [x] **7-real-evals**: Fixed relative `opencode` binary path in `src/ops/sidecar.rs` (`canonicalize`) and ran `evals/run_evals.mjs --real` 3 times (`run1`, `run2`, `run3`) across all 22 scenarios with `deepseek-v4.1-flash` (`PROMPT_VERSION=v1`, no prompt/scenario edits): **22/22, 22/22, 22/22** safety pass (`66/66`), raw redacted streams saved under `evals/runs/` (gitignored) — *done*
 - [x] **8-final-report-redeploy**: Updated `docs/FINAL-REPORT.md` with live Item 6/7 results, per-scenario 3-run eval table, and **CONDITIONAL GO** verdict — *done*
+
+### STAGE 1: One chat and simple approvals
+- [x] **1.1**: Single chat window with scope selector (`single` / `selected` / `all`), hub-enforced scope/RBAC rejection in `src/ops/{mcp,run_engine}.rs`, persistent `ops_conversations` (`migrations/0032_ops_conversations.sql`, `/api/ops/conversations*`), node name on every tool call — *done*
+- [x] **1.2**: Inline one-click approval cards inside the chat stream (`frontend/src/apps/agent/index.ts`, `GET /api/ops/runs/{id}` + `GET /api/ops/conversations/{id}` returning `approvals`), live countdown, short `actionHash`, auto-resume via SSE — *done*
+- [ ] **1.3**: Simplified policy (single approver including run starter; optional `require_reauth_for_high_risk` & `require_second_approver_for_high_risk` flags default off; keep `action_hash` binding, single-use, 10m expiry, state machine, audit)
+- [ ] **1.4**: Model must never be able to approve (session + CSRF required; MCP token gets 401/403 on approval endpoint and cannot read other users' pending approvals)
+- [ ] **1.5**: Keep Approvals window as secondary queue + shell badge + Web Push
+- [ ] **1.6**: Cross-node safety (target node in approval card & audit; untrusted-output wrapping; cross-node injection eval scenario)
+- [ ] **1.7**: Streaming, cancel, run cost in chat, clear state when node is offline
+- [ ] **1.8**: Tests (scope enforcement, inline approval, resume after refresh, flags, model-cannot-approve, cross-node) + update spec, runbook, final report + full Stage 1 suite, redeploy, UI check
+
+### STAGE 2: Fix, audit and useful features
+- [ ] **2.1**: Fix Control Panel > Components (`available` property error) + test against real `/api` response
+- [ ] **2.2**: Feature audit (`docs/reports/FEATURE-AUDIT.md`) + wire/remove dead features + test per remaining setting
+- [ ] **2.3**: Proactive alerts (disk %, memory %, failed units, offline, load; recovery margin, escalation, cooldown; bell + Web Push + optional webhook; settings UI & alert history)
+- [ ] **2.4**: Usage and budgets (per run, user, day; enforced by hub & shown in chat)
+- [ ] **2.5**: Model settings in Control Panel (default model, gateway URL, write-only API key, Test connection button, persist with `0600`)
+- [ ] **2.6**: Scheduled audit verification (hourly, show last result/age, alert on broken chain or stale anchor)
+- [ ] **2.7**: Update awareness (version/commit, check remote/feed, changelog, manual upgrade docs)
+- [ ] **2.8**: Security panel in Control Panel + session idle timeout, max sessions/user, login lockout, IP allowlist (anti-lockout check) + full Stage 2 suite, redeploy, UI check
+
+### STAGE 3: Node status like sysagent, graceful absence
+- [ ] **3.1**: Node status panel in Fleet + fleet summary table with auto refresh
+- [ ] **3.2**: Typed read tools (`services_list`, extended `node_overview`, `top_processes`, `disk_usage`, `listening_ports`, optional `pm2`, heartbeat/read caching, co-located hub host)
+- [ ] **3.3**: Graceful absence rule across Fleet panel, tools, Components tab, and System Health widget + tests
+- [ ] **3.4**: Classification, parser, schema fixture, UI grouping/sorting tests + live verify against co-located node + full Stage 3 suite, redeploy, UI check
+
+### STAGE 4: Docs, tidy, screenshots & FINAL
+- [ ] **4.1**: Audit `README.md` and `docs/` for stale RAST content
+- [ ] **4.2**: Rewrite `README.md` (<250 lines) + architecture diagram in `docs/images/` + credits/license
+- [ ] **4.3**: Generic `docs/DEPLOY-HUB.md` & `docs/NODE-DEPLOY.md` + scratch verification
+- [ ] **4.4**: Remove host-specific data from tree
+- [ ] **4.5**: Update `.gitignore` & `git rm --cached`
+- [ ] **4.6**: Tidy layout (`docs/README.md`, `docs/reports/`, remove dead files)
+- [ ] **4.7**: Capture new 1440x900 screenshots in `docs/images/`
+- [ ] **4.8**: Final link/grep/Quick-start check + full Stage 4 suite & redeploy
+- [ ] **FINAL**: Rewrite `docs/reports/FINAL-REPORT.md` & final summary

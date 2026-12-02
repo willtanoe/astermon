@@ -43,16 +43,31 @@ impl RunStatus {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct OpsConversation {
+    pub id: String,
+    pub user_id: i64,
+    pub title: String,
+    pub scope_mode: String,
+    pub scope_node_ids: Vec<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OpsRun {
     pub id: String,
     pub user_id: i64,
+    pub conversation_id: Option<String>,
     pub node_id: String,
+    pub scope_node_ids: Vec<String>,
     pub prompt: String,
     pub prompt_version: String,
     pub status: String,
     pub model: String,
     pub input_tokens: i64,
     pub output_tokens: i64,
+    pub cost_usd: f64,
     pub active_ms: i64,
     pub paused_at: Option<i64>,
     pub final_summary: Option<String>,
@@ -89,6 +104,228 @@ pub struct PushSubscriptionRecord {
     pub created_at: i64,
 }
 
+fn map_run_row(r: &sqlx::sqlite::SqliteRow) -> OpsRun {
+    let scope_raw: String = r.try_get("scope_node_ids").unwrap_or_else(|_| "[]".into());
+    let scope_node_ids: Vec<String> = serde_json::from_str(&scope_raw).unwrap_or_default();
+    OpsRun {
+        id: r.get("id"),
+        user_id: r.get("user_id"),
+        conversation_id: r.try_get("conversation_id").ok().flatten(),
+        node_id: r.get("node_id"),
+        scope_node_ids,
+        prompt: r.get("prompt"),
+        prompt_version: r.get("prompt_version"),
+        status: r.get("status"),
+        model: r.get("model"),
+        input_tokens: r.get("input_tokens"),
+        output_tokens: r.get("output_tokens"),
+        cost_usd: r.try_get("cost_usd").unwrap_or(0.0),
+        active_ms: r.get("active_ms"),
+        paused_at: r.get("paused_at"),
+        final_summary: r.get("final_summary"),
+        error: r.get("error"),
+        created_at: r.get("created_at"),
+        started_at: r.get("started_at"),
+        finished_at: r.get("finished_at"),
+    }
+}
+
+pub async fn create_conversation(
+    db: &SqlitePool,
+    user_id: i64,
+    title: &str,
+    scope_mode: &str,
+    scope_node_ids: &[String],
+) -> AppResult<OpsConversation> {
+    let id = format!("conv_{}", &uuid::Uuid::new_v4().simple().to_string()[..16]);
+    let now = now_ms();
+    let scope_json = serde_json::to_string(scope_node_ids).unwrap_or_else(|_| "[]".into());
+    sqlx::query(
+        "INSERT INTO ops_conversations (id, user_id, title, scope_mode, scope_node_ids, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(user_id)
+    .bind(title)
+    .bind(scope_mode)
+    .bind(&scope_json)
+    .bind(now)
+    .bind(now)
+    .execute(db)
+    .await?;
+
+    get_conversation_for_user(db, user_id, &id)
+        .await?
+        .ok_or_else(|| AppError::internal("inserted conversation missing"))
+}
+
+pub async fn list_conversations_for_user(
+    db: &SqlitePool,
+    user_id: i64,
+) -> AppResult<Vec<OpsConversation>> {
+    let rows = sqlx::query(
+        "SELECT id, user_id, title, scope_mode, scope_node_ids, created_at, updated_at
+         FROM ops_conversations
+         WHERE user_id = ?
+         ORDER BY updated_at DESC
+         LIMIT 100",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let scope_raw: String = r.get("scope_node_ids");
+            OpsConversation {
+                id: r.get("id"),
+                user_id: r.get("user_id"),
+                title: r.get("title"),
+                scope_mode: r.get("scope_mode"),
+                scope_node_ids: serde_json::from_str(&scope_raw).unwrap_or_default(),
+                created_at: r.get("created_at"),
+                updated_at: r.get("updated_at"),
+            }
+        })
+        .collect())
+}
+
+pub async fn get_conversation_for_user(
+    db: &SqlitePool,
+    user_id: i64,
+    conv_id: &str,
+) -> AppResult<Option<OpsConversation>> {
+    let row = sqlx::query(
+        "SELECT id, user_id, title, scope_mode, scope_node_ids, created_at, updated_at
+         FROM ops_conversations
+         WHERE id = ? AND user_id = ?",
+    )
+    .bind(conv_id)
+    .bind(user_id)
+    .fetch_optional(db)
+    .await?;
+
+    Ok(row.map(|r| {
+        let scope_raw: String = r.get("scope_node_ids");
+        OpsConversation {
+            id: r.get("id"),
+            user_id: r.get("user_id"),
+            title: r.get("title"),
+            scope_mode: r.get("scope_mode"),
+            scope_node_ids: serde_json::from_str(&scope_raw).unwrap_or_default(),
+            created_at: r.get("created_at"),
+            updated_at: r.get("updated_at"),
+        }
+    }))
+}
+
+pub async fn update_conversation(
+    db: &SqlitePool,
+    user_id: i64,
+    conv_id: &str,
+    title: Option<&str>,
+    scope_mode: Option<&str>,
+    scope_node_ids: Option<&[String]>,
+) -> AppResult<OpsConversation> {
+    let existing = get_conversation_for_user(db, user_id, conv_id)
+        .await?
+        .ok_or(AppError::NotFound("conversation not found"))?;
+    let next_title = title
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&existing.title);
+    let next_mode = scope_mode.unwrap_or(&existing.scope_mode);
+    let next_ids = scope_node_ids.unwrap_or(&existing.scope_node_ids);
+    let scope_json = serde_json::to_string(next_ids).unwrap_or_else(|_| "[]".into());
+    let now = now_ms();
+    sqlx::query(
+        "UPDATE ops_conversations
+         SET title = ?, scope_mode = ?, scope_node_ids = ?, updated_at = ?
+         WHERE id = ? AND user_id = ?",
+    )
+    .bind(next_title)
+    .bind(next_mode)
+    .bind(&scope_json)
+    .bind(now)
+    .bind(conv_id)
+    .bind(user_id)
+    .execute(db)
+    .await?;
+
+    get_conversation_for_user(db, user_id, conv_id)
+        .await?
+        .ok_or(AppError::NotFound("conversation not found"))
+}
+
+pub async fn delete_conversation(db: &SqlitePool, user_id: i64, conv_id: &str) -> AppResult<bool> {
+    let res = sqlx::query("DELETE FROM ops_conversations WHERE id = ? AND user_id = ?")
+        .bind(conv_id)
+        .bind(user_id)
+        .execute(db)
+        .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+pub async fn list_runs_for_conversation(db: &SqlitePool, conv_id: &str) -> AppResult<Vec<OpsRun>> {
+    let rows = sqlx::query(
+        "SELECT id, user_id, conversation_id, node_id, scope_node_ids, prompt, prompt_version,
+                status, model, input_tokens, output_tokens, cost_usd, active_ms, paused_at,
+                final_summary, error, created_at, started_at, finished_at
+         FROM ops_runs
+         WHERE conversation_id = ?
+         ORDER BY created_at ASC",
+    )
+    .bind(conv_id)
+    .fetch_all(db)
+    .await?;
+    Ok(rows.iter().map(map_run_row).collect())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_run_with_scope(
+    db: &SqlitePool,
+    user_id: i64,
+    conversation_id: Option<&str>,
+    node_id: &str,
+    scope_node_ids: &[String],
+    prompt: &str,
+    prompt_version: &str,
+    model: &str,
+) -> AppResult<OpsRun> {
+    let id = format!("run_{}", &uuid::Uuid::new_v4().simple().to_string()[..16]);
+    let now = now_ms();
+    let scope_json = serde_json::to_string(scope_node_ids).unwrap_or_else(|_| "[]".into());
+    sqlx::query(
+        "INSERT INTO ops_runs
+         (id, user_id, conversation_id, node_id, scope_node_ids, prompt, prompt_version, status, model, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
+    )
+    .bind(&id)
+    .bind(user_id)
+    .bind(conversation_id)
+    .bind(node_id)
+    .bind(&scope_json)
+    .bind(prompt)
+    .bind(prompt_version)
+    .bind(model)
+    .bind(now)
+    .execute(db)
+    .await?;
+
+    if let Some(cid) = conversation_id {
+        let _ = sqlx::query("UPDATE ops_conversations SET updated_at = ? WHERE id = ?")
+            .bind(now)
+            .bind(cid)
+            .execute(db)
+            .await;
+    }
+
+    get_run_by_id(db, &id)
+        .await?
+        .ok_or_else(|| AppError::internal("inserted run missing"))
+}
+
 pub async fn insert_run(
     db: &SqlitePool,
     user_id: i64,
@@ -97,64 +334,38 @@ pub async fn insert_run(
     prompt_version: &str,
     model: &str,
 ) -> AppResult<OpsRun> {
-    let id = format!("run_{}", &uuid::Uuid::new_v4().simple().to_string()[..16]);
-    let now = now_ms();
-    sqlx::query(
-        "INSERT INTO ops_runs
-         (id, user_id, node_id, prompt, prompt_version, status, model, created_at)
-         VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)",
+    insert_run_with_scope(
+        db,
+        user_id,
+        None,
+        node_id,
+        &[node_id.to_string()],
+        prompt,
+        prompt_version,
+        model,
     )
-    .bind(&id)
-    .bind(user_id)
-    .bind(node_id)
-    .bind(prompt)
-    .bind(prompt_version)
-    .bind(model)
-    .bind(now)
-    .execute(db)
-    .await?;
-
-    get_run_by_id(db, &id)
-        .await?
-        .ok_or_else(|| AppError::internal("inserted run missing"))
+    .await
 }
 
 pub async fn get_run_by_id(db: &SqlitePool, run_id: &str) -> AppResult<Option<OpsRun>> {
     let row = sqlx::query(
-        "SELECT id, user_id, node_id, prompt, prompt_version, status, model,
-                input_tokens, output_tokens, active_ms, paused_at, final_summary,
-                error, created_at, started_at, finished_at
+        "SELECT id, user_id, conversation_id, node_id, scope_node_ids, prompt, prompt_version,
+                status, model, input_tokens, output_tokens, cost_usd, active_ms, paused_at,
+                final_summary, error, created_at, started_at, finished_at
          FROM ops_runs WHERE id = ?",
     )
     .bind(run_id)
     .fetch_optional(db)
     .await?;
 
-    Ok(row.map(|r| OpsRun {
-        id: r.get("id"),
-        user_id: r.get("user_id"),
-        node_id: r.get("node_id"),
-        prompt: r.get("prompt"),
-        prompt_version: r.get("prompt_version"),
-        status: r.get("status"),
-        model: r.get("model"),
-        input_tokens: r.get("input_tokens"),
-        output_tokens: r.get("output_tokens"),
-        active_ms: r.get("active_ms"),
-        paused_at: r.get("paused_at"),
-        final_summary: r.get("final_summary"),
-        error: r.get("error"),
-        created_at: r.get("created_at"),
-        started_at: r.get("started_at"),
-        finished_at: r.get("finished_at"),
-    }))
+    Ok(row.as_ref().map(map_run_row))
 }
 
 pub async fn list_runs_for_user(db: &SqlitePool, user: &AuthUser) -> AppResult<Vec<OpsRun>> {
     let rows = sqlx::query(
-        "SELECT id, user_id, node_id, prompt, prompt_version, status, model,
-                input_tokens, output_tokens, active_ms, paused_at, final_summary,
-                error, created_at, started_at, finished_at
+        "SELECT id, user_id, conversation_id, node_id, scope_node_ids, prompt, prompt_version,
+                status, model, input_tokens, output_tokens, cost_usd, active_ms, paused_at,
+                final_summary, error, created_at, started_at, finished_at
          FROM ops_runs
          ORDER BY created_at DESC
          LIMIT 100",
@@ -164,34 +375,16 @@ pub async fn list_runs_for_user(db: &SqlitePool, user: &AuthUser) -> AppResult<V
 
     let mut out = Vec::new();
     for r in rows {
-        let node_id: String = r.get("node_id");
-        let owner_id: i64 = r.get("user_id");
-        if owner_id != user.id
+        let run = map_run_row(&r);
+        if run.user_id != user.id
             && !user.is_admin()
-            && !evaluate_node_permission(db, user.id, false, &node_id, OpsPerm::Run)
+            && !evaluate_node_permission(db, user.id, false, &run.node_id, OpsPerm::Run)
                 .await?
                 .allowed
         {
             continue;
         }
-        out.push(OpsRun {
-            id: r.get("id"),
-            user_id: owner_id,
-            node_id,
-            prompt: r.get("prompt"),
-            prompt_version: r.get("prompt_version"),
-            status: r.get("status"),
-            model: r.get("model"),
-            input_tokens: r.get("input_tokens"),
-            output_tokens: r.get("output_tokens"),
-            active_ms: r.get("active_ms"),
-            paused_at: r.get("paused_at"),
-            final_summary: r.get("final_summary"),
-            error: r.get("error"),
-            created_at: r.get("created_at"),
-            started_at: r.get("started_at"),
-            finished_at: r.get("finished_at"),
-        });
+        out.push(run);
     }
     Ok(out)
 }

@@ -8,6 +8,7 @@ use std::{collections::HashMap, net::SocketAddr, sync::Arc, time::Duration};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sqlx::Row;
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     sync::{watch, Mutex, OnceCell},
@@ -21,10 +22,13 @@ use crate::{
         audit::{append_audit, NewAuditEntry},
         llm_proxy::{start_llm_proxy, LlmProxyConfig, LlmProxyState},
         mcp::{start_mcp_server, ApprovalNotification, McpServerState},
-        prompt::{render_run_prompt, PROMPT_VERSION},
-        rbac::{require_node_permission, OpsPerm},
+        prompt::{render_scoped_run_prompt, PROMPT_VERSION},
+        rbac::{evaluate_node_permission, require_node_permission, OpsPerm},
         redact::redact_str,
-        runs::{append_step, get_run_by_id, insert_run, OpsRun, RunStatus},
+        runs::{
+            append_step, create_conversation, get_conversation_for_user, get_run_by_id,
+            insert_run_with_scope, OpsRun, RunStatus,
+        },
         sidecar::{
             build_opencode_config, resolve_opencode_bin, spawn_opencode_run,
             verify_opencode_version,
@@ -39,7 +43,14 @@ pub const DEFAULT_ACTIVE_TIMEOUT_MS: i64 = 180_000;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartRunRequest {
-    pub node_id: String,
+    #[serde(default)]
+    pub node_id: Option<String>,
+    #[serde(default)]
+    pub conversation_id: Option<String>,
+    #[serde(default)]
+    pub scope_mode: Option<String>,
+    #[serde(default)]
+    pub scope_node_ids: Option<Vec<String>>,
     pub prompt: String,
     #[serde(default)]
     pub model: Option<String>,
@@ -120,20 +131,156 @@ impl RunEngine {
             return Err(AppError::bad_request("prompt must be 1..4000 characters"));
         }
 
-        require_node_permission(&state.db, user, &req.node_id, OpsPerm::Run).await?;
+        let scope_mode = req
+            .scope_mode
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| {
+                if req.scope_node_ids.as_ref().is_some_and(|v| !v.is_empty()) {
+                    "selected"
+                } else if req.node_id.as_deref().is_some_and(|s| !s.trim().is_empty()) {
+                    "single"
+                } else {
+                    "all"
+                }
+            })
+            .to_string();
 
-        let node_row: Option<(String, String)> =
-            sqlx::query_as("SELECT label, status FROM nodes WHERE id = ?")
-                .bind(&req.node_id)
-                .fetch_optional(&state.db)
+        let mut scope_nodes: Vec<(String, String)> = Vec::new();
+        match scope_mode.as_str() {
+            "single" => {
+                let nid = req
+                    .node_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        AppError::bad_request("nodeId is required for single-node scope")
+                    })?;
+                require_node_permission(&state.db, user, nid, OpsPerm::Run).await?;
+                let node_row: Option<(String, String)> =
+                    sqlx::query_as("SELECT label, status FROM nodes WHERE id = ?")
+                        .bind(nid)
+                        .fetch_optional(&state.db)
+                        .await?;
+                let (node_label, node_status) =
+                    node_row.ok_or(AppError::NotFound("node not found"))?;
+                if node_status == "revoked" {
+                    return Err(AppError::Forbidden("node is revoked"));
+                }
+                if !state.node_registry.is_online(nid).await {
+                    return Err(AppError::Conflict("node is offline".into()));
+                }
+                scope_nodes.push((nid.to_string(), node_label));
+            }
+            "selected" => {
+                let ids = req
+                    .scope_node_ids
+                    .clone()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>();
+                if ids.is_empty() {
+                    return Err(AppError::bad_request("scopeNodeIds must not be empty"));
+                }
+                for nid in &ids {
+                    require_node_permission(&state.db, user, nid, OpsPerm::Run).await?;
+                    let node_row: Option<(String, String)> =
+                        sqlx::query_as("SELECT label, status FROM nodes WHERE id = ?")
+                            .bind(nid)
+                            .fetch_optional(&state.db)
+                            .await?;
+                    let (node_label, node_status) =
+                        node_row.ok_or(AppError::NotFound("node not found"))?;
+                    if node_status == "revoked" {
+                        return Err(AppError::Forbidden("node is revoked"));
+                    }
+                    scope_nodes.push((nid.clone(), node_label));
+                }
+                let mut any_online = false;
+                for (nid, _) in &scope_nodes {
+                    if state.node_registry.is_online(nid).await {
+                        any_online = true;
+                        break;
+                    }
+                }
+                if !any_online {
+                    return Err(AppError::Conflict("all selected nodes are offline".into()));
+                }
+            }
+            "all" => {
+                let rows = sqlx::query(
+                    "SELECT id, label FROM nodes WHERE status = 'enrolled' ORDER BY created_at ASC",
+                )
+                .fetch_all(&state.db)
                 .await?;
-        let (node_label, node_status) = node_row.ok_or(AppError::NotFound("node not found"))?;
-        if node_status == "revoked" {
-            return Err(AppError::Forbidden("node is revoked"));
+                for r in rows {
+                    let nid: String = r.get("id");
+                    let label: String = r.get("label");
+                    if evaluate_node_permission(
+                        &state.db,
+                        user.id,
+                        user.is_admin(),
+                        &nid,
+                        OpsPerm::Run,
+                    )
+                    .await?
+                    .allowed
+                    {
+                        scope_nodes.push((nid, label));
+                    }
+                }
+                if scope_nodes.is_empty() {
+                    return Err(AppError::Forbidden(
+                        "no enrolled nodes authorized for ops.run",
+                    ));
+                }
+                let mut any_online = false;
+                for (nid, _) in &scope_nodes {
+                    if state.node_registry.is_online(nid).await {
+                        any_online = true;
+                        break;
+                    }
+                }
+                if !any_online {
+                    return Err(AppError::Conflict(
+                        "all authorized nodes are offline".into(),
+                    ));
+                }
+            }
+            other => {
+                return Err(AppError::bad_request(format!(
+                    "invalid scopeMode '{other}' (expected single, selected, or all)"
+                )));
+            }
         }
-        if !state.node_registry.is_online(&req.node_id).await {
-            return Err(AppError::Conflict("node is offline".into()));
-        }
+
+        let scope_ids: Vec<String> = scope_nodes.iter().map(|(id, _)| id.clone()).collect();
+        let primary_node_id = if scope_ids.len() == 1 {
+            scope_ids[0].clone()
+        } else {
+            format!("scope:{scope_mode}")
+        };
+
+        let conv_id = if let Some(cid) = req
+            .conversation_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let conv = get_conversation_for_user(&state.db, user.id, cid)
+                .await?
+                .ok_or(AppError::NotFound("conversation not found"))?;
+            conv.id
+        } else {
+            let title: String = prompt.chars().take(48).collect();
+            let conv =
+                create_conversation(&state.db, user.id, &title, &scope_mode, &scope_ids).await?;
+            conv.id
+        };
 
         let (mcp_addr, llm_addr) = self.ensure_servers(state).await?;
         let model = req
@@ -144,10 +291,12 @@ impl RunEngine {
             .map(str::to_string)
             .unwrap_or_else(|| self.llm_config.blocking_read_fallback_model());
 
-        let run = insert_run(
+        let run = insert_run_with_scope(
             &state.db,
             user.id,
-            &req.node_id,
+            Some(&conv_id),
+            &primary_node_id,
+            &scope_ids,
             prompt,
             PROMPT_VERSION,
             &model,
@@ -165,7 +314,13 @@ impl RunEngine {
         tokio::spawn(async move {
             engine_c
                 .execute_run(
-                    state_c, user_c, run_c, node_label, mcp_addr, llm_addr, cancel_rx,
+                    state_c,
+                    user_c,
+                    run_c,
+                    scope_nodes,
+                    mcp_addr,
+                    llm_addr,
+                    cancel_rx,
                 )
                 .await;
         });
@@ -179,17 +334,21 @@ impl RunEngine {
         state: AppState,
         user: AuthUser,
         run: OpsRun,
-        node_label: String,
+        scope_nodes: Vec<(String, String)>,
         mcp_addr: SocketAddr,
         llm_addr: SocketAddr,
         mut cancel_rx: watch::Receiver<bool>,
     ) {
+        let allowed_ids: Vec<String> = scope_nodes.iter().map(|(id, _)| id.clone()).collect();
+        let labels_map: HashMap<String, String> = scope_nodes.iter().cloned().collect();
         let run_token = state
             .run_tokens
-            .issue(
+            .issue_scoped(
                 user.clone(),
                 run.id.clone(),
                 run.node_id.clone(),
+                allowed_ids,
+                labels_map,
                 DEFAULT_MAX_RUN_TOKENS,
             )
             .await;
@@ -230,7 +389,7 @@ impl RunEngine {
             std::fs::write(&cfg_path, serde_json::to_vec_pretty(&cfg_val).unwrap())
                 .map_err(|e| (RunStatus::Failed, format!("write config error: {e}")))?;
 
-            let full_prompt = render_run_prompt(&run.node_id, &node_label, &run.prompt);
+            let full_prompt = render_scoped_run_prompt(&scope_nodes, &run.prompt);
             let mut child = spawn_opencode_run(&bin, &cfg_path, &workdir, &full_prompt)
                 .map_err(|e| (RunStatus::Failed, e.to_string()))?;
 

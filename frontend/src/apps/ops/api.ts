@@ -41,16 +41,29 @@ export interface OpsApproval {
   consumedAt: number | null;
 }
 
+export interface OpsConversation {
+  id: string;
+  userId: number;
+  title: string;
+  scopeMode: "single" | "selected" | "all" | string;
+  scopeNodeIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface OpsRun {
   id: string;
   userId: number;
+  conversationId?: string | null;
   nodeId: string;
+  scopeNodeIds?: string[];
   prompt: string;
   promptVersion: string;
   status: string;
   model: string;
   inputTokens: number;
   outputTokens: number;
+  costUsd?: number;
   activeMs: number;
   pausedAt: number | null;
   finalSummary: string | null;
@@ -58,6 +71,12 @@ export interface OpsRun {
   createdAt: number;
   startedAt: number | null;
   finishedAt: number | null;
+}
+
+export interface ConversationRunBundle {
+  run: OpsRun;
+  steps: OpsStep[];
+  approvals: OpsApproval[];
 }
 
 export interface OpsStep {
@@ -161,13 +180,66 @@ export async function listRuns(api: ApiClient): Promise<OpsRun[]> {
   return res.items ?? [];
 }
 
-export async function getRunDetail(api: ApiClient, runId: string): Promise<{ run: OpsRun; steps: OpsStep[] }> {
+export async function getRunDetail(
+  api: ApiClient,
+  runId: string,
+): Promise<{ run: OpsRun; steps: OpsStep[]; approvals?: OpsApproval[] }> {
   return api.get(`/api/ops/runs/${encodeURIComponent(runId)}`);
 }
 
 export async function startOpsRun(api: ApiClient, nodeId: string, prompt: string): Promise<OpsRun> {
   const res = await api.post<{ run: OpsRun }>("/api/ops/runs", { nodeId, prompt });
   return res.run;
+}
+
+export async function startScopedOpsRun(
+  api: ApiClient,
+  payload: {
+    conversationId?: string;
+    nodeId?: string;
+    scopeMode: "single" | "selected" | "all";
+    scopeNodeIds?: string[];
+    prompt: string;
+  },
+): Promise<OpsRun> {
+  const res = await api.post<{ run: OpsRun }>("/api/ops/runs", payload);
+  return res.run;
+}
+
+export async function listConversations(api: ApiClient): Promise<OpsConversation[]> {
+  const res = await api.get<{ items: OpsConversation[] }>("/api/ops/conversations");
+  return res.items ?? [];
+}
+
+export async function createConversation(
+  api: ApiClient,
+  payload: { title?: string; scopeMode?: string; scopeNodeIds?: string[] },
+): Promise<OpsConversation> {
+  const res = await api.post<{ conversation: OpsConversation }>("/api/ops/conversations", payload);
+  return res.conversation;
+}
+
+export async function getConversation(
+  api: ApiClient,
+  convId: string,
+): Promise<{ conversation: OpsConversation; runs: ConversationRunBundle[] }> {
+  return api.get(`/api/ops/conversations/${encodeURIComponent(convId)}`);
+}
+
+export async function updateConversation(
+  api: ApiClient,
+  convId: string,
+  payload: { title?: string; scopeMode?: string; scopeNodeIds?: string[] },
+): Promise<OpsConversation> {
+  const res = await api.patch<{ conversation: OpsConversation }>(
+    `/api/ops/conversations/${encodeURIComponent(convId)}`,
+    payload,
+  );
+  return res.conversation;
+}
+
+export async function deleteConversation(api: ApiClient, convId: string): Promise<void> {
+  await api.del(`/api/ops/conversations/${encodeURIComponent(convId)}`);
 }
 
 export async function cancelOpsRun(api: ApiClient, runId: string): Promise<OpsRun> {
