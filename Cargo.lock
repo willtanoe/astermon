@@ -178,6 +178,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "astermon-node"
+version = "0.10.0"
+dependencies = [
+ "astermon-proto",
+ "base64 0.22.1",
+ "clap",
+ "ed25519-dalek",
+ "futures",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-tungstenite",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "astermon-proto"
 version = "0.10.0"
 dependencies = [

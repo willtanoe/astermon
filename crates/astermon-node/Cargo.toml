@@ -1,0 +1,25 @@
+[package]
+name = "astermon-node"
+version = "0.10.0"
+edition = "2021"
+description = "Outward-only, typed-tool node agent for Astermon"
+
+[[bin]]
+name = "astermon-node"
+path = "src/main.rs"
+
+[dependencies]
+astermon-proto = { path = "../astermon-proto" }
+base64 = "0.22"
+clap = { version = "4.6", features = ["derive", "env"] }
+ed25519-dalek = "3.0.0"
+futures = "0.3"
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "fs", "io-util", "sync", "time", "signal", "process"] }
+tokio-tungstenite = "0.29.0"
+toml = "0.9"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }

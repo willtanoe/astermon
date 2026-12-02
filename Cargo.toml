@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/astermon-proto"]
+members = [".", "crates/astermon-proto", "crates/astermon-node"]
 
 [package]
 name = "astermon"
