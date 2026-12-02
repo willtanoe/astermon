@@ -48,7 +48,7 @@ pub const REMOVABLE_APPS: &[&str] = &["agent"];
 
 /// Removable apps that start uninstalled until enabled (listed in
 /// [`ADDED_APPS_SETTING`] then).
-pub const OPTIONAL_APPS: &[&str] = &["agent"];
+pub const OPTIONAL_APPS: &[&str] = &[];
 
 const REMOVED_APPS_SETTING: &str = "apps.removed";
 const ADDED_APPS_SETTING: &str = "apps.added";
@@ -457,9 +457,21 @@ pub async fn app_access(pool: &SqlitePool, user: &AuthUser, app_id: &str) -> App
                 fallback: "explicit".into(),
             }
         } else {
+            let allowed = if app_id == "agent" {
+                app_default_allowed(app_id)
+                    || crate::ops::rbac::has_any_ops_permission(
+                        pool,
+                        user,
+                        crate::ops::rbac::OpsPerm::Run,
+                    )
+                    .await
+                    .unwrap_or(false)
+            } else {
+                app_default_allowed(app_id)
+            };
             AppAccess {
                 app_id: app_id.to_string(),
-                allowed: app_default_allowed(app_id),
+                allowed,
                 read_only: app_default_read_only(app_id),
                 sources,
                 fallback: "default".into(),
@@ -797,5 +809,55 @@ mod tests {
         assert!(app_always_allowed("controlpanel"));
         assert!(!app_always_allowed("monitor"));
         assert!(!APP_IDS.contains(&"admin"));
+    }
+
+    #[tokio::test]
+    async fn agent_enabled_by_default_and_allowed_for_ops_run_and_toggleable() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = crate::config::Config::from_parts(None, Default::default(), |_| None).unwrap();
+        cfg.data_dir = dir.path().to_path_buf();
+        let pool = crate::db::init(&cfg).await.unwrap();
+        assert!(app_installed(&pool, "agent").await);
+
+        let pw = crate::auth::password::hash_password("user-pass-123").unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role, created_at, updated_at)
+             VALUES (10, 'opuser', ?, 'user', 1, 1)",
+        )
+        .bind(pw)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let opuser = AuthUser {
+            id: 10,
+            username: "opuser".into(),
+            display_name: "Op".into(),
+            role: crate::auth::Role::User,
+            session_id: "s10".into(),
+            quota_bytes: 0,
+            must_change_password: false,
+        };
+        assert!(!app_access(&pool, &opuser, "agent").await.unwrap().allowed);
+
+        crate::ops::rbac::set_node_scope(
+            &pool,
+            "user",
+            10,
+            "node-1",
+            crate::ops::rbac::OpsPerm::Run,
+            "allow",
+        )
+        .await
+        .unwrap();
+        bump_generation();
+        assert!(app_access(&pool, &opuser, "agent").await.unwrap().allowed);
+
+        assert!(set_app_installed(&pool, "agent", false).await.unwrap());
+        assert!(!app_installed(&pool, "agent").await);
+        assert!(!app_access(&pool, &opuser, "agent").await.unwrap().allowed);
+
+        assert!(set_app_installed(&pool, "agent", true).await.unwrap());
+        assert!(app_installed(&pool, "agent").await);
+        assert!(app_access(&pool, &opuser, "agent").await.unwrap().allowed);
     }
 }

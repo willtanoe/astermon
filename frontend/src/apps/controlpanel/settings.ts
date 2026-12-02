@@ -73,6 +73,21 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
     required: true,
     hint: "Older audit entries are pruned automatically. 1–3650 days.",
   });
+  const agentToggle = h("input", {
+    type: "checkbox",
+    checked: settings.agentEnabled !== false,
+  });
+  const agentToggleControl = h(
+    "label",
+    { class: "row", style: "gap: 8px; align-items: center; cursor: pointer;" },
+    agentToggle,
+    h("span", {}, "Enable Ops Agent (agent) for users with ops.run"),
+  );
+  const agentField = formField({
+    label: "Ops Agent availability",
+    control: agentToggleControl,
+    hint: "Enabled by default. Unchecking hides the Agent app and closes its API for all users.",
+  });
   const alert = h("div", { class: "banner banner-error", hidden: true, role: "alert" });
   const savedNote = h("span", { class: "saved-note small", ariaLive: "polite" });
   const saveButton = h("button", { class: "btn btn-primary", type: "button" }, iconSvg("check", 16), "Save settings");
@@ -81,16 +96,18 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
     siteName: settings.siteName,
     loginMessage: settings.loginMessage,
     auditRetentionDays: settings.auditRetentionDays,
+    agentEnabled: settings.agentEnabled !== false,
   };
   const isDirty = (): boolean =>
     siteName.value.trim() !== snapshot.siteName ||
     loginMessage.value.trim() !== snapshot.loginMessage ||
-    Number(auditDays.value) !== snapshot.auditRetentionDays;
+    Number(auditDays.value) !== snapshot.auditRetentionDays ||
+    agentToggle.checked !== snapshot.agentEnabled;
   const refreshDirty = (): void => {
     saveButton.disabled = !isDirty();
     resetButton.disabled = !isDirty();
   };
-  [siteName, loginMessage, auditDays].forEach((input) => {
+  [siteName, loginMessage, auditDays, agentToggle].forEach((input) => {
     input.addEventListener("input", refreshDirty);
     input.addEventListener("change", refreshDirty);
   });
@@ -100,6 +117,7 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
     siteName.value = snapshot.siteName;
     loginMessage.value = snapshot.loginMessage;
     auditDays.value = String(snapshot.auditRetentionDays);
+    agentToggle.checked = snapshot.agentEnabled;
     alert.hidden = true;
     refreshDirty();
   });
@@ -132,11 +150,13 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
           siteName: siteName.value.trim(),
           loginMessage: loginMessage.value.trim(),
           auditRetentionDays: auditValue,
+          agentEnabled: agentToggle.checked,
         });
         snapshot = {
           siteName: updated.siteName,
           loginMessage: updated.loginMessage,
           auditRetentionDays: updated.auditRetentionDays,
+          agentEnabled: updated.agentEnabled !== false,
         };
         ctx.store.patch({ siteName: updated.siteName, loginMessage: updated.loginMessage });
         savedNote.textContent = "Saved";
@@ -163,10 +183,12 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
       siteName: fresh.siteName,
       loginMessage: fresh.loginMessage,
       auditRetentionDays: fresh.auditRetentionDays,
+      agentEnabled: fresh.agentEnabled !== false,
     };
     siteName.value = fresh.siteName;
     loginMessage.value = fresh.loginMessage;
     auditDays.value = String(fresh.auditRetentionDays);
+    agentToggle.checked = fresh.agentEnabled !== false;
     ctx.store.patch({ siteName: fresh.siteName, loginMessage: fresh.loginMessage });
     conflictHost.hidden = true;
     alert.hidden = true;
@@ -217,6 +239,7 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
       siteNameField.el,
       loginMessageField.el,
       auditField.el,
+      agentField.el,
       alert,
       h("div", { class: "row wrap form-actions" }, saveButton, resetButton, savedNote),
     ],

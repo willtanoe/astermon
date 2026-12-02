@@ -132,3 +132,23 @@ test("Ask AI dead UI and ask-ai.ts module are completely removed", () => {
   assert.equal(logsSrc.includes("askAi"), false);
   assert.equal(monSrc.includes("askAi"), false);
 });
+
+test("Agent app is enabled by default in registry and gated by installed/allowed flags", async () => {
+  const { isAppAllowed, appsForPermissions } = await import("../src/apps/registry.ts");
+  const permsAllowed = {
+    apps: {
+      agent: { allowed: true, readOnly: false, label: "AI Agent", installed: true },
+    },
+    groups: [],
+  };
+  assert.equal(isAppAllowed("agent", permsAllowed, false), true);
+  assert.equal(appsForPermissions(permsAllowed, false).some((a) => a.id === "agent"), true);
+
+  const permsDisabled = {
+    apps: {
+      agent: { allowed: false, readOnly: false, label: "AI Agent", installed: false },
+    },
+    groups: [],
+  };
+  assert.equal(isAppAllowed("agent", permsDisabled, true), false);
+});

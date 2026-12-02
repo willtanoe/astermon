@@ -371,6 +371,7 @@ export interface Settings {
   siteName: string;
   loginMessage: string;
   auditRetentionDays: number;
+  agentEnabled?: boolean;
   config: {
     bind: string;
     publicUrl: string | null;

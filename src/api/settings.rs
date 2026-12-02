@@ -26,6 +26,7 @@ pub struct SettingsDto {
     pub site_name: String,
     pub login_message: String,
     pub audit_retention_days: i64,
+    pub agent_enabled: bool,
     pub config: Value,
 }
 
@@ -46,11 +47,13 @@ pub async fn get_settings(
         .await
         .parse()
         .unwrap_or(90);
+    let agent_enabled = crate::access::app_installed(&state.db, "agent").await;
 
     Ok(Json(SettingsDto {
         site_name,
         login_message,
         audit_retention_days,
+        agent_enabled,
         config: json!({
             "bind": state.config.bind.to_string(),
             "publicUrl": state.config.public_url,
@@ -71,6 +74,7 @@ pub struct UpdateSettingsRequest {
     pub site_name: Option<String>,
     pub login_message: Option<String>,
     pub audit_retention_days: Option<i64>,
+    pub agent_enabled: Option<bool>,
 }
 
 /// PATCH /api/settings
@@ -105,6 +109,20 @@ pub async fn update_settings(
         }
         db::set_setting(&state.db, "auditRetentionDays", &days.to_string()).await?;
         changed.push("auditRetentionDays");
+    }
+    if let Some(enabled) = body.agent_enabled {
+        if crate::access::set_app_installed(&state.db, "agent", enabled).await? {
+            changed.push("agentEnabled");
+            let reason = if enabled {
+                "app_installed"
+            } else {
+                "app_uninstalled"
+            };
+            state.events.publish(
+                "access.changed",
+                json!({ "appId": "agent", "reason": reason }),
+            );
+        }
     }
     state
         .events
