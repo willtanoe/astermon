@@ -2370,18 +2370,10 @@ async fn app_level_policy_is_locked_across_cleanup() {
     let bob = server.login("bob", "Bob-Password-123!").await;
     let carol = server.login("carol", "Carol-Password-123!").await;
 
-    // 1. Admin effective access: all installed apps allowed, not read-only.
+    // 1. Admin effective access: all installed apps (including agent, enabled by default) allowed, not read-only.
     let admin_access = effective_access_for(&server, &admin, admin.user_id).await;
     for row in admin_access["apps"].as_array().unwrap() {
-        if row["appId"] == "agent" {
-            assert_eq!(
-                row["allowed"], false,
-                "uninstalled app {} must be closed",
-                row["appId"]
-            );
-        } else {
-            assert_eq!(row["allowed"], true, "admin must allow {}", row["appId"]);
-        }
+        assert_eq!(row["allowed"], true, "admin must allow {}", row["appId"]);
         assert_eq!(
             row["readOnly"], false,
             "admin must not be read-only {}",
