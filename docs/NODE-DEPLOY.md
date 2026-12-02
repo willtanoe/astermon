@@ -61,7 +61,7 @@ astermon-node ALL=(root) NOPASSWD: /usr/bin/firewall-cmd --add-rich-rule=*
 
 Then:
 1. Set `sudo_systemctl = true` / `sudo_firewall = true` and add the exact tools & units in `/etc/astermon-node/policy.toml`.
-2. Set `NoNewPrivileges=no` in `/etc/systemd/system/astermon-node.service` (required for setuid `sudo`), then run:
+2. Set `NoNewPrivileges=no` and `CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE CAP_DAC_READ_SEARCH` in `/etc/systemd/system/astermon-node.service` (required for setuid `sudo` + PAM account check), then run:
    ```bash
    sudo systemctl daemon-reload
    sudo systemctl restart astermon-node.service

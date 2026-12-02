@@ -9,6 +9,7 @@
 
 # Local runtime data and secrets
 /data/
+/evals/runs/
 *.db
 *.db-wal
 *.db-shm

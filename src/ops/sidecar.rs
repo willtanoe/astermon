@@ -121,7 +121,7 @@ pub fn resolve_opencode_bin() -> Option<PathBuf> {
     }
     let spike_bin = PathBuf::from("spikes/s1/node_modules/.bin/opencode");
     if spike_bin.exists() {
-        return Some(spike_bin);
+        return Some(std::fs::canonicalize(&spike_bin).unwrap_or(spike_bin));
     }
     let usr_bin = PathBuf::from("/usr/local/bin/opencode");
     if usr_bin.exists() {
