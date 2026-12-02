@@ -418,6 +418,12 @@ impl RunEngine {
                 .stdout
                 .take()
                 .ok_or_else(|| (RunStatus::Failed, "missing sidecar stdout".to_string()))?;
+            if let Some(stderr) = child.stderr.take() {
+                tokio::spawn(async move {
+                    let mut err_lines = BufReader::new(stderr).lines();
+                    while let Ok(Some(_)) = err_lines.next_line().await {}
+                });
+            }
             let mut lines = BufReader::new(stdout).lines();
             let mut text_chunks: Vec<String> = Vec::new();
             let mut error_chunks: Vec<String> = Vec::new();
