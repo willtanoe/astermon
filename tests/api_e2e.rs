@@ -3059,3 +3059,28 @@ async fn security_settings_anti_lockout_and_session_enforcement() {
         .await;
     assert_eq!(st_old, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn fleet_summary_and_node_status_graceful_when_empty_or_offline() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+
+    let (st, _, fleet) = server
+        .request("GET", "/api/ops/fleet/status", None, admin.headers())
+        .await;
+    assert_eq!(st, StatusCode::OK, "{fleet}");
+    assert_eq!(fleet["nodes"].as_array().map(|a| a.len()), Some(0));
+
+    let (st_missing, _, _) = server
+        .request(
+            "GET",
+            "/api/ops/nodes/nonexistent/status",
+            None,
+            admin.headers(),
+        )
+        .await;
+    assert_eq!(st_missing, StatusCode::NOT_FOUND);
+}

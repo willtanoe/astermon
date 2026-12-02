@@ -6,15 +6,26 @@ import { clear, h } from "../../core/dom";
 import { formatDateTime } from "../../core/format";
 import {
   createEnrollmentToken,
+  fetchFleetStatus,
+  fetchNodeStatus,
   formatCountdown,
   listOpsNodes,
   revokeOpsNode,
   type CreatedEnrollmentToken,
+  type FleetSummaryRow,
+  type NodeStatusReport,
   type OpsNode,
 } from "../ops/api";
+import { formatOptionalMetric, renderNodeStatusPanel } from "./status";
 
 class FleetView {
   private nodes: OpsNode[] = [];
+  private summary: FleetSummaryRow[] = [];
+  private selectedNodeId: string | null = null;
+  private selectedReport: NodeStatusReport | null = null;
+  private statusLoading = false;
+  private autoRefresh = true;
+  private refreshTimer: number | null = null;
   private createdToken: CreatedEnrollmentToken | null = null;
   private confirmRevokeId: string | null = null;
   private loading = true;
@@ -24,7 +35,9 @@ class FleetView {
 
   private labelInput!: HTMLInputElement;
   private tokenBox!: HTMLElement;
+  private summaryHost!: HTMLElement;
   private listEl!: HTMLElement;
+  private statusHost!: HTMLElement;
 
   constructor(private readonly ctx: AppContext) {}
 
@@ -41,36 +54,69 @@ class FleetView {
     });
     const enrollBtn = h("button", { type: "submit", class: "btn btn-primary btn-sm" }, "Create Enrollment Token");
     const refreshBtn = h("button", { type: "button", class: "btn btn-sm" }, "Refresh");
-    refreshBtn.addEventListener("click", () => void this.load());
+    refreshBtn.addEventListener("click", () => void this.load(true));
+    const autoCheck = h("input", { type: "checkbox", checked: true }) as HTMLInputElement;
+    autoCheck.addEventListener("change", () => {
+      this.autoRefresh = autoCheck.checked;
+    });
+    const autoLabel = h(
+      "label",
+      { class: "row-gap small muted", style: "margin-left:auto;cursor:pointer" },
+      autoCheck,
+      "Auto-refresh (30s)",
+    );
 
-    form.append(this.labelInput, enrollBtn, refreshBtn);
+    form.append(this.labelInput, enrollBtn, refreshBtn, autoLabel);
     form.addEventListener("submit", (e: Event) => {
       e.preventDefault();
       void this.handleCreateToken();
     });
 
     this.tokenBox = h("div", { class: "ops-banner ops-banner--ok hidden" });
+    this.summaryHost = h("div", { class: "ops-fleet-summary" });
     this.listEl = h("div", { class: "ops-cards" });
+    this.statusHost = h("div", { class: "ops-fleet-status" });
 
-    root.append(form, this.tokenBox, this.listEl);
-    void this.load();
+    root.append(form, this.tokenBox, this.summaryHost, this.statusHost, this.listEl);
+    this.refreshTimer = window.setInterval(() => {
+      if (this.autoRefresh && !document.hidden) {
+        void this.load(false);
+      }
+    }, 30_000);
+    void this.load(false);
   }
 
   destroy(): void {
     this.destroyed = true;
+    if (this.refreshTimer !== null) {
+      window.clearInterval(this.refreshTimer);
+      this.refreshTimer = null;
+    }
   }
 
-  private async load(): Promise<void> {
+  private async load(forceRefresh = false): Promise<void> {
     this.loading = true;
     this.forbidden = false;
     this.errorMsg = null;
     this.renderList();
     try {
-      const nodes = await listOpsNodes(this.ctx.api);
+      const [nodes, summary] = await Promise.all([
+        listOpsNodes(this.ctx.api),
+        fetchFleetStatus(this.ctx.api, forceRefresh).catch(() => [] as FleetSummaryRow[]),
+      ]);
       if (this.destroyed) return;
       this.nodes = nodes;
+      this.summary = summary;
+      if (!this.selectedNodeId) {
+        const firstOnline = nodes.find((n) => n.online && n.status !== "revoked") ?? nodes[0];
+        if (firstOnline) this.selectedNodeId = firstOnline.id;
+      }
       this.loading = false;
+      this.renderSummary();
       this.renderList();
+      if (this.selectedNodeId) {
+        void this.loadNodeStatus(this.selectedNodeId, forceRefresh);
+      }
     } catch (err) {
       if (this.destroyed) return;
       this.loading = false;
@@ -189,17 +235,105 @@ class FleetView {
           });
           actions.append(confirmBtn, cancelBtn);
         } else {
+          const inspectBtn = h("button", { type: "button", class: "btn btn-sm btn-secondary" }, "Inspect");
+          inspectBtn.addEventListener("click", () => {
+            this.selectedNodeId = node.id;
+            void this.loadNodeStatus(node.id, false);
+          });
           const revBtn = h("button", { type: "button", class: "btn btn-danger btn-sm" }, "Revoke");
           revBtn.addEventListener("click", () => {
             this.confirmRevokeId = node.id;
             this.renderList();
           });
-          actions.append(revBtn);
+          actions.append(inspectBtn, revBtn);
         }
         card.append(actions);
       }
 
       this.listEl.append(card);
+    }
+  }
+
+  private async loadNodeStatus(nodeId: string, refresh: boolean): Promise<void> {
+    this.statusLoading = true;
+    this.renderStatusPanel();
+    try {
+      const report = await fetchNodeStatus(this.ctx.api, nodeId, refresh);
+      if (this.destroyed || this.selectedNodeId !== nodeId) return;
+      this.selectedReport = report;
+    } catch {
+      if (this.destroyed) return;
+      this.selectedReport = null;
+    } finally {
+      this.statusLoading = false;
+      this.renderStatusPanel();
+    }
+  }
+
+  private renderSummary(): void {
+    clear(this.summaryHost);
+    if (this.summary.length === 0) return;
+    const rows = this.summary.map((r) => {
+      const svcText =
+        r.servicesActive !== null
+          ? `${r.servicesActive} ok${r.servicesFailed ? ` / ${r.servicesFailed} failed` : ""}`
+          : "—";
+      const tr = h(
+        "tr",
+        {
+          style: "cursor:pointer",
+          onClick: () => {
+            this.selectedNodeId = r.nodeId;
+            void this.loadNodeStatus(r.nodeId, false);
+          },
+        },
+        h("td", {}, h("strong", {}, r.label)),
+        h("td", {}, h("span", { class: `ops-badge ${r.online ? "ops-badge-ok" : "ops-badge-error"}` }, r.online ? "online" : "offline")),
+        h("td", {}, formatOptionalMetric(r.load1, "", 2)),
+        h("td", {}, formatOptionalMetric(r.memUsedPercent, "%")),
+        h("td", {}, formatOptionalMetric(r.maxDiskPercent, "%", 0)),
+        h("td", {}, svcText),
+        h("td", { class: "ops-meta" }, r.lastSeenAt ? formatDateTime(r.lastSeenAt) : "never"),
+      );
+      return tr;
+    });
+    this.summaryHost.append(
+      h("h4", { class: "ops-section-title" }, "Fleet Summary"),
+      h(
+        "table",
+        { class: "ops-table" },
+        h(
+          "thead",
+          {},
+          h(
+            "tr",
+            {},
+            h("th", {}, "Node"),
+            h("th", {}, "Status"),
+            h("th", {}, "Load 1m"),
+            h("th", {}, "Memory"),
+            h("th", {}, "Max Disk"),
+            h("th", {}, "Services"),
+            h("th", {}, "Last Seen"),
+          ),
+        ),
+        h("tbody", {}, ...rows),
+      ),
+    );
+  }
+
+  private renderStatusPanel(): void {
+    clear(this.statusHost);
+    if (this.statusLoading && !this.selectedReport) {
+      this.statusHost.append(h("div", { class: "ops-empty" }, "Loading node status…"));
+      return;
+    }
+    if (this.selectedReport) {
+      this.statusHost.append(
+        renderNodeStatusPanel(this.selectedReport, () => {
+          if (this.selectedNodeId) void this.loadNodeStatus(this.selectedNodeId, true);
+        }),
+      );
     }
   }
 }

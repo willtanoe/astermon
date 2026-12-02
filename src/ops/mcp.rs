@@ -630,11 +630,21 @@ pub fn wrap_untrusted_output(node_id: &str, tool: &str, result: &ActionResultPay
 }
 
 pub fn mcp_tool_definitions() -> Vec<Value> {
-    let schemas: [(&str, &str, &str); 15] = [
+    let schemas: [(&str, &str, &str); 17] = [
         (
             "node_overview",
             "Read host overview (OS, uptime, CPU, memory, load)",
             include_str!("../../schemas/tools/node_overview.json"),
+        ),
+        (
+            "services_list",
+            "List systemd service units and their states",
+            include_str!("../../schemas/tools/services_list.json"),
+        ),
+        (
+            "pm2_status",
+            "List PM2 managed processes (gracefully absent if pm2 is not installed)",
+            include_str!("../../schemas/tools/pm2_status.json"),
         ),
         (
             "service_status",
@@ -742,7 +752,7 @@ mod tests {
     #[test]
     fn mcp_tools_exclude_shell_command_and_wrap_untrusted_output() {
         let tools = mcp_tool_definitions();
-        assert_eq!(tools.len(), 15);
+        assert_eq!(tools.len(), 17);
         assert!(tools.iter().all(|t| t["name"] != "shell_command"));
 
         let wrapped = wrap_untrusted_output(

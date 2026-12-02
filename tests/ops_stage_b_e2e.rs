@@ -311,7 +311,7 @@ async fn stage_b_mcp_llm_proxy_approval_pause_and_cancel_e2e() {
     .await
     .unwrap();
     let tools = list_res["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 15);
+    assert_eq!(tools.len(), 17);
     assert!(tools.iter().all(|t| t["name"] != "shell_command"));
 
     // 5. Call MCP tools/call (read: service_status) -> untrusted wrapper.

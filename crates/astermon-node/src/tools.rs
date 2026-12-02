@@ -159,6 +159,32 @@ async fn execute_verified_tool(
             )
             .await
         }
+        "services_list" => {
+            let state = env
+                .args
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("all");
+            let mut argv = vec![
+                "list-units",
+                "--type=service",
+                "--no-pager",
+                "--plain",
+                "--no-legend",
+            ];
+            if state == "all" {
+                argv.push("--all");
+            } else {
+                argv.push("--state");
+                argv.push(state);
+            }
+            let mut res = run_argv(id, "systemctl", &argv, false).await;
+            if res.ok {
+                res.data = Some(parse_services_list(res.stdout.as_deref().unwrap_or("")));
+            }
+            res
+        }
+        "pm2_status" => exec_pm2_status(id).await,
         "failed_units" => {
             run_argv(
                 id,
@@ -198,11 +224,12 @@ async fn execute_verified_tool(
             let mut res = run_argv(
                 id,
                 "ps",
-                &["-eo", "pid,ppid,comm,%cpu,%mem,rss", "--sort=-%cpu"],
+                &["-eo", "pid,ppid,user,comm,%cpu,%mem,rss", "--sort=-%cpu"],
                 false,
             )
             .await;
             if let Some(out) = res.stdout.take() {
+                res.data = Some(parse_top_processes(&out, limit));
                 let truncated: String = out
                     .lines()
                     .take(limit.saturating_add(1))
@@ -213,12 +240,14 @@ async fn execute_verified_tool(
             res
         }
         "listening_ports" => {
-            let res = run_argv(id.clone(), "ss", &["-tulnp"], false).await;
-            if res.ok {
-                res
-            } else {
-                run_argv(id, "ss", &["-tuln"], false).await
+            let mut res = run_argv(id.clone(), "ss", &["-tulnp"], false).await;
+            if !res.ok {
+                res = run_argv(id, "ss", &["-tuln"], false).await;
             }
+            if res.ok {
+                res.data = Some(parse_listening_ports(res.stdout.as_deref().unwrap_or("")));
+            }
+            res
         }
         "fail2ban_status" => {
             let jail = env.args.get("jail").and_then(Value::as_str);
@@ -328,9 +357,18 @@ async fn exec_node_overview(action_id: String) -> ActionResultPayload {
     let meminfo = tokio::fs::read_to_string("/proc/meminfo")
         .await
         .unwrap_or_default();
+    let hostname = tokio::fs::read_to_string("/proc/sys/kernel/hostname")
+        .await
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let os_release = tokio::fs::read_to_string("/etc/os-release")
+        .await
+        .unwrap_or_default();
     let meminfo_full = meminfo.clone();
     let mem_summary: Vec<&str> = meminfo.lines().take(5).collect();
     let uname = run_argv(action_id.clone(), "uname", &["-a"], false).await;
+    let kernel = run_argv(action_id.clone(), "uname", &["-r"], false).await;
     let body = format!(
         "uname: {}\nuptime: {}\nloadavg: {}\n{}",
         uname.stdout.as_deref().unwrap_or("").trim(),
@@ -343,8 +381,40 @@ async fn exec_node_overview(action_id: String) -> ActionResultPayload {
         "loadavg": loadavg.trim(),
     });
     if let Some(obj) = data.as_object_mut() {
-        if let Some(load1) = parse_load1(&loadavg) {
-            obj.insert("load1".into(), json!(load1));
+        if !hostname.is_empty() {
+            obj.insert("hostname".into(), json!(hostname));
+        }
+        if let Some(os) = parse_os_release_pretty(&os_release) {
+            obj.insert("os".into(), json!(os));
+        }
+        if let Some(k) = kernel
+            .stdout
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            obj.insert("kernel".into(), json!(k));
+        }
+        if let Some(up_secs) = uptime
+            .split_whitespace()
+            .next()
+            .and_then(|s| s.parse::<f64>().ok())
+        {
+            obj.insert("uptimeSecs".into(), json!(up_secs as u64));
+        }
+        let loads: Vec<f64> = loadavg
+            .split_whitespace()
+            .take(3)
+            .filter_map(|s| s.parse::<f64>().ok())
+            .collect();
+        if let Some(&l1) = loads.first() {
+            obj.insert("load1".into(), json!(l1));
+        }
+        if let Some(&l5) = loads.get(1) {
+            obj.insert("load5".into(), json!(l5));
+        }
+        if let Some(&l15) = loads.get(2) {
+            obj.insert("load15".into(), json!(l15));
         }
         if let Ok(n) = std::thread::available_parallelism() {
             obj.insert("cores".into(), json!(n.get()));
@@ -352,6 +422,14 @@ async fn exec_node_overview(action_id: String) -> ActionResultPayload {
         let (total, avail) = parse_meminfo_kb(&meminfo_full);
         if let Some(t) = total {
             obj.insert("memTotalKb".into(), json!(t));
+            if let Some(a) = avail {
+                let pct = if t > 0 {
+                    ((t.saturating_sub(a) as f64) / (t as f64)) * 100.0
+                } else {
+                    0.0
+                };
+                obj.insert("memUsedPercent".into(), json!((pct * 10.0).round() / 10.0));
+            }
         }
         if let Some(a) = avail {
             obj.insert("memAvailableKb".into(), json!(a));
@@ -372,6 +450,195 @@ async fn exec_node_overview(action_id: String) -> ActionResultPayload {
 /// First field of `/proc/loadavg`.
 pub fn parse_load1(loadavg: &str) -> Option<f64> {
     loadavg.split_whitespace().next()?.parse().ok()
+}
+
+pub fn parse_os_release_pretty(content: &str) -> Option<String> {
+    content.lines().find_map(|line| {
+        let rest = line.strip_prefix("PRETTY_NAME=")?;
+        Some(rest.trim().trim_matches('"').to_string())
+    })
+}
+
+/// Parse `systemctl list-units --type=service --plain --no-legend` output.
+pub fn parse_services_list(out: &str) -> Value {
+    let mut services = Vec::new();
+    let mut active_count = 0usize;
+    let mut failed_count = 0usize;
+    for line in out.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("LOAD ") {
+            continue;
+        }
+        let mut parts = trimmed.splitn(5, char::is_whitespace);
+        let name = parts.next().unwrap_or("").trim();
+        if name.is_empty() || !name.ends_with(".service") {
+            continue;
+        }
+        let rest = trimmed[name.len()..].trim_start();
+        let cols: Vec<&str> = rest.split_whitespace().collect();
+        if cols.len() < 3 {
+            continue;
+        }
+        let load = cols[0];
+        let active = cols[1];
+        let sub = cols[2];
+        let desc = if cols.len() > 3 {
+            cols[3..].join(" ")
+        } else {
+            String::new()
+        };
+        if active == "active" {
+            active_count += 1;
+        } else if active == "failed" {
+            failed_count += 1;
+        }
+        services.push(json!({
+            "name": name,
+            "load": load,
+            "active": active,
+            "sub": sub,
+            "description": desc,
+        }));
+    }
+    json!({
+        "total": services.len(),
+        "active": active_count,
+        "failed": failed_count,
+        "services": services,
+    })
+}
+
+/// Parse `ps -eo pid,ppid,user,comm,%cpu,%mem,rss --sort=-%cpu` output.
+pub fn parse_top_processes(out: &str, limit: usize) -> Value {
+    let mut procs = Vec::new();
+    for line in out.lines().skip(1) {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 7 {
+            continue;
+        }
+        let Ok(pid) = cols[0].parse::<u64>() else {
+            continue;
+        };
+        procs.push(json!({
+            "pid": pid,
+            "ppid": cols[1].parse::<u64>().unwrap_or(0),
+            "user": cols[2],
+            "comm": cols[3],
+            "cpuPercent": cols[4].parse::<f64>().unwrap_or(0.0),
+            "memPercent": cols[5].parse::<f64>().unwrap_or(0.0),
+            "rssKb": cols[6].parse::<u64>().unwrap_or(0),
+        }));
+        if procs.len() >= limit {
+            break;
+        }
+    }
+    json!({ "processes": procs })
+}
+
+/// Parse `ss -tulnp` / `ss -tuln` output.
+pub fn parse_listening_ports(out: &str) -> Value {
+    let mut ports = Vec::new();
+    for line in out.lines().skip(1) {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 5 {
+            continue;
+        }
+        let proto = cols[0];
+        let state = cols[1];
+        let local = cols[4];
+        let proc_info = if cols.len() >= 7 {
+            cols[6..].join(" ")
+        } else {
+            String::new()
+        };
+        ports.push(json!({
+            "proto": proto,
+            "state": state,
+            "localAddr": local,
+            "process": proc_info,
+        }));
+    }
+    json!({ "ports": ports })
+}
+
+/// Parse `pm2 jlist` JSON output.
+pub fn parse_pm2_jlist(raw: &str) -> Value {
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
+        return json!({ "available": false, "reason": "invalid pm2 jlist output", "processes": [] });
+    };
+    let procs: Vec<Value> = items
+        .into_iter()
+        .map(|item| {
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
+            let pid = item.get("pid").and_then(Value::as_u64).unwrap_or(0);
+            let status = item
+                .pointer("/pm2_env/status")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
+            let restarts = item
+                .pointer("/pm2_env/restart_time")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let cpu = item
+                .pointer("/monit/cpu")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            let memory = item
+                .pointer("/monit/memory")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            json!({
+                "name": name,
+                "pid": pid,
+                "status": status,
+                "restarts": restarts,
+                "cpu": cpu,
+                "memoryBytes": memory,
+            })
+        })
+        .collect();
+    json!({
+        "available": true,
+        "processes": procs,
+    })
+}
+
+async fn exec_pm2_status(action_id: String) -> ActionResultPayload {
+    let res = run_argv(action_id.clone(), "pm2", &["jlist"], false).await;
+    if !res.ok {
+        // Graceful absence when pm2 is not installed or unavailable for the service user.
+        return ActionResultPayload {
+            action_id,
+            ok: true,
+            exit_code: Some(0),
+            stdout: Some("pm2 not installed".into()),
+            stderr: None,
+            data: Some(json!({
+                "available": false,
+                "reason": "pm2 not installed",
+                "processes": [],
+            })),
+            error: None,
+            duration_ms: res.duration_ms,
+        };
+    }
+    let data = parse_pm2_jlist(res.stdout.as_deref().unwrap_or("[]"));
+    ActionResultPayload {
+        action_id,
+        ok: true,
+        exit_code: Some(0),
+        stdout: Some(format!(
+            "{} pm2 process(es)",
+            data["processes"].as_array().map(|a| a.len()).unwrap_or(0)
+        )),
+        stderr: None,
+        data: Some(data),
+        error: None,
+        duration_ms: res.duration_ms,
+    }
 }
 
 /// `(MemTotal, MemAvailable)` in kB from `/proc/meminfo` text; absent fields stay `None`.
@@ -670,5 +937,34 @@ mod parser_tests {
         let (t, a) = parse_meminfo_kb("MemTotal: 100 kB\n");
         assert_eq!((t, a), (Some(100), None));
         assert_eq!(parse_load1("0.52 0.58 0.59 1/200 123"), Some(0.52));
+    }
+
+    #[test]
+    fn services_processes_ports_and_pm2_parsers() {
+        let svc = "nginx.service loaded active running A high performance web server\n\
+                   broken.service loaded failed failed Broken daemon\n";
+        let sv = parse_services_list(svc);
+        assert_eq!(sv["total"], 2);
+        assert_eq!(sv["active"], 1);
+        assert_eq!(sv["failed"], 1);
+        assert_eq!(sv["services"][1]["name"], "broken.service");
+
+        let ps = "  PID  PPID USER     COMMAND         %CPU %MEM   RSS\n\
+                   1234     1 root     astermon        12.5  1.2 42000\n";
+        let pv = parse_top_processes(ps, 5);
+        assert_eq!(pv["processes"][0]["pid"], 1234);
+        assert_eq!(pv["processes"][0]["comm"], "astermon");
+
+        let ss = "Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\n\
+                  tcp   LISTEN 0     128    0.0.0.0:8270       0.0.0.0:*         users:((\"astermon\",pid=1,fd=7))\n";
+        let lv = parse_listening_ports(ss);
+        assert_eq!(lv["ports"][0]["localAddr"], "0.0.0.0:8270");
+
+        let pm2 = parse_pm2_jlist(
+            r#"[{"name":"api","pid":99,"pm2_env":{"status":"online","restart_time":2},"monit":{"cpu":1.5,"memory":1048576}}]"#,
+        );
+        assert_eq!(pm2["available"], true);
+        assert_eq!(pm2["processes"][0]["name"], "api");
+        assert_eq!(parse_pm2_jlist("not-json")["available"], false);
     }
 }

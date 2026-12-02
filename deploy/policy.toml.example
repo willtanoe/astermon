@@ -5,6 +5,7 @@
 allowed_tools = [
   "node_overview",
   "service_status",
+  "services_list",
   "failed_units",
   "journal_read",
   "disk_usage",
@@ -12,6 +13,7 @@ allowed_tools = [
   "listening_ports",
   "fail2ban_status",
   "firewall_summary",
+  "pm2_status",
   "config_read",
 ]
 

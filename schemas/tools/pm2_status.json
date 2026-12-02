@@ -1,0 +1,11 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://astermon.local/schemas/tools/pm2_status.json",
+  "title": "pm2_status",
+  "description": "List PM2 managed processes when pm2 is installed; otherwise reports absent.",
+  "x-tool-class": "read",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {}
+}

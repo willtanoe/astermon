@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://astermon.local/schemas/tools/services_list.json",
+  "title": "services_list",
+  "description": "List systemd service units and their active/sub states.",
+  "x-tool-class": "read",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": ["all", "running", "failed", "exited"]
+    }
+  }
+}

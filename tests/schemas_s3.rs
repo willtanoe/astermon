@@ -49,8 +49,8 @@ fn all_schemas_and_fixtures_agree_in_rust() {
     let targets = collect_targets(&root);
     assert_eq!(
         targets.len(),
-        18,
-        "expected 3 core schemas + 15 v1 tool schemas"
+        20,
+        "expected 3 core schemas + 17 v1 tool schemas"
     );
 
     let expected_names: BTreeSet<String> = targets.iter().map(|(n, _)| n.clone()).collect();

@@ -161,3 +161,31 @@ test("Control Panel Components handles /api/system/info without optional storage
   assert.equal(compSrc.includes('diskRow("Storage disk"'), false);
   assert.equal(compSrc.includes("if (!disk || !disk.available)"), true);
 });
+
+test("Fleet service grouping, sorting, and graceful metric absence", async () => {
+  const {
+    sortServicesForDisplay,
+    groupServicesByState,
+    formatOptionalMetric,
+  } = await import("../src/apps/fleet/status.ts");
+
+  const sorted = sortServicesForDisplay([
+    { name: "z.service", load: "loaded", active: "active", sub: "running", description: "Z" },
+    { name: "b.service", load: "loaded", active: "failed", sub: "failed", description: "B" },
+    { name: "a.service", load: "loaded", active: "active", sub: "running", description: "A" },
+    { name: "c.service", load: "loaded", active: "inactive", sub: "dead", description: "C" },
+  ]);
+  assert.deepEqual(
+    sorted.map((s) => s.name),
+    ["b.service", "a.service", "z.service", "c.service"],
+  );
+
+  const grouped = groupServicesByState(sorted);
+  assert.equal(grouped.failed.length, 1);
+  assert.equal(grouped.active.length, 2);
+  assert.equal(grouped.other.length, 1);
+
+  assert.equal(formatOptionalMetric(null, "%"), "—");
+  assert.equal(formatOptionalMetric(undefined, "%"), "—");
+  assert.equal(formatOptionalMetric(42.34, "%"), "42.3%");
+});

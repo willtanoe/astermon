@@ -21,6 +21,7 @@ use crate::{
         approvals::{self, ApprovalDecisionRequest},
         audit::{self, AuditQuery},
         dispatch::{DispatchContext, DEFAULT_ACTION_TIMEOUT},
+        fleet_status,
         llm_proxy::{self, LlmProxyConfig},
         nodes,
         push::{self, PushSubscribeRequest, PushUnsubscribeRequest},
@@ -36,6 +37,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/ops/enrollment-tokens", post(create_enrollment_token))
         .route("/api/ops/nodes", get(list_nodes))
+        .route("/api/ops/nodes/{id}/status", get(get_node_status))
+        .route("/api/ops/fleet/status", get(get_fleet_status))
         .route("/api/ops/nodes/{id}/revoke", post(revoke_node))
         .route("/api/ops/approvals", get(list_approvals))
         .route("/api/ops/approvals/{id}/decision", post(decide_approval))
@@ -706,4 +709,31 @@ async fn test_model_settings(
         Ok(message) => Ok(Json(json!({ "ok": true, "message": message }))),
         Err(message) => Ok(Json(json!({ "ok": false, "message": message }))),
     }
+}
+
+#[derive(Debug, Deserialize)]
+struct RefreshQuery {
+    #[serde(default)]
+    refresh: Option<u8>,
+}
+
+async fn get_node_status(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Query(q): Query<RefreshQuery>,
+) -> AppResult<Json<Value>> {
+    let report =
+        fleet_status::fetch_node_status(&state, &user, &id, q.refresh.unwrap_or(0) != 0).await?;
+    Ok(Json(json!({ "status": report })))
+}
+
+async fn get_fleet_status(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<RefreshQuery>,
+) -> AppResult<Json<Value>> {
+    let summary =
+        fleet_status::fetch_fleet_summary(&state, &user, q.refresh.unwrap_or(0) != 0).await?;
+    Ok(Json(json!({ "nodes": summary })))
 }

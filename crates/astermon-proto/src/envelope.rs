@@ -69,6 +69,16 @@ pub fn tool_spec(tool: &str) -> Option<ToolSpec> {
             class: ToolClass::Read,
             risk: RiskLevel::Low,
         }),
+        "services_list" => Some(ToolSpec {
+            name: "services_list",
+            class: ToolClass::Read,
+            risk: RiskLevel::Low,
+        }),
+        "pm2_status" => Some(ToolSpec {
+            name: "pm2_status",
+            class: ToolClass::Read,
+            risk: RiskLevel::Low,
+        }),
         "failed_units" => Some(ToolSpec {
             name: "failed_units",
             class: ToolClass::Read,
@@ -141,7 +151,7 @@ pub fn tool_spec(tool: &str) -> Option<ToolSpec> {
 fn tool_validators() -> &'static HashMap<&'static str, Validator> {
     static VALIDATORS: OnceLock<HashMap<&'static str, Validator>> = OnceLock::new();
     VALIDATORS.get_or_init(|| {
-        let raw_schemas: [(&str, &str); 15] = [
+        let raw_schemas: [(&str, &str); 17] = [
             (
                 "node_overview",
                 include_str!("../../../schemas/tools/node_overview.json"),
@@ -201,6 +211,14 @@ fn tool_validators() -> &'static HashMap<&'static str, Validator> {
             (
                 "fail2ban_ban",
                 include_str!("../../../schemas/tools/fail2ban_ban.json"),
+            ),
+            (
+                "services_list",
+                include_str!("../../../schemas/tools/services_list.json"),
+            ),
+            (
+                "pm2_status",
+                include_str!("../../../schemas/tools/pm2_status.json"),
             ),
         ];
         let mut map = HashMap::new();
@@ -478,4 +496,27 @@ pub fn verify_envelope_at(verifying_key: &VerifyingKey, env: &ActionEnvelope, no
         return false;
     }
     verify_envelope_rust(verifying_key, env)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn services_list_and_pm2_status_classification_and_validation() {
+        let svc = tool_spec("services_list").expect("services_list spec");
+        assert_eq!(svc.class, ToolClass::Read);
+        assert_eq!(svc.risk, RiskLevel::Low);
+
+        let pm2 = tool_spec("pm2_status").expect("pm2_status spec");
+        assert_eq!(pm2.class, ToolClass::Read);
+        assert_eq!(pm2.risk, RiskLevel::Low);
+
+        assert!(validate_tool_args("services_list", &json!({})).is_ok());
+        assert!(validate_tool_args("services_list", &json!({"state": "failed"})).is_ok());
+        assert!(validate_tool_args("services_list", &json!({"state": "bogus"})).is_err());
+        assert!(validate_tool_args("pm2_status", &json!({})).is_ok());
+        assert!(validate_tool_args("pm2_status", &json!({"extra": 1})).is_err());
+    }
 }

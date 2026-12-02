@@ -270,9 +270,11 @@ mod tests {
             "journal_read",
             "listening_ports",
             "node_overview",
+            "pm2_status",
             "service_reload",
             "service_restart",
             "service_status",
+            "services_list",
             "top_processes",
         ]
         .into_iter()

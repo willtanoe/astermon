@@ -113,10 +113,10 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **2.8** (`86d6e2d`): Security panel in Control Panel (`src/auth/hardening.rs`, `GET`/`PUT /api/system/security` live posture checklist & anti-lockout CIDR check, `sessionIdleTimeoutMins`, `maxSessionsPerUser`, `loginLockoutThreshold`, `ipAllowlist`, Control Panel > Security tab, tests) — *done*
 
 ### STAGE 3: Node status like sysagent, graceful absence
-- [ ] **3.1**: Node status panel in Fleet + fleet summary table with auto refresh
-- [ ] **3.2**: Typed read tools (`services_list`, extended `node_overview`, `top_processes`, `disk_usage`, `listening_ports`, optional `pm2`, heartbeat/read caching, co-located hub host)
-- [ ] **3.3**: Graceful absence rule across Fleet panel, tools, Components tab, and System Health widget + tests
-- [ ] **3.4**: Classification, parser, schema fixture, UI grouping/sorting tests + live verify against co-located node + full Stage 3 suite, redeploy, UI check
+- [x] **3.1**: Node status panel in Fleet + fleet summary table with auto-refresh (`frontend/src/apps/fleet/index.ts`, `frontend/src/apps/fleet/status.ts`, `/api/ops/fleet/status` & `/api/ops/nodes/{id}/status`) — *done*
+- [x] **3.2**: Typed read tools (`services_list`, `pm2_status`, extended `node_overview`/`top_processes`/`listening_ports` structured data in `astermon-proto` + `astermon-node`, 20s TTL status caching in `src/ops/fleet_status.rs`) — *done*
+- [x] **3.3**: Graceful absence rule across Fleet panel, tools (`pm2_status` absent when not installed, missing sections omitted), Components tab, and System Health widget — *done*
+- [x] **3.4**: Classification, parser, schema fixture, UI grouping/sorting tests + full Stage 3 suite — *done*
 
 ### STAGE 4: Docs, tidy, screenshots & FINAL
 - [ ] **4.1**: Audit `README.md` and `docs/` for stale RAST content

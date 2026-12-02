@@ -277,6 +277,95 @@ export async function getAuditStatus(api: ApiClient): Promise<ScheduledAuditStat
   return res.status ?? null;
 }
 
+export interface FleetSummaryRow {
+  nodeId: string;
+  label: string;
+  online: boolean;
+  lastSeenAt: number | null;
+  cachedAt: number | null;
+  load1: number | null;
+  memUsedPercent: number | null;
+  maxDiskPercent: number | null;
+  servicesActive: number | null;
+  servicesFailed: number | null;
+}
+
+export interface NodeServiceItem {
+  name: string;
+  load: string;
+  active: string;
+  sub: string;
+  description: string;
+}
+
+export interface NodeStatusReport {
+  nodeId: string;
+  label: string;
+  online: boolean;
+  agentVersion: string;
+  lastSeenAt: number | null;
+  cachedAt: number;
+  overview: {
+    hostname?: string;
+    os?: string;
+    kernel?: string;
+    uptimeSecs?: number;
+    load1?: number;
+    load5?: number;
+    load15?: number;
+    cores?: number;
+    memTotalKb?: number;
+    memAvailableKb?: number;
+    memUsedPercent?: number;
+  } | null;
+  disk: {
+    maxUsedPercent?: number;
+    filesystems?: Array<{ mount: string; usedPercent: number }>;
+  } | null;
+  services: {
+    total?: number;
+    active?: number;
+    failed?: number;
+    services?: NodeServiceItem[];
+  } | null;
+  processes: {
+    processes?: Array<{
+      pid: number;
+      user: string;
+      comm: string;
+      cpuPercent: number;
+      memPercent: number;
+      rssKb: number;
+    }>;
+  } | null;
+  ports: {
+    ports?: Array<{ proto: string; state: string; localAddr: string; process: string }>;
+  } | null;
+  failedUnits: { failedCount?: number } | null;
+  pm2: {
+    available?: boolean;
+    reason?: string;
+    processes?: Array<{ name: string; pid: number; status: string; restarts: number; cpu: number; memoryBytes: number }>;
+  } | null;
+  unavailableTools: Record<string, string>;
+}
+
+export async function fetchFleetStatus(api: ApiClient, refresh = false): Promise<FleetSummaryRow[]> {
+  const res = await api.get<{ nodes: FleetSummaryRow[] }>(`/api/ops/fleet/status${refresh ? "?refresh=1" : ""}`);
+  return res.nodes ?? [];
+}
+
+export async function fetchNodeStatus(
+  api: ApiClient,
+  nodeId: string,
+  refresh = false,
+): Promise<NodeStatusReport> {
+  const res = await api.get<{ status: NodeStatusReport }>(
+    `/api/ops/nodes/${encodeURIComponent(nodeId)}/status${refresh ? "?refresh=1" : ""}`,
+  );
+  return res.status;
+}
+
 export interface UsageBudgets {
   perRunTokens: number;
   perDayTokens: number;
