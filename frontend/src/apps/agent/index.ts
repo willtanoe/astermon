@@ -22,9 +22,11 @@ import {
   updateConversation,
   type ConversationRunBundle,
   type OpsApproval,
+  fetchOpsUsage,
   type OpsConversation,
   type OpsNode,
   type OpsStep,
+  type OpsUsageReport,
 } from "../ops/api";
 
 class OpsAgentView {
@@ -53,6 +55,8 @@ class OpsAgentView {
   private convList!: HTMLElement;
   private streamPane!: HTMLElement;
   private statusBanner!: HTMLElement;
+  private usagePill!: HTMLElement;
+  private usageReport: OpsUsageReport | null = null;
 
   constructor(private readonly ctx: AppContext) {}
 
@@ -109,6 +113,8 @@ class OpsAgentView {
     );
     this.cancelBtn.addEventListener("click", () => void this.handleCancel());
 
+    this.usagePill = h("span", { class: "ops-badge", style: "margin-left:auto" }, "Usage: —");
+
     header.append(
       h("label", { class: "ops-field-label" }, "Scope:"),
       this.scopeModeSelect,
@@ -117,6 +123,7 @@ class OpsAgentView {
       newChatBtn,
       refreshBtn,
       this.cancelBtn,
+      this.usagePill,
     );
 
     const composer = h("form", { class: "ops-composer" });
@@ -188,6 +195,7 @@ class OpsAgentView {
       if (this.destroyed) return;
       this.nodes = nodes.filter((n) => n.status !== "revoked");
       this.conversations = convs;
+      void this.refreshUsage();
       if (!this.singleNodeId && this.nodes[0]) {
         this.singleNodeId = this.nodes[0].id;
       }
@@ -753,6 +761,20 @@ class OpsAgentView {
       card.append(actions);
     }
     return card;
+  }
+
+  private async refreshUsage(): Promise<void> {
+    try {
+      this.usageReport = await fetchOpsUsage(this.ctx.api);
+      if (this.destroyed || !this.usageReport) return;
+      const { today, budgets } = this.usageReport;
+      const tokCap = budgets.perDayTokens > 0 ? `/${budgets.perDayTokens.toLocaleString()}` : "";
+      const costCap = budgets.perDayCostUsd > 0 ? `/$${budgets.perDayCostUsd.toFixed(2)}` : "";
+      this.usagePill.textContent = `Today: ${today.totalTokens.toLocaleString()}${tokCap} tok · $${today.costUsd.toFixed(4)}${costCap}`;
+      this.usagePill.title = `Per-run limit: ${budgets.perRunTokens > 0 ? budgets.perRunTokens.toLocaleString() : "∞"} tok / $${budgets.perRunCostUsd > 0 ? budgets.perRunCostUsd.toFixed(2) : "∞"}`;
+    } catch {
+      // keep existing badge on transient errors
+    }
   }
 }
 

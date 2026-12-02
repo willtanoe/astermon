@@ -33,6 +33,7 @@ use crate::{
             build_opencode_config, resolve_opencode_bin, spawn_opencode_run,
             verify_opencode_version,
         },
+        usage,
     },
     state::AppState,
 };
@@ -282,6 +283,15 @@ impl RunEngine {
             conv.id
         };
 
+        let budgets = usage::load_budgets(&state.db).await;
+        let today_usage = usage::user_today_usage(&state.db, user.id, now_ms()).await?;
+        if let Err(msg) = usage::check_budgets(&budgets, 0, 0.0, &today_usage) {
+            return Err(AppError::TooManyRequests {
+                retry_after_secs: 60,
+                message: msg,
+            });
+        }
+
         let (mcp_addr, llm_addr) = self.ensure_servers(state).await?;
         let model = req
             .model
@@ -341,6 +351,12 @@ impl RunEngine {
     ) {
         let allowed_ids: Vec<String> = scope_nodes.iter().map(|(id, _)| id.clone()).collect();
         let labels_map: HashMap<String, String> = scope_nodes.iter().cloned().collect();
+        let budgets = usage::load_budgets(&state.db).await;
+        let max_run_tokens = if budgets.per_run_tokens > 0 {
+            budgets.per_run_tokens
+        } else {
+            u64::MAX
+        };
         let run_token = state
             .run_tokens
             .issue_scoped(
@@ -349,7 +365,7 @@ impl RunEngine {
                 run.node_id.clone(),
                 allowed_ids,
                 labels_map,
-                DEFAULT_MAX_RUN_TOKENS,
+                max_run_tokens,
             )
             .await;
 

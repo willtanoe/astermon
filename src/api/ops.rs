@@ -26,6 +26,7 @@ use crate::{
         rbac::{has_any_ops_permission, require_node_permission, OpsPerm},
         run_engine::StartRunRequest,
         runs::{self, RunStatus},
+        usage::{self, UsageBudgets},
     },
     state::AppState,
 };
@@ -64,6 +65,11 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/ops/alerts/config",
             get(get_alert_config).put(put_alert_config),
+        )
+        .route("/api/ops/usage", get(get_usage_report))
+        .route(
+            "/api/ops/usage/budgets",
+            get(get_usage_budgets).put(put_usage_budgets),
         )
 }
 
@@ -546,4 +552,35 @@ async fn put_alert_config(
     }
     alerts::save_config(&state.db, &config).await?;
     Ok(Json(json!({ "config": config })))
+}
+
+async fn get_usage_report(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    if !user.is_admin() && !has_any_ops_permission(&state.db, &user, OpsPerm::Run).await? {
+        return Err(AppError::Forbidden("missing ops.run permission"));
+    }
+    let report = usage::query_usage_report(&state.db, user.id, user.is_admin()).await?;
+    Ok(Json(json!({ "usage": report })))
+}
+
+async fn get_usage_budgets(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> AppResult<Json<Value>> {
+    if !user.is_admin() && !has_any_ops_permission(&state.db, &user, OpsPerm::Run).await? {
+        return Err(AppError::Forbidden("missing ops.run permission"));
+    }
+    let budgets = usage::load_budgets(&state.db).await;
+    Ok(Json(json!({ "budgets": budgets })))
+}
+
+async fn put_usage_budgets(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(budgets): Json<UsageBudgets>,
+) -> AppResult<Json<Value>> {
+    if !user.is_admin() {
+        return Err(AppError::Forbidden("admin required"));
+    }
+    usage::save_budgets(&state.db, &budgets).await?;
+    Ok(Json(json!({ "budgets": budgets })))
 }

@@ -2880,3 +2880,36 @@ async fn ops_alerts_config_and_history_endpoints() {
     assert_eq!(st_list, StatusCode::OK, "{list}");
     assert!(list["alerts"].is_array());
 }
+
+#[tokio::test]
+async fn ops_usage_and_budgets_endpoints() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+
+    let (st_get, _, usage) = server
+        .request("GET", "/api/ops/usage", None, admin.headers())
+        .await;
+    assert_eq!(st_get, StatusCode::OK, "{usage}");
+    assert_eq!(usage["usage"]["budgets"]["perRunTokens"], 100_000);
+    assert_eq!(usage["usage"]["today"]["totalTokens"], 0);
+
+    let (st_put, _, saved) = server
+        .request(
+            "PUT",
+            "/api/ops/usage/budgets",
+            Some(json!({
+                "perRunTokens": 25000,
+                "perDayTokens": 200000,
+                "perRunCostUsd": 0.25,
+                "perDayCostUsd": 2.50
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(st_put, StatusCode::OK, "{saved}");
+    assert_eq!(saved["budgets"]["perRunTokens"], 25000);
+    assert_eq!(saved["budgets"]["perDayCostUsd"], 2.50);
+}

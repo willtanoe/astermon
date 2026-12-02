@@ -105,8 +105,8 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 ### STAGE 2: Fix, audit and useful features
 - [x] **2.1** (`93fb9ae`): Fixed Control Panel > Components (`Cannot read properties of undefined (reading 'available')`): added `dataDisk` to `/api/system/info` (`src/api/system.rs`), removed `info.storage` reference and made `diskRow` gracefully skip missing/unavailable disks (`frontend/src/apps/controlpanel/components.ts`), and added backend + frontend tests — *done*
 - [x] **2.2** (`5543848`): Completed feature audit (`docs/reports/FEATURE-AUDIT.md`), removed dead RAST types (`DockerStatus`, `ContainerInfo`, `BackupSchedule`, `StorageSettings`, `ShareInput`), added `agentEnabled` to settings realtime sync, and added `settings_all_take_effect` test (`tests/api_e2e.rs`) — *done*
-- [x] **2.3**: Proactive alerts (`migrations/0033_ops_alerts.sql`, `src/ops/alerts.rs`, structured `node_overview`/`disk_usage`/`failed_units` data in `astermon-node`, `/api/ops/alerts*` API, Control Panel > Alerts UI, bell tooltip clarification, tests) — *done*
-- [ ] **2.4**: Usage and budgets (per run, user, day; enforced by hub & shown in chat)
+- [x] **2.3** (`bc98e5a`): Proactive alerts (`migrations/0033_ops_alerts.sql`, `src/ops/alerts.rs`, structured `node_overview`/`disk_usage`/`failed_units` data in `astermon-node`, `/api/ops/alerts*` API, Control Panel > Alerts UI, bell tooltip clarification, tests) — *done*
+- [x] **2.4**: Usage and budgets (`src/ops/usage.rs`, per-run & per-day token/cost enforcement in `llm_proxy.rs` & `run_engine.rs`, `/api/ops/usage` & `/api/ops/usage/budgets`, chat usage & budget pill in `agent/index.ts`, tests) — *done*
 - [ ] **2.5**: Model settings in Control Panel (default model, gateway URL, write-only API key, Test connection button, persist with `0600`)
 - [ ] **2.6**: Scheduled audit verification (hourly, show last result/age, alert on broken chain or stale anchor)
 - [ ] **2.7**: Update awareness (version/commit, check remote/feed, changelog, manual upgrade docs)

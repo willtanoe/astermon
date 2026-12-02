@@ -23,10 +23,14 @@ use sqlx::SqlitePool;
 use tokio::{net::TcpListener, sync::mpsc};
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::ops::{
-    audit::{append_audit, NewAuditEntry},
-    mcp::RunTokenRegistry,
-    redact::redact_value,
+use crate::{
+    db::now_ms,
+    ops::{
+        audit::{append_audit, NewAuditEntry},
+        mcp::RunTokenRegistry,
+        redact::redact_value,
+        usage,
+    },
 };
 
 #[derive(Clone)]
@@ -114,6 +118,22 @@ async fn handle_chat_completions(
         )
             .into_response();
     }
+    let budgets = usage::load_budgets(&state.db).await;
+    if let Ok(today) = usage::user_today_usage(&state.db, binding.user.id, now_ms()).await {
+        let run_cost = usage::run_cost_usd(&state.db, &binding.run_id).await;
+        if let Err(msg) = usage::check_budgets(
+            &budgets,
+            binding.input_tokens.saturating_add(binding.output_tokens),
+            run_cost,
+            &today,
+        ) {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({"error": {"message": msg}})),
+            )
+                .into_response();
+        }
+    }
 
     // Redact outbound messages before leaving localhost.
     if let Some(msgs) = payload.get_mut("messages") {
@@ -165,6 +185,7 @@ async fn handle_chat_completions(
             let mut line = String::new();
             let mut prompt_tok = 0u64;
             let mut comp_tok = 0u64;
+            let mut explicit_cost: Option<f64> = None;
 
             while let Ok(n) = reader.read_line(&mut line) {
                 if n == 0 {
@@ -183,6 +204,14 @@ async fn handle_chat_completions(
                                     .get("completion_tokens")
                                     .and_then(|x| x.as_u64())
                                     .unwrap_or(comp_tok);
+                                if let Some(c) = u
+                                    .get("cost")
+                                    .or_else(|| u.get("total_cost"))
+                                    .or_else(|| u.get("cost_usd"))
+                                    .and_then(|x| x.as_f64())
+                                {
+                                    explicit_cost = Some(c);
+                                }
                             }
                         }
                     }
@@ -203,6 +232,7 @@ async fn handle_chat_completions(
                 &model_c,
                 prompt_tok,
                 comp_tok,
+                explicit_cost,
             ));
         });
 
@@ -243,6 +273,11 @@ async fn handle_chat_completions(
                 .pointer("/usage/completion_tokens")
                 .and_then(|x| x.as_u64())
                 .unwrap_or(0);
+            let explicit_cost = parsed
+                .pointer("/usage/cost")
+                .or_else(|| parsed.pointer("/usage/total_cost"))
+                .or_else(|| parsed.pointer("/usage/cost_usd"))
+                .and_then(|x| x.as_f64());
 
             record_llm_usage(
                 &state,
@@ -253,6 +288,7 @@ async fn handle_chat_completions(
                 &model,
                 prompt_tok,
                 comp_tok,
+                explicit_cost,
             )
             .await;
 
@@ -282,20 +318,24 @@ async fn record_llm_usage(
     model: &str,
     prompt_tok: u64,
     comp_tok: u64,
+    explicit_cost: Option<f64>,
 ) {
     state
         .run_tokens
         .add_usage(token, prompt_tok, comp_tok)
         .await;
+    let cost_delta = usage::estimate_cost_usd(model, prompt_tok, comp_tok, explicit_cost);
     let _ = sqlx::query(
         "UPDATE ops_runs
          SET input_tokens = input_tokens + ?,
              output_tokens = output_tokens + ?,
+             cost_usd = cost_usd + ?,
              model = CASE WHEN model = '' THEN ? ELSE model END
          WHERE id = ?",
     )
     .bind(prompt_tok as i64)
     .bind(comp_tok as i64)
+    .bind(cost_delta)
     .bind(model)
     .bind(run_id)
     .execute(&state.db)
@@ -305,6 +345,7 @@ async fn record_llm_usage(
         "model": model,
         "input_tokens": prompt_tok,
         "output_tokens": comp_tok,
+        "cost_usd": cost_delta,
     })
     .to_string();
     let _ = append_audit(

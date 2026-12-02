@@ -264,3 +264,28 @@ export async function listOpsAudit(
 export async function verifyAuditChain(api: ApiClient): Promise<AuditVerifyResult> {
   return api.get<AuditVerifyResult>("/api/ops/audit/verify");
 }
+
+export interface UsageBudgets {
+  perRunTokens: number;
+  perDayTokens: number;
+  perRunCostUsd: number;
+  perDayCostUsd: number;
+}
+
+export interface UsageBucket {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  costUsd: number;
+  runs: number;
+}
+
+export interface OpsUsageReport {
+  budgets: UsageBudgets;
+  today: UsageBucket;
+}
+
+export async function fetchOpsUsage(api: ApiClient): Promise<OpsUsageReport> {
+  const res = await api.get<{ usage: OpsUsageReport }>("/api/ops/usage");
+  return res.usage;
+}

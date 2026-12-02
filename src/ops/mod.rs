@@ -16,4 +16,5 @@ pub mod redact;
 pub mod run_engine;
 pub mod runs;
 pub mod sidecar;
+pub mod usage;
 pub mod wss;
