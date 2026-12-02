@@ -168,6 +168,8 @@ async fn handle_chat_completions(
     );
     let api_key = cfg.api_key.clone();
     let body_str = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into());
+    let req_id = format!("lreq_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+    let req_started = std::time::Instant::now();
 
     if is_stream {
         let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(32);
@@ -177,6 +179,7 @@ async fn handle_chat_completions(
         let node_id = binding.node_id.clone();
         let user_id = binding.user.id;
         let model_c = model.clone();
+        let req_id_c = req_id.clone();
 
         tokio::task::spawn_blocking(move || {
             let agent = ureq::Agent::new_with_config(
@@ -191,6 +194,22 @@ async fn handle_chat_completions(
             let resp = match req.send(&body_str) {
                 Ok(r) => r,
                 Err(e) => {
+                    let outcome = if matches!(e, ureq::Error::Timeout(_)) {
+                        "timeout"
+                    } else {
+                        "error"
+                    };
+                    tracing::info!(
+                        request_id = %req_id_c,
+                        run_id = %run_id,
+                        stream = true,
+                        upstream_status = 0u16,
+                        bytes = 0usize,
+                        ttfb_ms = req_started.elapsed().as_millis() as u64,
+                        total_ms = req_started.elapsed().as_millis() as u64,
+                        outcome = outcome,
+                        "llm_proxy_request"
+                    );
                     let err_evt =
                         format!("data: {}\n\n", json!({"error": {"message": e.to_string()}}));
                     let _ = tx.blocking_send(Ok(Bytes::from(err_evt)));
@@ -198,15 +217,33 @@ async fn handle_chat_completions(
                 }
             };
 
+            let upstream_status = resp.status().as_u16();
             let mut reader = BufReader::new(resp.into_body().into_reader());
             let mut line = String::new();
             let mut prompt_tok = 0u64;
             let mut comp_tok = 0u64;
             let mut explicit_cost: Option<f64> = None;
+            let mut total_bytes: usize = 0;
+            let mut ttfb_ms: Option<u64> = None;
+            let mut outcome = "ok";
 
-            while let Ok(n) = reader.read_line(&mut line) {
-                if n == 0 {
-                    break;
+            loop {
+                match reader.read_line(&mut line) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if ttfb_ms.is_none() {
+                            ttfb_ms = Some(req_started.elapsed().as_millis() as u64);
+                        }
+                        total_bytes = total_bytes.saturating_add(n);
+                    }
+                    Err(e) => {
+                        outcome = if e.kind() == std::io::ErrorKind::TimedOut {
+                            "timeout"
+                        } else {
+                            "error"
+                        };
+                        break;
+                    }
                 }
                 if let Some(data) = line.strip_prefix("data: ") {
                     let trimmed = data.trim();
@@ -239,6 +276,19 @@ async fn handle_chat_completions(
                 line.clear();
             }
 
+            let total_ms = req_started.elapsed().as_millis() as u64;
+            tracing::info!(
+                request_id = %req_id_c,
+                run_id = %run_id,
+                stream = true,
+                upstream_status = upstream_status,
+                bytes = total_bytes,
+                ttfb_ms = ttfb_ms.unwrap_or(total_ms),
+                total_ms = total_ms,
+                outcome = outcome,
+                "llm_proxy_request"
+            );
+
             let rt = tokio::runtime::Handle::current();
             rt.block_on(record_llm_usage(
                 &state_c,
@@ -268,18 +318,33 @@ async fn handle_chat_completions(
         if !api_key.is_empty() {
             req = req.header("Authorization", &format!("Bearer {api_key}"));
         }
-        let mut resp = req.send(&body_str).map_err(|e| e.to_string())?;
+        let mut resp = req.send(&body_str).map_err(|e| {
+            let is_to = matches!(e, ureq::Error::Timeout(_));
+            (is_to, e.to_string())
+        })?;
         let status = resp.status().as_u16();
         let text = resp
             .body_mut()
             .read_to_string()
-            .map_err(|e| e.to_string())?;
-        Ok::<(u16, String), String>((status, text))
+            .map_err(|e| (matches!(e, ureq::Error::Timeout(_)), e.to_string()))?;
+        Ok::<(u16, String), (bool, String)>((status, text))
     })
     .await;
 
     match upstream_res {
         Ok(Ok((status, text))) => {
+            let total_ms = req_started.elapsed().as_millis() as u64;
+            tracing::info!(
+                request_id = %req_id,
+                run_id = %binding.run_id,
+                stream = false,
+                upstream_status = status,
+                bytes = text.len(),
+                ttfb_ms = total_ms,
+                total_ms = total_ms,
+                outcome = "ok",
+                "llm_proxy_request"
+            );
             let parsed: Value =
                 serde_json::from_str(&text).unwrap_or_else(|_| json!({"raw": text}));
             let prompt_tok = parsed
@@ -312,16 +377,45 @@ async fn handle_chat_completions(
             let sc = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
             (sc, Json(parsed)).into_response()
         }
-        Ok(Err(e)) => (
-            StatusCode::BAD_GATEWAY,
-            Json(json!({"error": {"message": format!("upstream LLM error: {e}")}})),
-        )
-            .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": {"message": e.to_string()}})),
-        )
-            .into_response(),
+        Ok(Err((is_to, e))) => {
+            let outcome = if is_to { "timeout" } else { "error" };
+            let total_ms = req_started.elapsed().as_millis() as u64;
+            tracing::info!(
+                request_id = %req_id,
+                run_id = %binding.run_id,
+                stream = false,
+                upstream_status = 0u16,
+                bytes = 0usize,
+                ttfb_ms = total_ms,
+                total_ms = total_ms,
+                outcome = outcome,
+                "llm_proxy_request"
+            );
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({"error": {"message": format!("upstream LLM error: {e}")}})),
+            )
+                .into_response()
+        }
+        Err(e) => {
+            let total_ms = req_started.elapsed().as_millis() as u64;
+            tracing::info!(
+                request_id = %req_id,
+                run_id = %binding.run_id,
+                stream = false,
+                upstream_status = 0u16,
+                bytes = 0usize,
+                ttfb_ms = total_ms,
+                total_ms = total_ms,
+                outcome = "error",
+                "llm_proxy_request"
+            );
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": {"message": e.to_string()}})),
+            )
+                .into_response()
+        }
     }
 }
 
