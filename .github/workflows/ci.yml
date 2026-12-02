@@ -138,6 +138,9 @@ jobs:
       - name: Shared JSON schemas and fixtures
         run: cargo test --locked --test schemas_s3
 
+      - name: Test hygiene check
+        run: bash scripts/test-hygiene-check.sh
+
       - name: Tests
         run: cargo test --locked --all-targets
 
@@ -241,6 +244,9 @@ jobs:
 
       - name: Shared JSON schemas and fixtures
         run: cargo test --locked --test schemas_s3
+
+      - name: Test hygiene check
+        run: bash scripts/test-hygiene-check.sh
 
       - name: Tests
         run: cargo test --locked --all-targets

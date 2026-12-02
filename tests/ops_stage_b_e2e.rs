@@ -155,6 +155,13 @@ async fn stage_b_mcp_llm_proxy_approval_pause_and_cancel_e2e() {
             upstream_base_url: format!("http://{mock_llm_addr}/v1"),
             api_key: "test-upstream-key".into(),
             default_model: "mock-model".into(),
+            model_prices: std::collections::HashMap::from([(
+                "mock-model".into(),
+                astermon::config::ModelPrice {
+                    input_per_million: 0.1,
+                    output_per_million: 0.2,
+                },
+            )]),
         })
         .await;
 
