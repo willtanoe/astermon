@@ -167,6 +167,8 @@ pub fn spawn_opencode_run(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
+    #[cfg(unix)]
+    cmd.process_group(0);
 
     for (k, v) in sidecar_env(config_path) {
         cmd.env(k, v);
@@ -181,6 +183,18 @@ pub fn spawn_opencode_run(
 
     cmd.spawn()
         .map_err(|e| AppError::internal(format!("failed to spawn opencode sidecar: {e}")))
+}
+
+/// Kill the sidecar child and its entire process group so no orphan subprocesses remain.
+pub async fn kill_child_process_group(child: &mut Child) {
+    #[cfg(unix)]
+    if let Some(pid) = child.id() {
+        unsafe {
+            libc::kill(-(pid as i32), libc::SIGKILL);
+        }
+    }
+    let _ = child.kill().await;
+    let _ = child.wait().await;
 }
 
 #[cfg(test)]

@@ -30,8 +30,8 @@ use crate::{
             insert_run_with_scope, OpsRun, RunStatus,
         },
         sidecar::{
-            build_opencode_config, resolve_opencode_bin, spawn_opencode_run,
-            verify_opencode_version,
+            build_opencode_config, kill_child_process_group, resolve_opencode_bin,
+            spawn_opencode_run, verify_opencode_version,
         },
         usage,
     },
@@ -39,7 +39,16 @@ use crate::{
 };
 
 pub const DEFAULT_MAX_RUN_TOKENS: u64 = 100_000;
-pub const DEFAULT_ACTIVE_TIMEOUT_MS: i64 = 180_000;
+pub const DEFAULT_ACTIVE_TIMEOUT_MS: i64 = 300_000;
+
+fn configured_run_timeout_ms() -> i64 {
+    std::env::var("ASTERMON_RUN_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .filter(|&s| s > 0)
+        .map(|s| s.saturating_mul(1000))
+        .unwrap_or(DEFAULT_ACTIVE_TIMEOUT_MS)
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -436,19 +445,20 @@ impl RunEngine {
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(1500),
             );
+            let max_run_ms = configured_run_timeout_ms();
             let mut tick = tokio::time::interval(Duration::from_millis(500));
 
             loop {
                 tokio::select! {
                     _ = cancel_rx.changed() => {
                         if *cancel_rx.borrow() {
-                            let _ = child.kill().await;
+                            kill_child_process_group(&mut child).await;
                             return Err((RunStatus::Cancelled, "run cancelled by operator".into()));
                         }
                     }
                     _ = tick.tick() => {
                         if final_turn_at.is_some_and(|t| t.elapsed() >= final_turn_grace) {
-                            let _ = child.kill().await;
+                            kill_child_process_group(&mut child).await;
                             killed_after_final_turn = true;
                             break;
                         }
@@ -462,9 +472,9 @@ impl RunEngine {
                             .flatten();
                         if is_paused.is_none() {
                             let active = now_ms() - started_at - paused_ms;
-                            if active >= DEFAULT_ACTIVE_TIMEOUT_MS {
-                                let _ = child.kill().await;
-                                return Err((RunStatus::TimedOut, "run exceeded active time budget".into()));
+                            if active >= max_run_ms {
+                                kill_child_process_group(&mut child).await;
+                                return Err((RunStatus::Failed, "run_timeout".into()));
                             }
                         }
                     }
@@ -613,7 +623,11 @@ impl RunEngine {
                         tool: None,
                         action_hash: None,
                         approval_id: None,
-                        event_type: "run_ended",
+                        event_type: if msg == "run_timeout" {
+                            "run_timeout"
+                        } else {
+                            "run_ended"
+                        },
                         status: st_str,
                         summary: &msg,
                     },

@@ -550,3 +550,108 @@ sleep 30
     );
     assert_eq!(final_summary.as_deref(), Some("Final diagnostic summary."));
 }
+
+#[tokio::test]
+async fn regression_run_timeout_kills_process_group_and_audits() {
+    let (_tmp, state, _addr) = spawn_hub().await;
+    let (admin, _, _, _) = seed_users(&state).await;
+
+    sqlx::query(
+        "INSERT INTO nodes (id, label, status, created_at) VALUES ('node_to', 'to-node', 'enrolled', 1)",
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+    let (node_tx, _node_rx) = tokio::sync::mpsc::channel(4);
+    let (rev_tx, _rev_rx) = tokio::sync::watch::channel(false);
+    state
+        .node_registry
+        .register("node_to", "to-node".into(), node_tx, rev_tx)
+        .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("child.pid");
+    let fake_oc = dir.path().join("fake-opencode-timeout");
+    std::fs::write(
+        &fake_oc,
+        format!(
+            "#!/usr/bin/env bash\nif [ \"$1\" = \"--version\" ]; then\n  echo \"opencode 1.19.6\"\n  exit 0\nfi\nsleep 60 &\necho $! > \"{}\"\nwait\n",
+            pid_file.display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_oc, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    unsafe {
+        std::env::set_var("ASTERMON_OPENCODE_BIN", &fake_oc);
+        std::env::set_var("ASTERMON_RUN_TIMEOUT_SECS", "1");
+    }
+
+    let run = state
+        .run_engine
+        .start_run(
+            &state,
+            &admin,
+            astermon::ops::run_engine::StartRunRequest {
+                conversation_id: None,
+                node_id: Some("node_to".into()),
+                scope_mode: Some("single".into()),
+                scope_node_ids: None,
+                prompt: "hang forever".into(),
+                model: Some("opencode/glm-5.3-flash-free".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    let mut final_status = String::new();
+    let mut final_error = None;
+    while tokio::time::Instant::now() < deadline {
+        let cur = astermon::ops::runs::get_run_by_id(&state.db, &run.id)
+            .await
+            .unwrap()
+            .unwrap();
+        final_status = cur.status.clone();
+        final_error = cur.error.clone();
+        if final_status == "failed" || final_status == "completed" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    unsafe {
+        std::env::remove_var("ASTERMON_OPENCODE_BIN");
+        std::env::remove_var("ASTERMON_RUN_TIMEOUT_SECS");
+    }
+
+    assert_eq!(final_status, "failed");
+    assert_eq!(final_error.as_deref(), Some("run_timeout"));
+
+    let audit_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM ops_audit WHERE run_id = ? AND event_type = 'run_timeout' AND status = 'failed'",
+    )
+    .bind(&run.id)
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+    assert_eq!(audit_count, 1, "run_timeout audit row must be written");
+
+    if let Ok(pid_str) = std::fs::read_to_string(&pid_file) {
+        if let Ok(pid) = pid_str.trim().parse::<i32>() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            #[cfg(unix)]
+            {
+                let alive = unsafe { libc::kill(pid, 0) } == 0;
+                assert!(
+                    !alive,
+                    "grandchild pid {pid} must be killed with process group"
+                );
+            }
+        }
+    }
+}
