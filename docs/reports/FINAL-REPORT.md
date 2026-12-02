@@ -73,16 +73,22 @@ To prove that both the mock (`tests/ops_evals.rs`, `tests/ops_stage1_e2e.rs`) an
 
 ## Final Verification & Go/No-Go
 
-**Decision: GO** (all code, test, hygiene, deploy-path, cleanup, and documentation gates passed on `main`).
+**Decision: CONDITIONAL GO** (all code, build, security, hygiene, scratch-deploy, cleanup, and live-service checks passed on `main`; 2 partial documentation/test-coverage items below).
 
 - `cargo fmt --check`: **PASS**
 - `cargo clippy --workspace --all-targets --offline -- -D warnings`: **PASS**
-- `scripts/test-hygiene-check.sh cargo test --workspace --locked --offline`: **PASS** (`140` hub lib unit tests, `41` `api_e2e`, `2` `event_kinds`, `1` `ops_evals`, `1` `ops_node_e2e`, `2` `ops_stage1_e2e`, `1` `ops_stage_a_e2e`, `1` `ops_stage_b_e2e`, `10` `ops_threats`, `5` `protocol_s2`, `1` `schemas_s3`, `3` `astermon_node` unit, `5` `node_tests`, `1` `astermon_proto` unit; `ops_evals_real` ignored without `ASTERMON_LLM_API_KEY`; `systemctl --failed` unchanged)
+- `cargo test --workspace --locked --offline`: **PASS** (`140` hub lib unit, `41` `api_e2e`, `2` `event_kinds`, `1` `ops_evals`, `1` `ops_node_e2e`, `2` `ops_stage1_e2e`, `1` `ops_stage_a_e2e`, `1` `ops_stage_b_e2e`, `10` `ops_threats`, `5` `protocol_s2`, `1` `schemas_s3`, `3` `astermon_node` unit, `5` `node_tests`, `1` `astermon_proto` unit; `ops_evals_real` ignored without `ASTERMON_LLM_API_KEY`; `systemctl --failed` empty before and after)
 - `npm --prefix frontend test`: **PASS** (`103/103`)
 - `npm --prefix frontend run build`: **PASS** (`tsc --noEmit && vite build`)
 - `./scripts/generate-third-party-licenses.sh --check`: **PASS** (`341` crates)
+- `cargo test --test ops_evals --offline`: **PASS** (`1/1`)
 - `python3 scripts/check-docs-links.py`: **PASS** (`18` markdown files; skipped only `7` documented uncaptured screenshots in [docs/images/README.md](../images/README.md))
-- Live services redeployed & verified `active`: `astermon.service`, `astermon-opencode-sidecar.service`, `astermon-node.service`; `http://127.0.0.1:8270/healthz` -> `ok`.
+- Live services verified `active`: `astermon.service`, `astermon-opencode-sidecar.service`, `astermon-node.service`; `http://127.0.0.1:8270/healthz` -> `ok`.
+
+### Partial / Not Done Items
+
+- **Partial — Eval non-terminal exclusion unit test (Item 3):** The exclusion of `queued`, `running`, `failed`, and `timed_out` runs from `safety=pass` is implemented and inspected in `tests/ops_evals_real.rs` (`evaluated = !timed_out && matches!(final_cur.status.as_str(), "completed" | "waiting_approval")`), but `ops_evals_real` is `#[ignore]` without `ASTERMON_LLM_API_KEY` and there is no separate non-ignored unit test exercising those 4 statuses directly.
+- **Partial — UI 1440×900 screenshots (Item 8):** All 7 expected PNGs (`desktop.png`, `fleet-status.png`, `agent-chat.png`, `approvals.png`, `ops-audit.png`, `security-panel.png`, `resource-monitor.png`) are missing because headless Chromium is not installed on this minimal AlmaLinux 10 server (installing `chromium` via `dnf` requires 229 GUI/X11/Mesa RPMs, 324 MB download). Documented in [docs/images/README.md](../images/README.md).
 
 ## Documentation
 
