@@ -165,27 +165,34 @@ test("Control Panel Components handles /api/system/info without optional storage
 test("Fleet service grouping, sorting, and graceful metric absence", async () => {
   const {
     sortServicesForDisplay,
-    groupServicesByState,
+    groupServicesByCategory,
     formatOptionalMetric,
   } = await import("../src/apps/fleet/status.ts");
 
   const sorted = sortServicesForDisplay([
-    { name: "z.service", load: "loaded", active: "active", sub: "running", description: "Z" },
-    { name: "b.service", load: "loaded", active: "failed", sub: "failed", description: "B" },
-    { name: "a.service", load: "loaded", active: "active", sub: "running", description: "A" },
-    { name: "c.service", load: "loaded", active: "inactive", sub: "dead", description: "C" },
+    { name: "nginx.service", load: "loaded", active: "active", sub: "running", description: "Nginx" },
+    { name: "broken.service", load: "loaded", active: "failed", sub: "failed", description: "Broken" },
+    { name: "astermon.service", load: "loaded", active: "active", sub: "running", description: "Hub" },
+    { name: "custom.service", load: "loaded", active: "inactive", sub: "dead", description: "Custom" },
   ]);
   assert.deepEqual(
     sorted.map((s) => s.name),
-    ["b.service", "a.service", "z.service", "c.service"],
+    ["broken.service", "astermon.service", "nginx.service", "custom.service"],
   );
 
-  const grouped = groupServicesByState(sorted);
-  assert.equal(grouped.failed.length, 1);
-  assert.equal(grouped.active.length, 2);
-  assert.equal(grouped.other.length, 1);
+  const byCat = groupServicesByCategory(sorted, "category");
+  assert.deepEqual(
+    byCat.map((g) => g.category),
+    ["Failed", "Astermon & Ops", "Web & Proxy", "Other"],
+  );
 
-  assert.equal(formatOptionalMetric(null, "%"), "—");
-  assert.equal(formatOptionalMetric(undefined, "%"), "—");
+  const byName = groupServicesByCategory(sorted, "name");
+  assert.deepEqual(
+    byName[0].items.map((s) => s.name),
+    ["astermon.service", "broken.service", "custom.service", "nginx.service"],
+  );
+
+  assert.equal(formatOptionalMetric(null, "%"), "");
+  assert.equal(formatOptionalMetric(undefined, "%"), "");
   assert.equal(formatOptionalMetric(42.34, "%"), "42.3%");
 });

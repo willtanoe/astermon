@@ -1,6 +1,6 @@
 [Unit]
 Description=Astermon — Self-hosted AI ops hub and fleet console
-Documentation=https://github.com/willtanoe/astermon/blob/main/docs/INSTALL.md
+Documentation=https://github.com/willtanoe/astermon/blob/main/docs/DEPLOY-HUB.md
 Documentation=https://github.com/willtanoe/astermon/blob/main/docs/OPERATIONS.md
 After=network-online.target
 Wants=network-online.target

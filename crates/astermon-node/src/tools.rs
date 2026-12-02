@@ -180,7 +180,11 @@ async fn execute_verified_tool(
             }
             let mut res = run_argv(id, "systemctl", &argv, false).await;
             if res.ok {
-                res.data = Some(parse_services_list(res.stdout.as_deref().unwrap_or("")));
+                res.data = Some(parse_services_list_with_policy(
+                    res.stdout.as_deref().unwrap_or(""),
+                    state == "all",
+                    policy,
+                ));
             }
             res
         }
@@ -459,8 +463,63 @@ pub fn parse_os_release_pretty(content: &str) -> Option<String> {
     })
 }
 
+pub fn classify_service_category(name: &str, active: &str) -> &'static str {
+    if active == "failed" {
+        return "Failed";
+    }
+    let lower = name.to_ascii_lowercase();
+    if lower.starts_with("astermon") || lower.contains("opencode") {
+        return "Astermon & Ops";
+    }
+    if lower.contains("nginx")
+        || lower.contains("httpd")
+        || lower.contains("caddy")
+        || lower.contains("haproxy")
+        || lower.contains("traefik")
+    {
+        return "Web & Proxy";
+    }
+    if lower.contains("postgres")
+        || lower.contains("mysql")
+        || lower.contains("mariadb")
+        || lower.contains("redis")
+        || lower.contains("valkey")
+        || lower.contains("mongo")
+    {
+        return "Database & Cache";
+    }
+    if lower.contains("firewall")
+        || lower.contains("fail2ban")
+        || lower.contains("nftables")
+        || lower.contains("ufw")
+        || lower.contains("sshd")
+        || lower.contains("ssh.")
+    {
+        return "Security & Access";
+    }
+    if lower.starts_with("systemd-")
+        || lower.starts_with("dbus")
+        || lower.starts_with("chrony")
+        || lower.starts_with("network")
+        || lower.starts_with("crond")
+    {
+        return "System & Core";
+    }
+    "Other"
+}
+
 /// Parse `systemctl list-units --type=service --plain --no-legend` output.
 pub fn parse_services_list(out: &str) -> Value {
+    parse_services_list_with_policy(out, false, &Policy::deny_all())
+}
+
+/// Parse `systemctl list-units` and when `filter_status_panel` is true, keep only
+/// running services, failed services, and configured `policy.status_services`.
+pub fn parse_services_list_with_policy(
+    out: &str,
+    filter_status_panel: bool,
+    policy: &Policy,
+) -> Value {
     let mut services = Vec::new();
     let mut active_count = 0usize;
     let mut failed_count = 0usize;
@@ -487,6 +546,13 @@ pub fn parse_services_list(out: &str) -> Value {
         } else {
             String::new()
         };
+        if filter_status_panel
+            && sub != "running"
+            && active != "failed"
+            && !policy.is_status_service(name)
+        {
+            continue;
+        }
         if active == "active" {
             active_count += 1;
         } else if active == "failed" {
@@ -497,6 +563,7 @@ pub fn parse_services_list(out: &str) -> Value {
             "load": load,
             "active": active,
             "sub": sub,
+            "category": classify_service_category(name, active),
             "description": desc,
         }));
     }
@@ -942,12 +1009,35 @@ mod parser_tests {
     #[test]
     fn services_processes_ports_and_pm2_parsers() {
         let svc = "nginx.service loaded active running A high performance web server\n\
-                   broken.service loaded failed failed Broken daemon\n";
+                   broken.service loaded failed failed Broken daemon\n\
+                   oneshot.service loaded active exited Finished oneshot\n\
+                   stopped.service loaded inactive dead Stopped unit\n";
         let sv = parse_services_list(svc);
-        assert_eq!(sv["total"], 2);
-        assert_eq!(sv["active"], 1);
+        assert_eq!(sv["total"], 4);
+        assert_eq!(sv["active"], 2);
         assert_eq!(sv["failed"], 1);
-        assert_eq!(sv["services"][1]["name"], "broken.service");
+        assert_eq!(sv["services"][0]["category"], "Web & Proxy");
+        assert_eq!(sv["services"][1]["category"], "Failed");
+
+        let pol = Policy::from_toml_str(
+            r#"
+allowed_tools = ["services_list"]
+status_services = ["stopped.service"]
+"#,
+        )
+        .unwrap();
+        let filtered = parse_services_list_with_policy(svc, true, &pol);
+        assert_eq!(filtered["total"], 3);
+        let names: Vec<&str> = filtered["services"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["nginx.service", "broken.service", "stopped.service"]
+        );
 
         let ps = "  PID  PPID USER     COMMAND         %CPU %MEM   RSS\n\
                    1234     1 root     astermon        12.5  1.2 42000\n";

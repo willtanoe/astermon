@@ -85,7 +85,7 @@ export async function renderSecurityTab(tab: TabRenderContext): Promise<() => vo
   const allowlistInput = h("textarea", {
     class: "textarea",
     rows: 4,
-    placeholder: "One CIDR or IP per line (e.g. 10.252.244.0/24). Leave empty to allow all IPs.",
+    placeholder: "One CIDR or IP per line (e.g. 10.0.0.0/24). Leave empty to allow all IPs.",
   });
   allowlistInput.value = (data.settings.ipAllowlist ?? []).join("\n");
 

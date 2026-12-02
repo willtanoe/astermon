@@ -5,7 +5,7 @@ binary** with an embedded web desktop. This document describes how the pieces
 fit together, where the security boundaries are, what lives on disk and which
 resource limits apply. For configuration keys see
 [CONFIGURATION.md](CONFIGURATION.md); for deployment procedures see
-[INSTALL.md](INSTALL.md) and [OPERATIONS.md](OPERATIONS.md).
+[DEPLOY-HUB.md](DEPLOY-HUB.md) and [OPERATIONS.md](OPERATIONS.md).
 
 > Feature status and known limitations are tracked per release in
 > [CHANGELOG.md](../CHANGELOG.md). 0.1.0 ships the complete 0.1 feature set:
@@ -96,7 +96,7 @@ The web server bridges each session to a WebSocket (see `docs/API.md`).
 
 Both units are installed from [`deploy/`](../deploy):
 [`astermon.service`](../deploy/astermon.service) and
-[`astermon-worker.service`](../deploy/astermon-worker.service). The worker is optional
+`astermon-worker.service` (legacy Docker worker, removed).
 and only installed when Docker is present (or requested explicitly).
 
 `astermon.service` is the only unit with `[Install] WantedBy=multi-user.target` in
@@ -168,7 +168,7 @@ keeps it inactive in that case.
 * **Upload** is streamed: the request body is copied to the destination file
   while quota is reserved transactionally in `storage_usage`; the limit is
   `ASTERMON_MAX_UPLOAD_BYTES` (and, for proxied deployments, the proxy's body
-  limit — see [INSTALL.md](INSTALL.md)). Disconnects roll the reservation back.
+  limit — see [DEPLOY-HUB.md](DEPLOY-HUB.md)). Disconnects roll the reservation back.
 * **Download** streams with `Range` support; the server never buffers whole
   files in memory.
 * **Preview** is restricted by MIME type and served with `Content-Disposition:
@@ -397,7 +397,7 @@ host with `/api/system/info`, `astermon status --json` and `df -h`.
 | Worker down / misconfigured | Docker features return "unavailable"; the rest of the app keeps working | `systemctl status astermon-worker`; check `/var/run/docker.sock` and `docker` group membership |
 | Disk full | Uploads fail with an explicit error; SQLite writes fail loudly | free space, then `astermon doctor` |
 | Corrupt config | Service refuses to start with the parse error in the journal | fix `/etc/astermon/astermon.toml`, `systemctl restart astermon` |
-| Proxy misconfiguration | 502/504 to the browser; `/healthz` still works from the host | fix proxy; see [INSTALL.md](INSTALL.md#reverse-proxy-and-tls) |
+| Proxy misconfiguration | 502/504 to the browser; `/healthz` still works from the host | fix proxy; see [DEPLOY-HUB.md](DEPLOY-HUB.md) |
 | Database corruption | `astermon doctor` / restore integrity checks fail | restore from the newest verified backup ([OPERATIONS.md](OPERATIONS.md#restore)) |
 
 ## Build and release pipeline
@@ -422,4 +422,4 @@ host with `/api/system/info`, `astermon status --json` and `df -h`.
 * No support for non-systemd init systems (manual installation is documented,
   but service management assumes systemd).
 * No musl/static builds are published in 0.1.x (see
-  [COMPATIBILITY.md](COMPATIBILITY.md)).
+  Linux compatibility targets).

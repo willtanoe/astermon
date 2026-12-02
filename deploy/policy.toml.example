@@ -22,6 +22,11 @@ allowed_units = [
   # "nginx.service",
 ]
 
+# Optional extra units to always show in Fleet node status even when inactive/stopped.
+status_services = [
+  # "nginx.service",
+]
+
 # Required for config_read (resolved realpath after symlink canonicalization must be under one of these).
 allowed_config_paths = [
   "/etc/nginx",

@@ -38,6 +38,8 @@ struct PolicyFile {
     #[serde(default)]
     allowed_units: Vec<String>,
     #[serde(default)]
+    status_services: Vec<String>,
+    #[serde(default)]
     allowed_config_paths: Vec<String>,
     #[serde(default)]
     protected_ips: Vec<String>,
@@ -129,6 +131,7 @@ impl ProtectedNet {
 pub struct Policy {
     allowed_tools: HashSet<String>,
     allowed_units: HashSet<String>,
+    status_services: HashSet<String>,
     allowed_config_paths: Vec<PathBuf>,
     protected_nets: Vec<ProtectedNet>,
     max_output_bytes: usize,
@@ -141,6 +144,7 @@ impl Policy {
         Self {
             allowed_tools: HashSet::new(),
             allowed_units: HashSet::new(),
+            status_services: HashSet::new(),
             allowed_config_paths: Vec::new(),
             protected_nets: Vec::new(),
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
@@ -178,6 +182,17 @@ impl Policy {
             }
         }
 
+        let mut status_services = HashSet::new();
+        for u in parsed.status_services {
+            let trimmed = u.trim();
+            if !trimmed.is_empty() {
+                status_services.insert(trimmed.to_string());
+                if !trimmed.contains('.') {
+                    status_services.insert(format!("{trimmed}.service"));
+                }
+            }
+        }
+
         let mut allowed_config_paths = Vec::new();
         for p in parsed.allowed_config_paths {
             let pb = PathBuf::from(&p);
@@ -200,6 +215,7 @@ impl Policy {
         Ok(Self {
             allowed_tools,
             allowed_units,
+            status_services,
             allowed_config_paths,
             protected_nets,
             max_output_bytes,
@@ -212,6 +228,10 @@ impl Policy {
         let mut out: Vec<String> = self.allowed_tools.iter().cloned().collect();
         out.sort();
         out
+    }
+
+    pub fn is_status_service(&self, unit: &str) -> bool {
+        self.status_services.contains(unit)
     }
 
     pub fn allows_tool(&self, tool: &str) -> bool {

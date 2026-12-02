@@ -1,4 +1,4 @@
-// Fleet Node Status Panel and pure grouping/sorting/graceful-absence helpers.
+// Fleet Node Status Panel: category grouping, sort toggle, and graceful absence (no placeholders).
 
 import { h } from "../../core/dom";
 import { formatDateTime } from "../../core/format";
@@ -13,9 +13,42 @@ const STATE_WEIGHT: Record<string, number> = {
   inactive: 5,
 };
 
+const CATEGORY_ORDER = [
+  "Failed",
+  "Astermon & Ops",
+  "Web & Proxy",
+  "Database & Cache",
+  "Security & Access",
+  "System & Core",
+  "Other",
+];
+
+export type ServiceSortMode = "category" | "name";
+
+export function classifyServiceCategory(s: NodeServiceItem): string {
+  if (s.category) return s.category;
+  if (s.active === "failed") return "Failed";
+  const lower = s.name.toLowerCase();
+  if (lower.startsWith("astermon") || lower.includes("opencode")) return "Astermon & Ops";
+  if (/nginx|httpd|caddy|haproxy|traefik/.test(lower)) return "Web & Proxy";
+  if (/postgres|mysql|mariadb|redis|valkey|mongo/.test(lower)) return "Database & Cache";
+  if (/firewall|fail2ban|nftables|ufw|sshd|ssh\./.test(lower)) return "Security & Access";
+  if (/^(systemd-|dbus|chrony|network|crond)/.test(lower)) return "System & Core";
+  return "Other";
+}
+
 /** Sort services with failed first, then active, then inactive, then alphabetically by name. */
-export function sortServicesForDisplay(services: NodeServiceItem[]): NodeServiceItem[] {
+export function sortServicesForDisplay(
+  services: NodeServiceItem[],
+  mode: ServiceSortMode = "category",
+): NodeServiceItem[] {
   return [...services].sort((a, b) => {
+    if (mode === "name") {
+      return a.name.localeCompare(b.name);
+    }
+    const ca = CATEGORY_ORDER.indexOf(classifyServiceCategory(a));
+    const cb = CATEGORY_ORDER.indexOf(classifyServiceCategory(b));
+    if (ca !== cb) return (ca === -1 ? 99 : ca) - (cb === -1 ? 99 : cb);
     const wa = STATE_WEIGHT[a.active] ?? 6;
     const wb = STATE_WEIGHT[b.active] ?? 6;
     if (wa !== wb) return wa - wb;
@@ -23,22 +56,23 @@ export function sortServicesForDisplay(services: NodeServiceItem[]): NodeService
   });
 }
 
-/** Group services into failed / active / inactive buckets. */
-export function groupServicesByState(services: NodeServiceItem[]): {
-  failed: NodeServiceItem[];
-  active: NodeServiceItem[];
-  other: NodeServiceItem[];
-} {
-  const sorted = sortServicesForDisplay(services);
-  const failed: NodeServiceItem[] = [];
-  const active: NodeServiceItem[] = [];
-  const other: NodeServiceItem[] = [];
-  for (const s of sorted) {
-    if (s.active === "failed") failed.push(s);
-    else if (s.active === "active") active.push(s);
-    else other.push(s);
+/** Group services by category in canonical order. */
+export function groupServicesByCategory(
+  services: NodeServiceItem[],
+  mode: ServiceSortMode = "category",
+): Array<{ category: string; items: NodeServiceItem[] }> {
+  const sorted = sortServicesForDisplay(services, mode);
+  if (mode === "name") {
+    return [{ category: "All Services (A–Z)", items: sorted }];
   }
-  return { failed, active, other };
+  const buckets = new Map<string, NodeServiceItem[]>();
+  for (const s of sorted) {
+    const cat = classifyServiceCategory(s);
+    const arr = buckets.get(cat) ?? [];
+    arr.push(s);
+    buckets.set(cat, arr);
+  }
+  return Array.from(buckets.entries()).map(([category, items]) => ({ category, items }));
 }
 
 export function formatOptionalMetric(
@@ -46,12 +80,12 @@ export function formatOptionalMetric(
   suffix = "",
   digits = 1,
 ): string {
-  if (value === null || value === undefined || Number.isNaN(value)) return "—";
+  if (value === null || value === undefined || Number.isNaN(value)) return "";
   return `${digits === 0 ? Math.round(value) : value.toFixed(digits)}${suffix}`;
 }
 
-function formatUptime(secs?: number): string {
-  if (typeof secs !== "number" || !Number.isFinite(secs)) return "—";
+function formatUptime(secs?: number): string | null {
+  if (typeof secs !== "number" || !Number.isFinite(secs)) return null;
   const d = Math.floor(secs / 86400);
   const hPart = Math.floor((secs % 86400) / 3600);
   const mPart = Math.floor((secs % 3600) / 60);
@@ -65,6 +99,8 @@ export function renderNodeStatusPanel(
   onRefresh: () => void,
 ): HTMLElement {
   const panel = h("section", { class: "ops-node-status-panel" });
+  const metaParts = [report.nodeId];
+  if (report.agentVersion) metaParts.push(`agent ${report.agentVersion}`);
   const header = h(
     "div",
     { class: "ops-run-header" },
@@ -72,8 +108,12 @@ export function renderNodeStatusPanel(
       "div",
       {},
       h("strong", {}, `${report.label} `),
-      h("span", { class: `ops-badge ${report.online ? "ops-badge-ok" : "ops-badge-error"}` }, report.online ? "online" : "offline"),
-      h("span", { class: "ops-meta" }, ` · ${report.nodeId} · agent ${report.agentVersion || "—"}`),
+      h(
+        "span",
+        { class: `ops-badge ${report.online ? "ops-badge-ok" : "ops-badge-error"}` },
+        report.online ? "online" : "offline",
+      ),
+      h("span", { class: "ops-meta" }, ` · ${metaParts.join(" · ")}`),
     ),
     h(
       "div",
@@ -86,102 +126,180 @@ export function renderNodeStatusPanel(
 
   if (!report.online) {
     panel.append(
-      h(
-        "div",
-        { class: "ops-banner ops-banner--warn" },
-        "Node is currently offline; live telemetry is unavailable until it reconnects.",
-      ),
+      h("div", { class: "ops-banner ops-banner--warn" }, "Node is offline."),
     );
     return panel;
   }
 
-  // Host Overview
+  // Host Overview cards — only render cards that have actual data (no placeholders).
   const ov = report.overview;
   if (ov) {
-    const memGb =
-      typeof ov.memTotalKb === "number" && typeof ov.memAvailableKb === "number"
-        ? `${((ov.memTotalKb - ov.memAvailableKb) / 1048576).toFixed(1)} / ${(ov.memTotalKb / 1048576).toFixed(1)} GiB (${formatOptionalMetric(ov.memUsedPercent, "%")})`
-        : formatOptionalMetric(ov.memUsedPercent, "%");
-    panel.append(
-      h(
-        "div",
-        { class: "ops-cards" },
-        h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Host & OS"), h("div", {}, ov.hostname ?? "—"), h("div", { class: "ops-meta" }, `${ov.os ?? "Linux"} · ${ov.kernel ?? ""}`)),
-        h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Uptime & Cores"), h("div", {}, formatUptime(ov.uptimeSecs)), h("div", { class: "ops-meta" }, `${ov.cores ?? "—"} CPU cores`)),
-        h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Load (1m / 5m / 15m)"), h("div", {}, `${formatOptionalMetric(ov.load1, "", 2)} / ${formatOptionalMetric(ov.load5, "", 2)} / ${formatOptionalMetric(ov.load15, "", 2)}`)),
-        h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Memory"), h("div", {}, memGb)),
-      ),
-    );
+    const cards: HTMLElement[] = [];
+    if (ov.hostname || ov.os || ov.kernel) {
+      const sub = [ov.os, ov.kernel].filter(Boolean).join(" · ");
+      cards.push(
+        h(
+          "div",
+          { class: "ops-card" },
+          h("div", { class: "ops-meta" }, "Host & OS"),
+          ...(ov.hostname ? [h("div", {}, ov.hostname)] : []),
+          ...(sub ? [h("div", { class: "ops-meta" }, sub)] : []),
+        ),
+      );
+    }
+    const up = formatUptime(ov.uptimeSecs);
+    if (up || typeof ov.cores === "number") {
+      cards.push(
+        h(
+          "div",
+          { class: "ops-card" },
+          h("div", { class: "ops-meta" }, "Uptime & Cores"),
+          ...(up ? [h("div", {}, up)] : []),
+          ...(typeof ov.cores === "number" ? [h("div", { class: "ops-meta" }, `${ov.cores} CPU cores`)] : []),
+        ),
+      );
+    }
+    const loads = [ov.load1, ov.load5, ov.load15]
+      .filter((x): x is number => typeof x === "number" && Number.isFinite(x))
+      .map((x) => x.toFixed(2));
+    if (loads.length > 0) {
+      cards.push(
+        h(
+          "div",
+          { class: "ops-card" },
+          h("div", { class: "ops-meta" }, "Load (1m / 5m / 15m)"),
+          h("div", {}, loads.join(" / ")),
+        ),
+      );
+    }
+    if (typeof ov.memTotalKb === "number" && typeof ov.memAvailableKb === "number") {
+      const usedGiB = ((ov.memTotalKb - ov.memAvailableKb) / 1048576).toFixed(1);
+      const totalGiB = (ov.memTotalKb / 1048576).toFixed(1);
+      const pct = typeof ov.memUsedPercent === "number" ? ` (${ov.memUsedPercent.toFixed(1)}%)` : "";
+      cards.push(
+        h(
+          "div",
+          { class: "ops-card" },
+          h("div", { class: "ops-meta" }, "Memory"),
+          h("div", {}, `${usedGiB} / ${totalGiB} GiB${pct}`),
+        ),
+      );
+    } else if (typeof ov.memUsedPercent === "number") {
+      cards.push(
+        h(
+          "div",
+          { class: "ops-card" },
+          h("div", { class: "ops-meta" }, "Memory"),
+          h("div", {}, `${ov.memUsedPercent.toFixed(1)}%`),
+        ),
+      );
+    }
+    if (cards.length > 0) {
+      panel.append(h("div", { class: "ops-cards" }, ...cards));
+    }
   }
 
-  // Disk filesystems (graceful absence if omitted/empty)
+  // Disk filesystems (graceful absence when omitted/empty)
   const filesystems = report.disk?.filesystems ?? [];
   if (filesystems.length > 0) {
-    const rows = filesystems.map((fs) =>
-      h("tr", {}, h("td", {}, fs.mount), h("td", {}, `${fs.usedPercent}%`)),
-    );
     panel.append(
       h("h4", { class: "ops-section-title" }, "Filesystems"),
       h(
         "table",
         { class: "ops-table" },
         h("thead", {}, h("tr", {}, h("th", {}, "Mount"), h("th", {}, "Used"))),
-        h("tbody", {}, ...rows),
+        h(
+          "tbody",
+          {},
+          ...filesystems.map((fs) => h("tr", {}, h("td", {}, fs.mount), h("td", {}, `${fs.usedPercent}%`))),
+        ),
       ),
     );
   }
 
-  // Services (grouped/sorted with failed first; hidden/absent if unavailable)
+  // Services: running + failed + configured status_services, grouped by category, with sort toggle
   const svcItems = report.services?.services;
   if (svcItems && svcItems.length > 0) {
-    const sorted = sortServicesForDisplay(svcItems);
+    let sortMode: ServiceSortMode = "category";
     const filterInput = h("input", {
       class: "ops-input",
       type: "search",
       placeholder: "Filter services…",
       style: "max-width:220px",
     }) as HTMLInputElement;
-    const tbody = h("tbody", {});
-    const renderSvcRows = (q: string) => {
-      const needle = q.trim().toLowerCase();
+    const sortBtn = h("button", { class: "btn btn-sm", type: "button" }, "Sort: Category") as HTMLButtonElement;
+    const svcHost = h("div", {});
+
+    const renderServices = () => {
+      const needle = filterInput.value.trim().toLowerCase();
       const filtered = needle
-        ? sorted.filter((s) => s.name.toLowerCase().includes(needle) || s.active.toLowerCase().includes(needle))
-        : sorted;
-      tbody.replaceChildren(
-        ...filtered.slice(0, 60).map((s) =>
+        ? svcItems.filter(
+            (s) =>
+              s.name.toLowerCase().includes(needle) ||
+              s.active.toLowerCase().includes(needle) ||
+              classifyServiceCategory(s).toLowerCase().includes(needle),
+          )
+        : svcItems;
+      const groups = groupServicesByCategory(filtered, sortMode);
+      const blocks: HTMLElement[] = [];
+      for (const g of groups) {
+        blocks.push(
+          h("div", { class: "ops-meta", style: "margin:8px 0 4px;font-weight:600" }, `${g.category} (${g.items.length})`),
           h(
-            "tr",
-            {},
-            h("td", {}, s.name),
+            "table",
+            { class: "ops-table" },
+            h("thead", {}, h("tr", {}, h("th", {}, "Unit"), h("th", {}, "State"), h("th", {}, "Description"))),
             h(
-              "td",
+              "tbody",
               {},
-              h(
-                "span",
-                { class: `ops-badge ${s.active === "failed" ? "ops-badge-error" : s.active === "active" ? "ops-badge-ok" : ""}` },
-                `${s.active}/${s.sub}`,
+              ...g.items.map((s) =>
+                h(
+                  "tr",
+                  {},
+                  h("td", {}, s.name),
+                  h(
+                    "td",
+                    {},
+                    h(
+                      "span",
+                      {
+                        class: `ops-badge ${
+                          s.active === "failed" ? "ops-badge-error" : s.active === "active" ? "ops-badge-ok" : ""
+                        }`,
+                      },
+                      `${s.active}/${s.sub}`,
+                    ),
+                  ),
+                  h("td", { class: "ops-meta" }, s.description),
+                ),
               ),
             ),
-            h("td", { class: "ops-meta" }, s.description),
           ),
-        ),
-      );
+        );
+      }
+      svcHost.replaceChildren(...blocks);
     };
-    filterInput.addEventListener("input", () => renderSvcRows(filterInput.value));
-    renderSvcRows("");
+
+    filterInput.addEventListener("input", renderServices);
+    sortBtn.addEventListener("click", () => {
+      sortMode = sortMode === "category" ? "name" : "category";
+      sortBtn.textContent = sortMode === "category" ? "Sort: Category" : "Sort: Name (A–Z)";
+      renderServices();
+    });
+    renderServices();
+
     panel.append(
       h(
         "div",
         { class: "ops-run-header", style: "margin-top:12px" },
-        h("h4", { class: "ops-section-title" }, `Services (${report.services?.active ?? 0} active, ${report.services?.failed ?? 0} failed)`),
-        filterInput,
+        h(
+          "h4",
+          { class: "ops-section-title" },
+          `Services (${report.services?.active ?? 0} active${report.services?.failed ? `, ${report.services.failed} failed` : ""})`,
+        ),
+        h("div", { class: "row-gap" }, sortBtn, filterInput),
       ),
-      h(
-        "table",
-        { class: "ops-table" },
-        h("thead", {}, h("tr", {}, h("th", {}, "Unit"), h("th", {}, "State"), h("th", {}, "Description"))),
-        tbody,
-      ),
+      svcHost,
     );
   }
 
@@ -226,14 +344,14 @@ export function renderNodeStatusPanel(
           "tbody",
           {},
           ...ports.slice(0, 30).map((p) =>
-            h("tr", {}, h("td", {}, p.proto), h("td", {}, p.localAddr), h("td", { class: "ops-meta" }, p.process || "—")),
+            h("tr", {}, h("td", {}, p.proto), h("td", {}, p.localAddr), h("td", { class: "ops-meta" }, p.process)),
           ),
         ),
       ),
     );
   }
 
-  // Optional PM2: only render processes when available === true (graceful absence otherwise)
+  // Optional PM2: completely hidden when unavailable or empty (no placeholder)
   if (report.pm2?.available && (report.pm2.processes?.length ?? 0) > 0) {
     panel.append(
       h("h4", { class: "ops-section-title" }, "PM2 Processes"),

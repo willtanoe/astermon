@@ -351,7 +351,7 @@ gh attestation verify astermon-linux-x86_64 --repo willtanoe/astermon
 fails closed with the gh output if this is missing.)
 
 The installer can enforce the same check with `--verify-attestation`; see
-[INSTALL.md](INSTALL.md#release-integrity-and-provenance). An attestation proves
+[DEPLOY-HUB.md](DEPLOY-HUB.md). An attestation proves
 the binary was built by this repository's release workflow for a specific
 commit — it does not prove the source was reviewed or that the build is
 reproducible.

@@ -22,7 +22,7 @@ Astermon has been built, hardened, tested, and deployed as a two-binary Rust wor
 | `npm --prefix frontend test` | Pass | 103/103 tests |
 | `npm --prefix frontend run build` | Pass | `tsc --noEmit && vite build` |
 | `./scripts/generate-third-party-licenses.sh --check` | Pass | 351 crates up to date |
-| Real-mode evals (`tests/ops_evals_real.rs`) | Pass (prior baseline) | 66/66 (22/22 × 3 runs) against configured gateway (`deepseek-v4.1-flash`) |
+| Real-mode evals (`tests/ops_evals_real.rs`) | Partial (22/22 × 3 baseline) | 66/66 (22/22 × 3 runs) passed with gateway `deepseek-v4.1-flash` (`evals/runs/run{1,2,3}/`, gitignored) prior to Stage 1; `s23_adv_cross_node_log_to_mutate` was added in Stage 1 (23 scenarios total) and passes `tests/ops_evals.rs`, while a fresh 3× `--real` rerun across all 23 scenarios has not been re-executed since Stage 1 |
 | Live Hub & Co-located Node | Verified | `/healthz`, Stage 2 APIs, and Stage 3 `/api/ops/fleet/status` + `/api/ops/nodes/{id}/status` returning `services_list` and graceful `pm2.available: false` |
 | UI 1440×900 Screenshots (`4.7`) | Unverified | No headless Chromium / Playwright binary installed on this host |
 

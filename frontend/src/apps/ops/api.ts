@@ -295,6 +295,7 @@ export interface NodeServiceItem {
   load: string;
   active: string;
   sub: string;
+  category?: string;
   description: string;
 }
 

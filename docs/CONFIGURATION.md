@@ -246,7 +246,7 @@ versions unless `packages_system_wide` links the defaults into
 services and cron jobs that run `php`, `node`, `python3` or `go` by name work
 with the App Center build (for example its PHP extensions); per-user
 crontabs use `PATH=/usr/bin:/bin` and are not affected. See
-[package-center-handoff.md](package-center-handoff.md).
+`package-center-handoff.md` (removed in Astermon).
 
 ## CLI overrides
 
@@ -281,4 +281,4 @@ touching the configuration file (useful for troubleshooting).
 | Docker features unavailable | `docker_enabled=false`, worker not running, or worker not in `docker` group |
 | Upload fails at a fixed size | Reverse-proxy body limit lower than `max_upload_bytes` (nginx `client_max_body_size`, Caddy `request_body`, Cloudflare plan limits) |
 
-See also [INSTALL.md](INSTALL.md) and [OPERATIONS.md](OPERATIONS.md).
+See also [DEPLOY-HUB.md](DEPLOY-HUB.md) and [OPERATIONS.md](OPERATIONS.md).

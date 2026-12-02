@@ -226,7 +226,7 @@ without keyboard input for 60 minutes is closed. Every opening is audited as
 ## Terminal
 
 Root shells on the server for administrators; shells in their own sandbox
-container for accounts granted the `terminal` app ([TERMINAL.md](TERMINAL.md)).
+container for accounts granted the `terminal` app (removed in Astermon).
 The app policy refuses everyone else (`403`).
 
 | Method | Path | Notes |
@@ -257,7 +257,7 @@ hands `/api/ai/*` to the package's server while it runs.
 
 Every account gets `username@<domain>` once an administrator sets the mail
 domain; shared addresses go to accounts and groups. Setup:
-[MAIL.md](MAIL.md).
+Mail subsystem (removed in Astermon).
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -365,7 +365,7 @@ place`), after which it finishes.
 `PackageView`: `{id, name, description, homepage, license, publisher:{id,name,url}, packageType, official, source, sourceRepo, inCatalog, verification:{label,detail}, installed:[{version,revision,channel,isDefault,status,path,executables:[{name,path}],bundled,target,artifact,sizeBytes,installedAt,installedBy,checkOutput,pinnedBy,releaseTag}], defaultVersion, defaultExecutables, latest, versions:[{version,revision,channel,channelLabel,channelStatus,compatible,reason,prerelease,targets,artifact,bundled,extensions,executables,installedRevision,releaseDate,notes}], unsupported:[{version,reason}], updates:[{from,to,channel,replacesDefault,revision}], detected:[{version,channel,state,detail,detectedAt,source,releaseUrl}], updateState: none|detected|ready, unavailableReason, consumers:[{id,name,packageId,version,followsDefault,effectiveVersion,executables,description,createdBy,updatedAt}], activeJob}`.
 `updates` are verified versions ready to install; `detected` are new upstream
 versions the catalog announces while its workflow verifies them (not
-installable). Manifest format: [`astermon-package.schema.json`](astermon-package.schema.json).
+installable). Manifest format: `astermon-package.schema.json` (legacy Package Center).
 
 ## Activity logs
 
