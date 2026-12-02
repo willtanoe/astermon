@@ -138,3 +138,4 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **P4-6**: Cleanup & reduction (`docs/reports/CLEANUP.md`, `target/debug` `line-tables-only`, `spikes/s1`, caches, unused deps/dead code, `.gitignore` & `.git` objects) — `b195588`
 - [x] **P4-7**: README & screenshots (`README.md` + `docs/` audit, headless browser attempt or `docs/images/README.md`, link-check) — `8f2cbd9`
 - [x] **P4-8**: Final verification, redeploy, active services check, and `docs/reports/FINAL-REPORT.md` go/no-go — `1e38eeb`
+- [x] **P4-verify**: Verification follow-up (negative controls assertion messages, price source comments, non-ignored eval exclusion unit test, `MemoryDenyWriteExecute=no` sync, 3× real eval re-run `43/69`, and DB/filesystem/systemd leftover cleanup) — `261ef13`
