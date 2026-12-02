@@ -428,7 +428,15 @@ impl RunEngine {
             let mut text_chunks: Vec<String> = Vec::new();
             let mut error_chunks: Vec<String> = Vec::new();
             let mut reported_tokens: u64 = 0;
-            let mut tick = tokio::time::interval(Duration::from_secs(1));
+            let mut final_turn_at: Option<tokio::time::Instant> = None;
+            let mut killed_after_final_turn = false;
+            let final_turn_grace = Duration::from_millis(
+                std::env::var("ASTERMON_SIDECAR_FINAL_TURN_GRACE_MS")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(1500),
+            );
+            let mut tick = tokio::time::interval(Duration::from_millis(500));
 
             loop {
                 tokio::select! {
@@ -439,6 +447,11 @@ impl RunEngine {
                         }
                     }
                     _ = tick.tick() => {
+                        if final_turn_at.is_some_and(|t| t.elapsed() >= final_turn_grace) {
+                            let _ = child.kill().await;
+                            killed_after_final_turn = true;
+                            break;
+                        }
                         let paused_ms = state.run_tokens.paused_ms_for_run(&run.id).await as i64;
                         let is_paused: Option<i64> = sqlx::query_scalar("SELECT paused_at FROM ops_runs WHERE id = ?")
                             .bind(&run.id)
@@ -468,6 +481,11 @@ impl RunEngine {
                                     if let Some(tot) = ev.pointer("/part/tokens/total").and_then(|v| v.as_u64()) {
                                         reported_tokens = reported_tokens.saturating_add(tot);
                                     }
+                                    if ev.get("type").and_then(|v| v.as_str()) == Some("step_start") {
+                                        final_turn_at = None;
+                                    } else if is_opencode_final_turn(&ev) {
+                                        final_turn_at = Some(tokio::time::Instant::now());
+                                    }
                                 }
                             }
                             Ok(None) => break,
@@ -493,7 +511,7 @@ impl RunEngine {
                 .execute(&state.db)
                 .await;
             }
-            if !status.success() && text_chunks.is_empty() {
+            if !status.success() && text_chunks.is_empty() && !killed_after_final_turn {
                 let detail = if error_chunks.is_empty() {
                     format!("sidecar exited with {status}")
                 } else {
@@ -694,6 +712,11 @@ fn extract_opencode_text(ev: &Value) -> Option<String> {
         }
     }
     None
+}
+
+fn is_opencode_final_turn(ev: &Value) -> bool {
+    ev.get("type").and_then(|v| v.as_str()) == Some("step_finish")
+        && ev.pointer("/part/reason").and_then(|v| v.as_str()) == Some("stop")
 }
 
 fn extract_opencode_error(ev: &Value) -> Option<String> {

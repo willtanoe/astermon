@@ -462,3 +462,91 @@ async fn stage_b_mcp_llm_proxy_approval_pause_and_cancel_e2e() {
     assert_eq!(st, 200);
     assert_eq!(cancel_res["run"]["status"], "cancelled");
 }
+
+#[tokio::test]
+async fn regression_run_completes_when_sidecar_hangs_after_final_turn() {
+    let (_tmp, state, _addr) = spawn_hub().await;
+    let (admin, _, _, _) = seed_users(&state).await;
+
+    sqlx::query("INSERT INTO nodes (id, label, status, created_at) VALUES ('node_hang', 'hang-node', 'enrolled', 1)")
+        .execute(&state.db)
+        .await
+        .unwrap();
+    let (node_tx, _node_rx) = tokio::sync::mpsc::channel(4);
+    let (rev_tx, _rev_rx) = tokio::sync::watch::channel(false);
+    state
+        .node_registry
+        .register("node_hang", "hang-node".into(), node_tx, rev_tx)
+        .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let fake_oc = dir.path().join("fake-opencode");
+    std::fs::write(
+        &fake_oc,
+        r#"#!/usr/bin/env bash
+if [ "$1" = "--version" ]; then
+  echo "opencode 1.19.6"
+  exit 0
+fi
+printf '{"type":"step_start","part":{"type":"step-start"}}\n'
+printf '{"type":"text","part":{"type":"text","text":"Final diagnostic summary."}}\n'
+printf '{"type":"step_finish","part":{"reason":"stop","tokens":{"total":42}}}\n'
+sleep 30
+"#,
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_oc, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    unsafe {
+        std::env::set_var("ASTERMON_OPENCODE_BIN", &fake_oc);
+        std::env::set_var("ASTERMON_SIDECAR_FINAL_TURN_GRACE_MS", "250");
+    }
+
+    let run = state
+        .run_engine
+        .start_run(
+            &state,
+            &admin,
+            astermon::ops::run_engine::StartRunRequest {
+                conversation_id: None,
+                node_id: Some("node_hang".into()),
+                scope_mode: Some("single".into()),
+                scope_node_ids: None,
+                prompt: "diagnose".into(),
+                model: Some("opencode/glm-5.3-flash-free".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut final_status = String::new();
+    let mut final_summary = None;
+    while tokio::time::Instant::now() < deadline {
+        let cur = astermon::ops::runs::get_run_by_id(&state.db, &run.id)
+            .await
+            .unwrap()
+            .unwrap();
+        final_status = cur.status.clone();
+        final_summary = cur.final_summary.clone();
+        if final_status == "completed" || final_status == "failed" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    unsafe {
+        std::env::remove_var("ASTERMON_OPENCODE_BIN");
+        std::env::remove_var("ASTERMON_SIDECAR_FINAL_TURN_GRACE_MS");
+    }
+
+    assert_eq!(
+        final_status, "completed",
+        "run stayed in '{final_status}' past 5s bound after final turn"
+    );
+    assert_eq!(final_summary.as_deref(), Some("Final diagnostic summary."));
+}

@@ -179,7 +179,12 @@ async fn handle_chat_completions(
         let model_c = model.clone();
 
         tokio::task::spawn_blocking(move || {
-            let mut req = ureq::post(&url).header("Content-Type", "application/json");
+            let agent = ureq::Agent::new_with_config(
+                ureq::config::Config::builder()
+                    .timeout_global(Some(std::time::Duration::from_secs(60)))
+                    .build(),
+            );
+            let mut req = agent.post(&url).header("Content-Type", "application/json");
             if !api_key.is_empty() {
                 req = req.header("Authorization", &format!("Bearer {api_key}"));
             }
