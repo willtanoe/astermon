@@ -278,7 +278,17 @@ touching the configuration file (useful for troubleshooting).
 | `invalid trusted proxy CIDR` | Bare IP used; write `127.0.0.1/32` |
 | Secure cookies not set behind HTTPS | `public_url` missing or not `https://` |
 | Client IPs in audit logs show the proxy | `trusted_proxies` missing/incorrect, or the peer is not in the list |
-| Docker features unavailable | `docker_enabled=false`, worker not running, or worker not in `docker` group |
 | Upload fails at a fixed size | Reverse-proxy body limit lower than `max_upload_bytes` (nginx `client_max_body_size`, Caddy `request_body`, Cloudflare plan limits) |
+
+## Ops Agent, Approvals & Model Pricing
+
+| Setting / Env | Default | Description |
+| --- | --- | --- |
+| `require_reauth_for_high_risk` | `false` | Optional hub config flag requiring password re-authentication for high-risk approvals |
+| `require_second_approver_for_high_risk` | `false` | Optional hub config flag requiring a second distinct approver for high-risk approvals |
+| `model_prices` / `ASTERMON_MODEL_PRICES_JSON` | Built-in table (`deepseek-v4.1-flash`, `deepseek-chat`, `deepseek-reasoner`, `opencode/glm-5.3-flash-free`) | Per-model `{ inputPerMillion, outputPerMillion }` USD pricing. Models without an entry show `"price unknown"` and are blocked when a cost budget (`> 0`) is configured. |
+| `ASTERMON_LLM_BASE_URL` | — | OpenAI-compatible gateway base URL (set in `/etc/astermon/llm.env` or Control Panel > Settings) |
+| `ASTERMON_LLM_MODEL` | `opencode/glm-5.3-flash-free` | Default model ID for new agent runs |
+| `ASTERMON_LLM_API_KEY` | — | Gateway API key (stored `0600` in `/etc/astermon/llm.env`, never returned in API responses) |
 
 See also [DEPLOY-HUB.md](DEPLOY-HUB.md) and [OPERATIONS.md](OPERATIONS.md).

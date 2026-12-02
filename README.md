@@ -37,8 +37,10 @@ To build the standalone node agent tarball (`astermon-node`, systemd unit, `poli
 
 - **Hub deployment:** [docs/DEPLOY-HUB.md](docs/DEPLOY-HUB.md)
 - **Node agent deployment & scoped sudoers:** [docs/NODE-DEPLOY.md](docs/NODE-DEPLOY.md)
-- **Configuration reference:** [docs/CONFIGURATION.md](docs/CONFIGURATION.md)
+- **Configuration reference:** [docs/CONFIGURATION.md](docs/CONFIGURATION.md) (`ASTERMON_LLM_*`, `model_prices`, approval policy flags)
 - **Ops runbook & security spec:** [docs/OPS-RUNBOOK.md](docs/OPS-RUNBOOK.md), [docs/step0-spec.md](docs/step0-spec.md)
+
+> **OpenCode sidecar egress:** Sidecar egress is intentionally open so bundled hosted models (`opencode/glm-5.3-flash-free`) or a configured LLM gateway (`ASTERMON_LLM_*`) can be reached. Tool outputs are secret-redacted on both node and hub before reaching the model.
 
 ## Security Model
 
@@ -61,5 +63,8 @@ npm --prefix frontend run build
 ## Documentation & Credits
 
 - Full documentation index: [docs/README.md](docs/README.md)
+- Release & eval report: [docs/reports/FINAL-REPORT.md](docs/reports/FINAL-REPORT.md)
+- Disk cleanup & dependency audit: [docs/reports/CLEANUP.md](docs/reports/CLEANUP.md)
+- Screenshot inventory: [docs/images/README.md](docs/images/README.md)
 - Third-party licenses: [docs/THIRD-PARTY-LICENSES.md](docs/THIRD-PARTY-LICENSES.md)
 - License: MIT ([LICENSE](LICENSE)) — Based on RAST by Enricko Putra Hartono (MIT).
