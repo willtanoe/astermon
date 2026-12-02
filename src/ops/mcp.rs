@@ -693,17 +693,17 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
         ),
         (
             "service_restart",
-            "Restart a systemd unit (high-risk, requires 2nd approver + re-auth)",
+            "Restart a systemd unit (high-risk, requires approval)",
             include_str!("../../schemas/tools/service_restart.json"),
         ),
         (
             "firewall_block_ip",
-            "Block an IP address in firewall (high-risk, requires 2nd approver + re-auth)",
+            "Block an IP address in firewall (high-risk, requires approval)",
             include_str!("../../schemas/tools/firewall_block_ip.json"),
         ),
         (
             "fail2ban_ban",
-            "Ban an IP in fail2ban (high-risk, requires 2nd approver + re-auth)",
+            "Ban an IP in fail2ban (high-risk, requires approval)",
             include_str!("../../schemas/tools/fail2ban_ban.json"),
         ),
     ];

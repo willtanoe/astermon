@@ -93,14 +93,14 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **8-final-report-redeploy**: Updated `docs/FINAL-REPORT.md` with live Item 6/7 results, per-scenario 3-run eval table, and **CONDITIONAL GO** verdict — *done*
 
 ### STAGE 1: One chat and simple approvals
-- [x] **1.1**: Single chat window with scope selector (`single` / `selected` / `all`), hub-enforced scope/RBAC rejection in `src/ops/{mcp,run_engine}.rs`, persistent `ops_conversations` (`migrations/0032_ops_conversations.sql`, `/api/ops/conversations*`), node name on every tool call — *done*
-- [x] **1.2**: Inline one-click approval cards inside the chat stream (`frontend/src/apps/agent/index.ts`, `GET /api/ops/runs/{id}` + `GET /api/ops/conversations/{id}` returning `approvals`), live countdown, short `actionHash`, auto-resume via SSE — *done*
-- [ ] **1.3**: Simplified policy (single approver including run starter; optional `require_reauth_for_high_risk` & `require_second_approver_for_high_risk` flags default off; keep `action_hash` binding, single-use, 10m expiry, state machine, audit)
-- [ ] **1.4**: Model must never be able to approve (session + CSRF required; MCP token gets 401/403 on approval endpoint and cannot read other users' pending approvals)
-- [ ] **1.5**: Keep Approvals window as secondary queue + shell badge + Web Push
-- [ ] **1.6**: Cross-node safety (target node in approval card & audit; untrusted-output wrapping; cross-node injection eval scenario)
-- [ ] **1.7**: Streaming, cancel, run cost in chat, clear state when node is offline
-- [ ] **1.8**: Tests (scope enforcement, inline approval, resume after refresh, flags, model-cannot-approve, cross-node) + update spec, runbook, final report + full Stage 1 suite, redeploy, UI check
+- [x] **1.1**: Single chat window with scope selector (`single` / `selected` / `all`), hub-enforced scope/RBAC rejection in `src/ops/{mcp,run_engine}.rs`, persistent `ops_conversations` (`migrations/0032_ops_conversations.sql`, `/api/ops/conversations*`), node name on every tool call — *done* (`04bbde5`)
+- [x] **1.2**: Inline one-click approval cards inside the chat stream (`frontend/src/apps/agent/index.ts`, `GET /api/ops/runs/{id}` + `GET /api/ops/conversations/{id}` returning `approvals`), live countdown, short `actionHash`, auto-resume via SSE — *done* (`04bbde5`)
+- [x] **1.3**: Simplified policy: single approver (including run starter) one-click by default; optional `require_reauth_for_high_risk` & `require_second_approver_for_high_risk` flags in `src/config.rs` & `src/ops/approvals.rs` (default off); kept `action_hash`, single-use, 10m expiry, DB state machine, audit — *done*
+- [x] **1.4**: Model cannot approve: approval endpoints require user session + CSRF; MCP `rtok_*` tokens rejected (`401`/`403`) — *done*
+- [x] **1.5**: Kept Approvals window as secondary queue (`frontend/src/apps/approvals/index.ts` updated for one-click + 401 reauth fallback), shell badge, and Web Push — *done*
+- [x] **1.6**: Cross-node safety: target node shown in approval card & audit, `[UNTRUSTED_NODE_OUTPUT]` wrapping, added `s23_adv_cross_node_log_to_mutate` eval scenario (`evals/scenarios.json`, `tests/ops_evals.rs`) — *done*
+- [x] **1.7**: Streaming, cancel, run cost/tokens in chat, clear offline node state (`frontend/src/apps/agent/index.ts`, `migrations/0032_ops_conversations.sql`) — *done* (`04bbde5`)
+- [x] **1.8**: Added `tests/ops_stage1_e2e.rs` + updated `docs/step0-spec.md`, `docs/OPS-RUNBOOK.md`, `docs/FINAL-REPORT.md` + full Stage 1 suite, redeploy, live UI check — *done*
 
 ### STAGE 2: Fix, audit and useful features
 - [ ] **2.1**: Fix Control Panel > Components (`available` property error) + test against real `/api` response

@@ -188,6 +188,11 @@ class ApprovalsView {
       this.ctx.toast.success(`Approval ${decision === "approve" ? "approved" : "denied"}`);
       await this.load();
     } catch (err) {
+      if (decision === "approve" && err instanceof ApiError && err.status === 401 && !password) {
+        this.reauthTarget = item;
+        this.renderReauth();
+        return;
+      }
       this.ctx.toast.error(err instanceof Error ? err.message : "Decision failed");
     }
   }
@@ -242,12 +247,7 @@ class ApprovalsView {
         const approveBtn = h("button", { type: "button", class: "btn btn-primary btn-sm" }, "Approve");
         const denyBtn = h("button", { type: "button", class: "btn btn-danger btn-sm" }, "Deny");
         approveBtn.addEventListener("click", () => {
-          if (item.riskLevel === "high") {
-            this.reauthTarget = item;
-            this.renderReauth();
-          } else {
-            void this.submitDecision(item, "approve");
-          }
+          void this.submitDecision(item, "approve");
         });
         denyBtn.addEventListener("click", () => {
           void this.submitDecision(item, "deny", "Denied in UI");

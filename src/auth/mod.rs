@@ -292,6 +292,8 @@ mod tests {
             job_concurrency: 1,
             setup_token_required: true,
             trust_forwarded_headers: true,
+            require_reauth_for_high_risk: false,
+            require_second_approver_for_high_risk: false,
             loaded_from: None,
         }
     }

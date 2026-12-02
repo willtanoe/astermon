@@ -132,7 +132,7 @@ async fn decide_approval(
     Path(id): Path<String>,
     Json(req): Json<ApprovalDecisionRequest>,
 ) -> AppResult<Json<Value>> {
-    let outcome = approvals::decide_and_execute(
+    let outcome = approvals::decide_and_execute_with_policy(
         DispatchContext {
             db: &state.db,
             hub_keys: &state.hub_keys,
@@ -143,6 +143,12 @@ async fn decide_approval(
         },
         &id,
         req.clone(),
+        approvals::ApprovalPolicy {
+            require_reauth_for_high_risk: state.config.require_reauth_for_high_risk,
+            require_second_approver_for_high_risk: state
+                .config
+                .require_second_approver_for_high_risk,
+        },
     )
     .await?;
     state

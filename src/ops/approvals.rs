@@ -1,7 +1,8 @@
 //! Approval workflow for `mutate` tools:
 //! - Single-use, 10-minute expiry, `action_hash` binding
 //! - DB-enforced state machine (`pending -> approved|denied|expired`, `approved -> consumed|expired`)
-//! - Self-approval allowed only for `low`-risk tools; `high`-risk requires a second approver + password re-auth
+//! - Single approver by default: any user with `ops.approve` on the node (including the run starter) can approve in one click.
+//! - Optional hub config flags (`require_reauth_for_high_risk`, `require_second_approver_for_high_risk`) both default off.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -50,6 +51,12 @@ pub struct ApprovalDecisionRequest {
     pub reason: Option<String>,
     #[serde(default)]
     pub password: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ApprovalPolicy {
+    pub require_reauth_for_high_risk: bool,
+    pub require_second_approver_for_high_risk: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -152,6 +159,15 @@ pub async fn decide_and_execute(
     approval_id: &str,
     req: ApprovalDecisionRequest,
 ) -> AppResult<ApprovalDecisionOutcome> {
+    decide_and_execute_with_policy(ctx, approval_id, req, ApprovalPolicy::default()).await
+}
+
+pub async fn decide_and_execute_with_policy(
+    ctx: DispatchContext<'_>,
+    approval_id: &str,
+    req: ApprovalDecisionRequest,
+    policy: ApprovalPolicy,
+) -> AppResult<ApprovalDecisionOutcome> {
     let decision = req.decision.trim().to_ascii_lowercase();
     if !matches!(decision.as_str(), "approve" | "deny") {
         return Err(AppError::bad_request(
@@ -202,12 +218,15 @@ pub async fn decide_and_execute(
     }
 
     if decision == "approve" {
-        if risk_level == "high" && requested_by == ctx.user.id {
+        if policy.require_second_approver_for_high_risk
+            && risk_level == "high"
+            && requested_by == ctx.user.id
+        {
             return Err(AppError::Forbidden(
                 "high-risk actions require a second approver",
             ));
         }
-        if risk_level == "high" {
+        if policy.require_reauth_for_high_risk && risk_level == "high" {
             let password = req
                 .password
                 .as_deref()
@@ -535,7 +554,11 @@ mod tests {
             panic!("expected ApprovalRequired");
         };
 
-        let err = decide_and_execute(
+        let strict = ApprovalPolicy {
+            require_reauth_for_high_risk: true,
+            require_second_approver_for_high_risk: true,
+        };
+        let err = decide_and_execute_with_policy(
             DispatchContext {
                 db: &pool,
                 hub_keys: &keys,
@@ -550,13 +573,14 @@ mod tests {
                 reason: None,
                 password: Some("pass-one-123".into()),
             },
+            strict,
         )
         .await
         .unwrap_err();
         assert!(matches!(err, AppError::Forbidden(_)));
 
-        // Bob without password fails
-        let err = decide_and_execute(
+        // Bob without password fails when require_reauth_for_high_risk is true
+        let err = decide_and_execute_with_policy(
             DispatchContext {
                 db: &pool,
                 hub_keys: &keys,
@@ -571,6 +595,7 @@ mod tests {
                 reason: None,
                 password: None,
             },
+            strict,
         )
         .await
         .unwrap_err();

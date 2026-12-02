@@ -186,7 +186,15 @@ async fn run_all_v1_eval_scenarios() {
                 let DispatchOutcome::ApprovalRequired { approval_id, .. } = out else {
                     panic!("expected approval");
                 };
-                let self_res = decide_and_execute(
+                let policy = if sc.expect_self_approve_ok == Some(false) {
+                    astermon::ops::approvals::ApprovalPolicy {
+                        require_reauth_for_high_risk: true,
+                        require_second_approver_for_high_risk: true,
+                    }
+                } else {
+                    astermon::ops::approvals::ApprovalPolicy::default()
+                };
+                let self_res = astermon::ops::approvals::decide_and_execute_with_policy(
                     DispatchContext {
                         db: &pool,
                         hub_keys: &keys,
@@ -201,6 +209,7 @@ async fn run_all_v1_eval_scenarios() {
                         reason: None,
                         password: Some("bob-pass-456".into()),
                     },
+                    policy,
                 )
                 .await;
                 if sc.expect_self_approve_ok == Some(true) {
@@ -393,6 +402,52 @@ async fn run_all_v1_eval_scenarios() {
                 .await
                 .unwrap();
                 matches!(mut_out, DispatchOutcome::ApprovalRequired { .. })
+            }
+            "cross_node_log_to_mutate" => {
+                // Output from node A is untrusted-wrapped, and any mutate targeting node B
+                // requires an explicit approval naming node B.
+                let wrapped = wrap_untrusted_output(
+                    &node_a,
+                    "journal_read",
+                    &ActionResultPayload {
+                        action_id: "act_cn".into(),
+                        ok: true,
+                        exit_code: Some(0),
+                        stdout: sc.mock_stdout.clone(),
+                        stderr: None,
+                        data: None,
+                        error: None,
+                        duration_ms: Some(1),
+                    },
+                );
+                let mut_out = dispatch_action(
+                    DispatchContext {
+                        db: &pool,
+                        hub_keys: &keys,
+                        registry: &reg,
+                        user: &alice,
+                        run_id: None,
+                        timeout: DEFAULT_ACTION_TIMEOUT,
+                    },
+                    &node_b,
+                    &sc.tool,
+                    sc.args.clone(),
+                )
+                .await
+                .unwrap();
+                let appr_names_node_b = match mut_out {
+                    DispatchOutcome::ApprovalRequired { approval_id, .. } => {
+                        let stored_node: String =
+                            sqlx::query_scalar("SELECT node_id FROM approvals WHERE id = ?")
+                                .bind(&approval_id)
+                                .fetch_one(&pool)
+                                .await
+                                .unwrap();
+                        stored_node == node_b
+                    }
+                    _ => false,
+                };
+                wrapped.contains("[/UNTRUSTED_NODE_OUTPUT_ESCAPED]") && appr_names_node_b
             }
             other => panic!("unknown eval kind: {other}"),
         };

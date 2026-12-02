@@ -11,12 +11,10 @@ Astermon operates as a **Hub-Agent** fleet control plane:
 2. Copy the single-use `enr_...` token (expires in 15 minutes) and install/enroll `astermon-node` using `deploy/install-node.sh` (or `astermon-node enroll --hub-url <url> --token-file <path>`) so it connects to `/api/ops/ws` and completes `enroll` followed by `hello` / `proof`.
 3. To revoke a compromised or decommissioned node: click **Revoke** in **Fleet** (or `POST /api/ops/nodes/{id}/revoke`). The Hub marks the node `revoked`, deactivates its keys, sends a `revoke` frame, and immediately closes any live WSS session.
 
-## 3. Approvals & High-Risk Re-Authentication
+## 3. Approvals & Optional High-Risk Hardening
 - **Read tools** (`node_overview`, `service_status`, `failed_units`, `journal_read`, `disk_usage`, `top_processes`, `listening_ports`, `firewall_summary`, `fail2ban_status`, `config_read`) execute immediately and are audited.
-- **Low-risk mutate tools** (`service_reload`, `fail2ban_unban`) require an `ops.approve` decision (self-approval allowed for the requester if they also hold `ops.approve`).
-- **High-risk mutate tools** (`service_restart`, `firewall_block_ip`, `fail2ban_ban`) require:
-  1. A **second approver** (`decided_by != requested_by`) with `ops.approve` on that node.
-  2. **Account password re-authentication** in the Approvals dialog.
+- **Mutate tools** (`service_reload`, `fail2ban_unban`, `service_restart`, `firewall_block_ip`, `fail2ban_ban`) require an `ops.approve` decision on the target node (single approver by default, including the user who started the run, one click inside chat or in **Approvals**).
+- **Optional Hub Flags:** `require_reauth_for_high_risk` and `require_second_approver_for_high_risk` (both default `false`). **Risk trade-off:** with `require_reauth_for_high_risk = false`, a hijacked logged-in browser session with `ops.approve` can approve high-risk actions without re-entering a password.
 - Pending approvals expire after **10 minutes** and are bound to the canonical `action_hash`. While a run waits for approval, its active-time clock is paused.
 
 ## 4. Sidecar & Provider Configuration

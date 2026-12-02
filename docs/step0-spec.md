@@ -27,7 +27,7 @@ Ancaman
 Mitigasi wajib
 T1
 Akun operator dicuri
-Argon2id, TOTP, session pendek, re-auth untuk aksi high-risk, approval terikat action_hash
+Argon2id, TOTP, session pendek, approval satu-klik terikat action_hash (opsional flag `require_reauth_for_high_risk` dan `require_second_approver_for_high_risk`, default off; catatan: tanpa re-auth, sesi login yang dibajak dapat menyetujui aksi)
 T2
 Peer VPN jahat
 VPN bukan authentication. Semua endpoint butuh session + CSRF, rate limit per user dan per IP

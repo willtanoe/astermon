@@ -67,6 +67,9 @@ pub struct FileConfig {
     pub setup_token_required: Option<bool>,
     /// Keep this false unless Astermon is behind a reverse proxy you control.
     pub trust_forwarded_headers: Option<bool>,
+    /// Optional ops approval hardening flags (both default false for single-approver one-click).
+    pub require_reauth_for_high_risk: Option<bool>,
+    pub require_second_approver_for_high_risk: Option<bool>,
 }
 
 /// Fully resolved configuration.
@@ -84,6 +87,8 @@ pub struct Config {
     pub job_concurrency: usize,
     pub setup_token_required: bool,
     pub trust_forwarded_headers: bool,
+    pub require_reauth_for_high_risk: bool,
+    pub require_second_approver_for_high_risk: bool,
     /// Config file that was actually loaded, if any.
     pub loaded_from: Option<PathBuf>,
 }
@@ -251,6 +256,20 @@ impl Config {
         )?
         .unwrap_or(!trusted_proxies.is_empty());
 
+        let require_reauth_for_high_risk = parse_env_bool(
+            &env,
+            "ASTERMON_REQUIRE_REAUTH_FOR_HIGH_RISK",
+            file.require_reauth_for_high_risk,
+        )?
+        .unwrap_or(false);
+
+        let require_second_approver_for_high_risk = parse_env_bool(
+            &env,
+            "ASTERMON_REQUIRE_SECOND_APPROVER_FOR_HIGH_RISK",
+            file.require_second_approver_for_high_risk,
+        )?
+        .unwrap_or(false);
+
         if data_dir.as_os_str().is_empty() {
             return Err(ConfigError::Invalid("data_dir must not be empty".into()));
         }
@@ -268,6 +287,8 @@ impl Config {
             job_concurrency,
             setup_token_required,
             trust_forwarded_headers,
+            require_reauth_for_high_risk,
+            require_second_approver_for_high_risk,
             loaded_from,
         })
     }
