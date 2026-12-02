@@ -294,7 +294,76 @@ export async function renderSettingsTab(tab: TabRenderContext): Promise<() => vo
     ],
   });
 
-  host.append(intro, h("div", { class: "cp-grid" }, formCard, readOnlyCard));
+  // ------------------------------------------------------------ LLM Model Settings
+  interface ModelSettingsState {
+    baseUrl: string;
+    model: string;
+    apiKeyStatus: string;
+  }
+  const modelBaseUrl = h("input", { class: "input", type: "url", placeholder: "https://api.deepseek.com/v1", autocomplete: "off" });
+  const modelName = h("input", { class: "input", type: "text", placeholder: "deepseek-chat", autocomplete: "off" });
+  const modelApiKey = h("input", { class: "input", type: "password", placeholder: "Leave blank to keep existing key", autocomplete: "new-password" });
+  const modelKeyStatus = h("span", { class: "small faint" }, "Loading…");
+  const modelTestStatus = h("span", { class: "small" });
+  const saveModelBtn = h("button", { class: "btn btn-primary", type: "button" }, "Save model settings");
+  const testModelBtn = h("button", { class: "btn btn-secondary", type: "button" }, "Test connection");
+
+  void ctx.api
+    .get<ModelSettingsState>("/api/ops/model-settings")
+    .then((m) => {
+      modelBaseUrl.value = m.baseUrl;
+      modelName.value = m.model;
+      modelKeyStatus.textContent = `API key: ${m.apiKeyStatus}`;
+    })
+    .catch(() => {
+      modelKeyStatus.textContent = "Unable to load model settings";
+    });
+
+  saveModelBtn.addEventListener("click", async () => {
+    await withButtonBusy(saveModelBtn, "Saving…", async () => {
+      try {
+        const res = await ctx.api.put<ModelSettingsState>("/api/ops/model-settings", {
+          baseUrl: modelBaseUrl.value.trim(),
+          model: modelName.value.trim(),
+          apiKey: modelApiKey.value.trim() || undefined,
+        });
+        modelApiKey.value = "";
+        modelKeyStatus.textContent = `API key: ${res.apiKeyStatus}`;
+        ctx.toast.show("Model settings saved and applied live", { kind: "success" });
+      } catch (err) {
+        ctx.toast.show(apiErrorMessage(err), { kind: "error" });
+      }
+    });
+  });
+
+  testModelBtn.addEventListener("click", async () => {
+    modelTestStatus.textContent = "Testing…";
+    await withButtonBusy(testModelBtn, "Testing…", async () => {
+      try {
+        const res = await ctx.api.post<{ ok: boolean; message: string }>("/api/ops/model-settings/test", {
+          baseUrl: modelBaseUrl.value.trim(),
+          model: modelName.value.trim(),
+          apiKey: modelApiKey.value.trim() || undefined,
+        });
+        modelTestStatus.textContent = res.ok ? `OK: ${res.message}` : `Failed: ${res.message}`;
+      } catch (err) {
+        modelTestStatus.textContent = `Error: ${apiErrorMessage(err)}`;
+      }
+    });
+  });
+
+  const modelCard = card({
+    title: "Ops Agent Model Settings",
+    subtitle: "Persisted to llm.env (0600) and applied live without restart",
+    children: [
+      formField({ label: "Gateway / Base URL", control: modelBaseUrl, required: true }).el,
+      formField({ label: "Default model", control: modelName, required: true }).el,
+      formField({ label: "API key", control: modelApiKey, hint: "Never returned in API responses" }).el,
+      h("div", { class: "cp-form-actions" }, saveModelBtn, testModelBtn, modelKeyStatus, modelTestStatus),
+    ],
+  });
+
+  host.append(intro, h("div", { class: "cp-grid" }, formCard, readOnlyCard), modelCard);
   scrollToSection(host, tab.section);
 
   const unsubscribe = realtime.on<{ keys?: string[] }>("settings.changed", (data) => {

@@ -21,6 +21,7 @@ use crate::{
         approvals::{self, ApprovalDecisionRequest},
         audit::{self, AuditQuery},
         dispatch::{DispatchContext, DEFAULT_ACTION_TIMEOUT},
+        llm_proxy::{self, LlmProxyConfig},
         nodes,
         push::{self, PushSubscribeRequest, PushUnsubscribeRequest},
         rbac::{has_any_ops_permission, require_node_permission, OpsPerm},
@@ -71,6 +72,11 @@ pub fn routes() -> Router<AppState> {
             "/api/ops/usage/budgets",
             get(get_usage_budgets).put(put_usage_budgets),
         )
+        .route(
+            "/api/ops/model-settings",
+            get(get_model_settings).put(put_model_settings),
+        )
+        .route("/api/ops/model-settings/test", post(test_model_settings))
 }
 
 #[derive(Debug, Deserialize)]
@@ -583,4 +589,111 @@ async fn put_usage_budgets(
     }
     usage::save_budgets(&state.db, &budgets).await?;
     Ok(Json(json!({ "budgets": budgets })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateModelSettingsRequest {
+    base_url: String,
+    model: String,
+    #[serde(default)]
+    api_key: Option<String>,
+    #[serde(default)]
+    clear_api_key: bool,
+}
+
+async fn get_model_settings(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> AppResult<Json<Value>> {
+    if !user.is_admin() {
+        return Err(AppError::Forbidden("admin required"));
+    }
+    let cfg = state.run_engine.get_llm_config().await;
+    Ok(Json(json!({
+        "baseUrl": cfg.upstream_base_url,
+        "model": cfg.default_model,
+        "apiKeyStatus": if cfg.api_key.trim().is_empty() { "not set" } else { "set" },
+        "llmEnvPath": state.config.llm_env_path.display().to_string(),
+    })))
+}
+
+async fn put_model_settings(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<UpdateModelSettingsRequest>,
+) -> AppResult<Json<Value>> {
+    if !user.is_admin() {
+        return Err(AppError::Forbidden("admin required"));
+    }
+    let base_url = req.base_url.trim().trim_end_matches('/').to_string();
+    if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
+        return Err(AppError::bad_request(
+            "baseUrl must start with http:// or https://",
+        ));
+    }
+    let model = req.model.trim().to_string();
+    if model.is_empty() {
+        return Err(AppError::bad_request("model must not be empty"));
+    }
+    let current = state.run_engine.get_llm_config().await;
+    let api_key = if req.clear_api_key {
+        String::new()
+    } else if let Some(k) = req
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        k.to_string()
+    } else {
+        current.api_key
+    };
+    let next = LlmProxyConfig {
+        upstream_base_url: base_url,
+        api_key,
+        default_model: model,
+    };
+    llm_proxy::write_llm_env(&state.config.llm_env_path, &next).map_err(AppError::bad_request)?;
+    state.run_engine.set_llm_config(next.clone()).await;
+
+    Ok(Json(json!({
+        "baseUrl": next.upstream_base_url,
+        "model": next.default_model,
+        "apiKeyStatus": if next.api_key.trim().is_empty() { "not set" } else { "set" },
+    })))
+}
+
+async fn test_model_settings(
+    State(state): State<AppState>,
+    user: AuthUser,
+    body: Option<Json<UpdateModelSettingsRequest>>,
+) -> AppResult<Json<Value>> {
+    if !user.is_admin() {
+        return Err(AppError::Forbidden("admin required"));
+    }
+    let current = state.run_engine.get_llm_config().await;
+    let cfg = match body {
+        Some(Json(req)) => LlmProxyConfig {
+            upstream_base_url: req.base_url.trim().trim_end_matches('/').to_string(),
+            default_model: req.model.trim().to_string(),
+            api_key: if req.clear_api_key {
+                String::new()
+            } else if let Some(k) = req
+                .api_key
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                k.to_string()
+            } else {
+                current.api_key
+            },
+        },
+        None => current,
+    };
+    match llm_proxy::test_llm_connection(cfg).await {
+        Ok(message) => Ok(Json(json!({ "ok": true, "message": message }))),
+        Err(message) => Ok(Json(json!({ "ok": false, "message": message }))),
+    }
 }

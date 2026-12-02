@@ -38,6 +38,7 @@ impl TestServer {
                 secure_cookies: Some(false),
                 setup_token_required: Some(true),
                 trusted_proxies: Some(vec!["127.0.0.1/32".into()]),
+                llm_env_path: Some(dir.path().join("llm.env")),
                 ..Default::default()
             },
             |_| None,
@@ -2912,4 +2913,54 @@ async fn ops_usage_and_budgets_endpoints() {
     assert_eq!(st_put, StatusCode::OK, "{saved}");
     assert_eq!(saved["budgets"]["perRunTokens"], 25000);
     assert_eq!(saved["budgets"]["perDayCostUsd"], 2.50);
+}
+
+#[tokio::test]
+async fn ops_model_settings_mask_key_and_persist() {
+    let server = TestServer::start().await;
+    server
+        .create_user("admin", ADMIN_PASSWORD, Role::Admin)
+        .await;
+    let admin = server.login("admin", ADMIN_PASSWORD).await;
+
+    let (st_put, _, saved) = server
+        .request(
+            "PUT",
+            "/api/ops/model-settings",
+            Some(json!({
+                "baseUrl": "https://example.invalid/v1",
+                "model": "deepseek-v4.1-flash",
+                "apiKey": "sk-secret-value-12345"
+            })),
+            admin.headers_with_csrf(),
+        )
+        .await;
+    assert_eq!(st_put, StatusCode::OK, "{saved}");
+    assert_eq!(saved["apiKeyStatus"], "set");
+    assert!(!saved.to_string().contains("sk-secret-value-12345"));
+
+    let (st_get, _, got) = server
+        .request("GET", "/api/ops/model-settings", None, admin.headers())
+        .await;
+    assert_eq!(st_get, StatusCode::OK, "{got}");
+    assert_eq!(got["baseUrl"], "https://example.invalid/v1");
+    assert_eq!(got["model"], "deepseek-v4.1-flash");
+    assert_eq!(got["apiKeyStatus"], "set");
+    assert!(!got.to_string().contains("sk-secret-value-12345"));
+
+    let env_contents =
+        std::fs::read_to_string(&server.state.config.llm_env_path).expect("llm.env written");
+    assert!(env_contents.contains("ASTERMON_LLM_BASE_URL=https://example.invalid/v1"));
+    assert!(env_contents.contains("ASTERMON_LLM_MODEL=deepseek-v4.1-flash"));
+    assert!(env_contents.contains("ASTERMON_LLM_API_KEY=sk-secret-value-12345"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&server.state.config.llm_env_path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
 }

@@ -91,6 +91,10 @@ impl RunEngine {
         *self.llm_config.write().await = cfg;
     }
 
+    pub async fn get_llm_config(&self) -> LlmProxyConfig {
+        self.llm_config.read().await.clone()
+    }
+
     pub async fn ensure_servers(&self, state: &AppState) -> AppResult<(SocketAddr, SocketAddr)> {
         let pair = self
             .servers
@@ -106,11 +110,10 @@ impl RunEngine {
                 .await
                 .map_err(|e| AppError::internal(format!("cannot start MCP server: {e}")))?;
 
-                let llm_cfg = self.llm_config.read().await.clone();
                 let (llm_addr, _) = start_llm_proxy(LlmProxyState {
                     db: state.db.clone(),
                     run_tokens: state.run_tokens.clone(),
-                    config: llm_cfg,
+                    config: Arc::clone(&self.llm_config),
                 })
                 .await
                 .map_err(|e| AppError::internal(format!("cannot start LLM proxy: {e}")))?;

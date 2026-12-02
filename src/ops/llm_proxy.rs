@@ -8,7 +8,11 @@
 use std::{
     io::{BufRead, BufReader},
     net::SocketAddr,
+    path::Path,
+    sync::Arc,
+    time::Duration,
 };
+use tokio::sync::{mpsc, RwLock};
 
 use axum::{
     body::{Body, Bytes},
@@ -20,7 +24,7 @@ use axum::{
 };
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
-use tokio::{net::TcpListener, sync::mpsc};
+use tokio::net::TcpListener;
 use tokio_stream::wrappers::ReceiverStream;
 
 use crate::{
@@ -63,7 +67,7 @@ impl Default for LlmProxyConfig {
 pub struct LlmProxyState {
     pub db: SqlitePool,
     pub run_tokens: RunTokenRegistry,
-    pub config: LlmProxyConfig,
+    pub config: Arc<RwLock<LlmProxyConfig>>,
 }
 
 pub async fn start_llm_proxy(
@@ -139,11 +143,12 @@ async fn handle_chat_completions(
     if let Some(msgs) = payload.get_mut("messages") {
         *msgs = redact_value(msgs);
     }
+    let cfg = state.config.read().await.clone();
     let model = payload
         .get("model")
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
-        .unwrap_or(&state.config.default_model)
+        .unwrap_or(&cfg.default_model)
         .to_string();
     let is_stream = payload
         .get("stream")
@@ -152,9 +157,9 @@ async fn handle_chat_completions(
 
     let url = format!(
         "{}/chat/completions",
-        state.config.upstream_base_url.trim_end_matches('/')
+        cfg.upstream_base_url.trim_end_matches('/')
     );
-    let api_key = state.config.api_key.clone();
+    let api_key = cfg.api_key.clone();
     let body_str = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into());
 
     if is_stream {
@@ -365,6 +370,89 @@ async fn record_llm_usage(
     .await;
 }
 
+pub fn write_llm_env(path: &Path, cfg: &LlmProxyConfig) -> Result<(), String> {
+    for (k, v) in [
+        ("baseUrl", cfg.upstream_base_url.as_str()),
+        ("model", cfg.default_model.as_str()),
+        ("apiKey", cfg.api_key.as_str()),
+    ] {
+        if v.contains(['\n', '\r', '\0']) {
+            return Err(format!("{k} contains invalid control characters"));
+        }
+    }
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("create dir failed: {e}"))?;
+        }
+    }
+    let body = format!(
+        "ASTERMON_LLM_BASE_URL={}\nASTERMON_LLM_MODEL={}\nASTERMON_LLM_API_KEY={}\n",
+        cfg.upstream_base_url.trim(),
+        cfg.default_model.trim(),
+        cfg.api_key.trim()
+    );
+    std::fs::write(path, body).map_err(|e| format!("write {} failed: {e}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("chmod 0600 {} failed: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+pub async fn test_llm_connection(cfg: LlmProxyConfig) -> Result<String, String> {
+    let base = cfg
+        .upstream_base_url
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    if !(base.starts_with("http://") || base.starts_with("https://")) {
+        return Err("baseUrl must start with http:// or https://".into());
+    }
+    let model = cfg.default_model.trim().to_string();
+    if model.is_empty() {
+        return Err("model must not be empty".into());
+    }
+    let url = format!("{base}/chat/completions");
+    let api_key = cfg.api_key.clone();
+    let payload = json!({
+        "model": model,
+        "messages": [{"role": "user", "content": "Reply with OK."}],
+        "max_tokens": 8,
+        "stream": false
+    })
+    .to_string();
+
+    tokio::task::spawn_blocking(move || {
+        let mut req = ureq::post(&url)
+            .header("Content-Type", "application/json")
+            .config()
+            .timeout_global(Some(Duration::from_secs(10)))
+            .http_status_as_error(false)
+            .build();
+        if !api_key.is_empty() {
+            req = req.header("Authorization", &format!("Bearer {api_key}"));
+        }
+        let mut resp = req
+            .send(&payload)
+            .map_err(|e| format!("connection failed: {e}"))?;
+        let status = resp.status().as_u16();
+        let text = resp.body_mut().read_to_string().unwrap_or_default();
+        if (200..300).contains(&status) {
+            let reply_model = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|v| v.get("model").and_then(|m| m.as_str()).map(str::to_string))
+                .unwrap_or(model);
+            Ok(format!("HTTP {status} from {reply_model}"))
+        } else {
+            Err(format!("upstream returned HTTP {status}"))
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -439,11 +527,11 @@ mod tests {
         let (proxy_addr, _h) = start_llm_proxy(LlmProxyState {
             db: pool.clone(),
             run_tokens: run_tokens.clone(),
-            config: LlmProxyConfig {
+            config: Arc::new(RwLock::new(LlmProxyConfig {
                 upstream_base_url: format!("http://{mock_addr}/v1"),
                 api_key: "upstream-secret".into(),
                 default_model: "mock".into(),
-            },
+            })),
         })
         .await
         .unwrap();

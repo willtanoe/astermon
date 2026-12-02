@@ -295,6 +295,7 @@ mod tests {
             require_reauth_for_high_risk: false,
             require_second_approver_for_high_risk: false,
             alert_webhook_url: None,
+            llm_env_path: std::path::PathBuf::from("/etc/astermon/llm.env"),
             loaded_from: None,
         }
     }

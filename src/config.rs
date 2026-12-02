@@ -71,6 +71,7 @@ pub struct FileConfig {
     pub require_reauth_for_high_risk: Option<bool>,
     pub require_second_approver_for_high_risk: Option<bool>,
     pub alert_webhook_url: Option<String>,
+    pub llm_env_path: Option<PathBuf>,
 }
 
 /// Fully resolved configuration.
@@ -91,6 +92,7 @@ pub struct Config {
     pub require_reauth_for_high_risk: bool,
     pub require_second_approver_for_high_risk: bool,
     pub alert_webhook_url: Option<String>,
+    pub llm_env_path: PathBuf,
     /// Config file that was actually loaded, if any.
     pub loaded_from: Option<PathBuf>,
 }
@@ -277,6 +279,11 @@ impl Config {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
 
+        let llm_env_path = env("ASTERMON_LLM_ENV_PATH")
+            .map(PathBuf::from)
+            .or(file.llm_env_path)
+            .unwrap_or_else(|| PathBuf::from("/etc/astermon/llm.env"));
+
         if data_dir.as_os_str().is_empty() {
             return Err(ConfigError::Invalid("data_dir must not be empty".into()));
         }
@@ -297,6 +304,7 @@ impl Config {
             require_reauth_for_high_risk,
             require_second_approver_for_high_risk,
             alert_webhook_url,
+            llm_env_path,
             loaded_from,
         })
     }
