@@ -463,49 +463,104 @@ pub fn parse_os_release_pretty(content: &str) -> Option<String> {
     })
 }
 
-pub fn classify_service_category(name: &str, active: &str) -> &'static str {
-    if active == "failed" {
-        return "Failed";
-    }
+pub fn classify_service_category(name: &str, fragment_path: Option<&str>) -> &'static str {
     let lower = name.to_ascii_lowercase();
-    if lower.starts_with("astermon") || lower.contains("opencode") {
-        return "Astermon & Ops";
-    }
-    if lower.contains("nginx")
-        || lower.contains("httpd")
-        || lower.contains("caddy")
-        || lower.contains("haproxy")
-        || lower.contains("traefik")
-    {
-        return "Web & Proxy";
-    }
-    if lower.contains("postgres")
-        || lower.contains("mysql")
-        || lower.contains("mariadb")
-        || lower.contains("redis")
-        || lower.contains("valkey")
-        || lower.contains("mongo")
+    if [
+        "postgres",
+        "mysql",
+        "mariadb",
+        "redis",
+        "valkey",
+        "mongo",
+        "memcached",
+        "clickhouse",
+        "sqlite",
+        "influx",
+    ]
+    .iter()
+    .any(|k| lower.contains(k))
     {
         return "Database & Cache";
     }
-    if lower.contains("firewall")
-        || lower.contains("fail2ban")
-        || lower.contains("nftables")
-        || lower.contains("ufw")
-        || lower.contains("sshd")
-        || lower.contains("ssh.")
+    if [
+        "docker",
+        "containerd",
+        "podman",
+        "libvirt",
+        "qemu",
+        "virt",
+        "lxc",
+        "crio",
+        "kubelet",
+    ]
+    .iter()
+    .any(|k| lower.contains(k))
     {
-        return "Security & Access";
+        return "Container & VM";
     }
-    if lower.starts_with("systemd-")
-        || lower.starts_with("dbus")
-        || lower.starts_with("chrony")
-        || lower.starts_with("network")
-        || lower.starts_with("crond")
+    if [
+        "prometheus",
+        "grafana",
+        "alertmanager",
+        "node_exporter",
+        "journald",
+        "rsyslog",
+        "syslog",
+        "fluent",
+        "vector",
+        "loki",
+        "promtail",
+        "telegraf",
+        "zabbix",
+        "netdata",
+        "auditd",
+        "sysstat",
+    ]
+    .iter()
+    .any(|k| lower.contains(k))
     {
-        return "System & Core";
+        return "Monitoring & Log";
     }
-    "Other"
+    if [
+        "firewall",
+        "fail2ban",
+        "nftables",
+        "iptables",
+        "ufw",
+        "sshd",
+        "ssh.",
+        "wireguard",
+        "openvpn",
+        "tailscale",
+        "networkmanager",
+        "systemd-resolved",
+        "systemd-networkd",
+        "unbound",
+        "named",
+        "dnsmasq",
+        "chrony",
+        "ntpd",
+    ]
+    .iter()
+    .any(|k| lower.contains(k))
+    {
+        return "Network & Security";
+    }
+    if [
+        "astermon", "opencode", "nginx", "caddy", "haproxy", "traefik", "httpd", "apache", "pm2",
+        "gunicorn", "uvicorn", "puma", "tomcat", "node", "php", "ruby", "java", "dotnet",
+    ]
+    .iter()
+    .any(|k| lower.contains(k))
+    {
+        return "App & Web";
+    }
+    if let Some(fp) = fragment_path {
+        if fp.starts_with("/etc/systemd/system/") {
+            return "App & Web";
+        }
+    }
+    "System & Core"
 }
 
 /// Parse `systemctl list-units --type=service --plain --no-legend` output.
@@ -558,12 +613,20 @@ pub fn parse_services_list_with_policy(
         } else if active == "failed" {
             failed_count += 1;
         }
+        let local_unit_path = format!("/etc/systemd/system/{name}");
+        let fragment_path = if std::path::Path::new(&local_unit_path).exists() {
+            Some(local_unit_path)
+        } else {
+            None
+        };
+        let category = classify_service_category(name, fragment_path.as_deref());
         services.push(json!({
             "name": name,
             "load": load,
             "active": active,
             "sub": sub,
-            "category": classify_service_category(name, active),
+            "category": category,
+            "fragmentPath": fragment_path,
             "description": desc,
         }));
     }
@@ -1016,8 +1079,31 @@ mod parser_tests {
         assert_eq!(sv["total"], 4);
         assert_eq!(sv["active"], 2);
         assert_eq!(sv["failed"], 1);
-        assert_eq!(sv["services"][0]["category"], "Web & Proxy");
-        assert_eq!(sv["services"][1]["category"], "Failed");
+        assert_eq!(sv["services"][0]["category"], "App & Web");
+        assert_eq!(sv["services"][1]["category"], "System & Core");
+        assert_eq!(
+            classify_service_category(
+                "my-custom-worker.service",
+                Some("/etc/systemd/system/my-custom-worker.service")
+            ),
+            "App & Web"
+        );
+        assert_eq!(
+            classify_service_category("postgresql@16.service", None),
+            "Database & Cache"
+        );
+        assert_eq!(
+            classify_service_category("docker.service", None),
+            "Container & VM"
+        );
+        assert_eq!(
+            classify_service_category("firewalld.service", None),
+            "Network & Security"
+        );
+        assert_eq!(
+            classify_service_category("rsyslog.service", None),
+            "Monitoring & Log"
+        );
 
         let pol = Policy::from_toml_str(
             r#"

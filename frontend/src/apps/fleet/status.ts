@@ -14,30 +14,41 @@ const STATE_WEIGHT: Record<string, number> = {
 };
 
 const CATEGORY_ORDER = [
-  "Failed",
-  "Astermon & Ops",
-  "Web & Proxy",
+  "App & Web",
   "Database & Cache",
-  "Security & Access",
+  "Container & VM",
+  "Network & Security",
+  "Monitoring & Log",
   "System & Core",
-  "Other",
 ];
 
 export type ServiceSortMode = "category" | "name";
 
 export function classifyServiceCategory(s: NodeServiceItem): string {
-  if (s.category) return s.category;
-  if (s.active === "failed") return "Failed";
+  if (s.category && CATEGORY_ORDER.includes(s.category)) return s.category;
   const lower = s.name.toLowerCase();
-  if (lower.startsWith("astermon") || lower.includes("opencode")) return "Astermon & Ops";
-  if (/nginx|httpd|caddy|haproxy|traefik/.test(lower)) return "Web & Proxy";
-  if (/postgres|mysql|mariadb|redis|valkey|mongo/.test(lower)) return "Database & Cache";
-  if (/firewall|fail2ban|nftables|ufw|sshd|ssh\./.test(lower)) return "Security & Access";
-  if (/^(systemd-|dbus|chrony|network|crond)/.test(lower)) return "System & Core";
-  return "Other";
+  if (/(postgres|mysql|mariadb|redis|valkey|mongo|memcached|clickhouse|sqlite|influx)/.test(lower)) {
+    return "Database & Cache";
+  }
+  if (/(docker|containerd|podman|libvirt|qemu|virt|lxc|crio|kubelet)/.test(lower)) {
+    return "Container & VM";
+  }
+  if (/(prometheus|grafana|alertmanager|node_exporter|journald|rsyslog|syslog|fluent|vector|loki|promtail|telegraf|zabbix|netdata|auditd|sysstat)/.test(lower)) {
+    return "Monitoring & Log";
+  }
+  if (/(firewall|fail2ban|nftables|iptables|ufw|sshd|ssh\.|wireguard|openvpn|tailscale|networkmanager|systemd-resolved|systemd-networkd|unbound|named|dnsmasq|chrony|ntpd)/.test(lower)) {
+    return "Network & Security";
+  }
+  if (/(astermon|opencode|nginx|caddy|haproxy|traefik|httpd|apache|pm2|gunicorn|uvicorn|puma|tomcat|node|php|ruby|java|dotnet)/.test(lower)) {
+    return "App & Web";
+  }
+  if (s.fragmentPath && s.fragmentPath.startsWith("/etc/systemd/system/")) {
+    return "App & Web";
+  }
+  return "System & Core";
 }
 
-/** Sort services with failed first, then active, then inactive, then alphabetically by name. */
+/** Sort services within category (failed first, then active, then inactive, then name) or globally by name. */
 export function sortServicesForDisplay(
   services: NodeServiceItem[],
   mode: ServiceSortMode = "category",
@@ -56,14 +67,18 @@ export function sortServicesForDisplay(
   });
 }
 
-/** Group services by category in canonical order. */
+/** Group services by category (failed stays in its normal category AND is returned in `failed`). */
 export function groupServicesByCategory(
   services: NodeServiceItem[],
   mode: ServiceSortMode = "category",
-): Array<{ category: string; items: NodeServiceItem[] }> {
+): {
+  failed: NodeServiceItem[];
+  groups: Array<{ category: string; items: NodeServiceItem[] }>;
+} {
   const sorted = sortServicesForDisplay(services, mode);
+  const failed = sorted.filter((s) => s.active === "failed");
   if (mode === "name") {
-    return [{ category: "All Services (A–Z)", items: sorted }];
+    return { failed, groups: [{ category: "All Services (A–Z)", items: sorted }] };
   }
   const buckets = new Map<string, NodeServiceItem[]>();
   for (const s of sorted) {
@@ -72,7 +87,8 @@ export function groupServicesByCategory(
     arr.push(s);
     buckets.set(cat, arr);
   }
-  return Array.from(buckets.entries()).map(([category, items]) => ({ category, items }));
+  const groups = Array.from(buckets.entries()).map(([category, items]) => ({ category, items }));
+  return { failed, groups };
 }
 
 export function formatOptionalMetric(
@@ -240,8 +256,17 @@ export function renderNodeStatusPanel(
               classifyServiceCategory(s).toLowerCase().includes(needle),
           )
         : svcItems;
-      const groups = groupServicesByCategory(filtered, sortMode);
+      const { failed, groups } = groupServicesByCategory(filtered, sortMode);
       const blocks: HTMLElement[] = [];
+      if (failed.length > 0) {
+        blocks.push(
+          h(
+            "div",
+            { class: "ops-banner ops-banner--error", style: "margin:6px 0" },
+            `Failed units (${failed.length}): ${failed.map((f) => f.name).join(", ")}`,
+          ),
+        );
+      }
       for (const g of groups) {
         blocks.push(
           h("div", { class: "ops-meta", style: "margin:8px 0 4px;font-weight:600" }, `${g.category} (${g.items.length})`),

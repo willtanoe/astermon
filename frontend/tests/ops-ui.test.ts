@@ -164,32 +164,75 @@ test("Control Panel Components handles /api/system/info without optional storage
 
 test("Fleet service grouping, sorting, and graceful metric absence", async () => {
   const {
+    classifyServiceCategory,
     sortServicesForDisplay,
     groupServicesByCategory,
     formatOptionalMetric,
   } = await import("../src/apps/fleet/status.ts");
 
-  const sorted = sortServicesForDisplay([
-    { name: "nginx.service", load: "loaded", active: "active", sub: "running", description: "Nginx" },
-    { name: "broken.service", load: "loaded", active: "failed", sub: "failed", description: "Broken" },
+  assert.equal(
+    classifyServiceCategory({ name: "nginx.service", load: "loaded", active: "failed", sub: "failed", description: "" }),
+    "App & Web",
+  );
+  assert.equal(
+    classifyServiceCategory({
+      name: "my-custom.service",
+      load: "loaded",
+      active: "active",
+      sub: "running",
+      fragmentPath: "/etc/systemd/system/my-custom.service",
+      description: "",
+    }),
+    "App & Web",
+  );
+  assert.equal(
+    classifyServiceCategory({ name: "postgresql@16.service", load: "loaded", active: "active", sub: "running", description: "" }),
+    "Database & Cache",
+  );
+  assert.equal(
+    classifyServiceCategory({ name: "docker.service", load: "loaded", active: "active", sub: "running", description: "" }),
+    "Container & VM",
+  );
+  assert.equal(
+    classifyServiceCategory({ name: "firewalld.service", load: "loaded", active: "active", sub: "running", description: "" }),
+    "Network & Security",
+  );
+  assert.equal(
+    classifyServiceCategory({ name: "rsyslog.service", load: "loaded", active: "active", sub: "running", description: "" }),
+    "Monitoring & Log",
+  );
+  assert.equal(
+    classifyServiceCategory({ name: "dbus.service", load: "loaded", active: "active", sub: "running", description: "" }),
+    "System & Core",
+  );
+
+  const sample = [
+    { name: "dbus.service", load: "loaded", active: "active", sub: "running", description: "D-Bus" },
+    { name: "nginx.service", load: "loaded", active: "failed", sub: "failed", description: "Nginx" },
     { name: "astermon.service", load: "loaded", active: "active", sub: "running", description: "Hub" },
-    { name: "custom.service", load: "loaded", active: "inactive", sub: "dead", description: "Custom" },
-  ]);
+    { name: "redis.service", load: "loaded", active: "active", sub: "running", description: "Redis" },
+  ];
+  const sorted = sortServicesForDisplay(sample);
+  // Failed nginx.service stays in App & Web (before active astermon.service), followed by Database & Cache, then System & Core
   assert.deepEqual(
     sorted.map((s) => s.name),
-    ["broken.service", "astermon.service", "nginx.service", "custom.service"],
+    ["nginx.service", "astermon.service", "redis.service", "dbus.service"],
   );
 
-  const byCat = groupServicesByCategory(sorted, "category");
+  const byCat = groupServicesByCategory(sample, "category");
   assert.deepEqual(
-    byCat.map((g) => g.category),
-    ["Failed", "Astermon & Ops", "Web & Proxy", "Other"],
+    byCat.failed.map((s) => s.name),
+    ["nginx.service"],
+  );
+  assert.deepEqual(
+    byCat.groups.map((g) => g.category),
+    ["App & Web", "Database & Cache", "System & Core"],
   );
 
-  const byName = groupServicesByCategory(sorted, "name");
+  const byName = groupServicesByCategory(sample, "name");
   assert.deepEqual(
-    byName[0].items.map((s) => s.name),
-    ["astermon.service", "broken.service", "custom.service", "nginx.service"],
+    byName.groups[0].items.map((s) => s.name),
+    ["astermon.service", "dbus.service", "nginx.service", "redis.service"],
   );
 
   assert.equal(formatOptionalMetric(null, "%"), "");

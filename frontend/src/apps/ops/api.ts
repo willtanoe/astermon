@@ -296,6 +296,7 @@ export interface NodeServiceItem {
   active: string;
   sub: string;
   category?: string;
+  fragmentPath?: string | null;
   description: string;
 }
 
