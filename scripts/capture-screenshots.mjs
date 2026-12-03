@@ -121,11 +121,13 @@ db.execute("INSERT OR IGNORE INTO approvals (id, run_id, node_id, tool, tool_ver
 db.commit()`,
     ]);
 
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
+    page.on("pageerror", (err) => console.error("PAGEERROR:", err));
 
-    await page.goto(baseUrl, { waitUntil: "networkidle" });
+    await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector('input[name="username"], input[autocomplete="username"]', { timeout: 10000 });
     await page.fill('input[name="username"], input[autocomplete="username"]', "demo");
     await page.fill('input[type="password"]', "Demo-Password-123!");
     await page.click('button[type="submit"]');

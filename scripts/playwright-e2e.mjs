@@ -248,15 +248,17 @@ async function main() {
     }
 
     // 2. Launch Playwright Chromium
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
+    page.on("pageerror", (err) => console.error("PAGEERROR:", err));
     let navigations = 0;
     page.on("framenavigated", (f) => {
       if (f === page.mainFrame()) navigations += 1;
     });
 
-    await page.goto(baseUrl, { waitUntil: "networkidle" });
+    await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector('input[name="username"], input[autocomplete="username"]', { timeout: 10000 });
     await page.fill('input[name="username"], input[autocomplete="username"]', "pwadmin");
     await page.fill('input[type="password"]', "Pw-Test-Password-123!");
     await page.click('button[type="submit"]');
@@ -343,7 +345,7 @@ async function main() {
     await new Promise((r) => hubProc.once("exit", r));
     hubProc = spawn(HUB_BIN, ["serve"], { env: hubEnv, stdio: ["ignore", "pipe", "pipe"] });
     await waitForHealth(baseUrl);
-    await page.reload({ waitUntil: "networkidle" });
+    await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForSelector(".taskbar", { timeout: 10000 });
     await page.waitForFunction(() => Boolean(window.astermon?.openApp), { timeout: 10000 });
     await openApp("agent");
