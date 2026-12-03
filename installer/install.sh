@@ -1156,7 +1156,8 @@ ASTERMON_LOCAL_NODE_UNIT
     fi
 
     if [ ! -f /var/lib/astermon-node/identity.json ]; then
-        _tok_file="$ASTERMON_TMP/local-node.tok"
+        _tok_file="/var/lib/astermon-node/.local-node.tok"
+        rm -f -- "$_tok_file"
         run "$BIN_PATH" --config "$CONFIG_FILE" local-node-token --out "$_tok_file"
         if [ -s "$_tok_file" ]; then
             chown astermon-node:astermon-node "$_tok_file"

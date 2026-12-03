@@ -68,44 +68,49 @@ export function renderSafeMarkdown(
     }
   });
 
-  const cleanHtml = DOMPurify.sanitize(rawHtml, {
-    USE_PROFILES: { html: true },
-    FORBID_TAGS: [
-      "script",
-      "style",
-      "iframe",
-      "object",
-      "embed",
-      "form",
-      "input",
-      "textarea",
-      "select",
-      "button",
-      "img",
-      "picture",
-      "source",
-      "video",
-      "audio",
-      "svg",
-      "math",
-      "link",
-      "meta",
-      "base",
-    ],
-    FORBID_ATTR: [
-      "style",
-      "src",
-      "srcset",
-      "onerror",
-      "onload",
-      "onclick",
-      "onmouseover",
-      "onfocus",
-      "onblur",
-    ],
-    ALLOW_DATA_ATTR: false,
-    ADD_ATTR: ["target", "rel"],
-  });
+  let cleanHtml = "";
+  try {
+    cleanHtml = DOMPurify.sanitize(rawHtml, {
+      USE_PROFILES: { html: true },
+      FORBID_TAGS: [
+        "script",
+        "style",
+        "iframe",
+        "object",
+        "embed",
+        "form",
+        "input",
+        "textarea",
+        "select",
+        "button",
+        "img",
+        "picture",
+        "source",
+        "video",
+        "audio",
+        "svg",
+        "math",
+        "link",
+        "meta",
+        "base",
+      ],
+      FORBID_ATTR: [
+        "style",
+        "src",
+        "srcset",
+        "onerror",
+        "onload",
+        "onclick",
+        "onmouseover",
+        "onfocus",
+        "onblur",
+      ],
+      ALLOW_DATA_ATTR: false,
+      ADD_ATTR: ["target", "rel"],
+    });
+  } finally {
+    DOMPurify.removeHooks("afterSanitizeAttributes");
+  }
 
   container.innerHTML = cleanHtml;
 
