@@ -4,11 +4,9 @@
 import { ApiError } from "../../core/api";
 import type { AppContext, AppDefinition } from "../../core/app";
 import { clear, h } from "../../core/dom";
-import { formatDateTime } from "../../core/format";
+import { createApprovalCard } from "../ops/approval-card";
 import {
   decideApproval,
-  formatArgsSummary,
-  formatCountdown,
   listApprovals,
   shortHash,
   type OpsApproval,
@@ -222,39 +220,13 @@ class ApprovalsView {
 
     const now = Date.now();
     for (const item of visible) {
-      const countdown = item.status === "pending" ? formatCountdown(item.expiresAt, now) : item.status;
-      const card = h(
-        "article",
-        { class: "ops-card" },
-        h(
-          "div",
-          { class: "ops-card-head" },
-          h("strong", {}, `${item.tool} on ${item.nodeId}`),
-          h("span", { class: `ops-pill ops-pill--risk-${item.riskLevel}` }, `${item.riskLevel} risk`),
-          h("span", { class: `ops-pill ops-pill--${item.status}` }, item.status),
-        ),
-        h(
-          "div",
-          { class: "ops-card-meta" },
-          h("span", { class: "ops-muted" }, `Hash: ${shortHash(item.actionHash)}`),
-          h("span", { class: "ops-muted" }, `Requested by: ${item.requestedByUsername ?? item.requestedBy}`),
-          h("span", { class: "ops-muted" }, item.status === "pending" ? `Expires in ${countdown}` : formatDateTime(item.createdAt)),
-        ),
-        h("pre", { class: "ops-pre" }, formatArgsSummary(item.args)),
+      this.listEl.append(
+        createApprovalCard(item, {
+          now,
+          onApprove: () => this.submitDecision(item, "approve"),
+          onReject: () => this.submitDecision(item, "deny", "Denied in UI"),
+        }),
       );
-
-      if (item.status === "pending" && item.expiresAt > now) {
-        const approveBtn = h("button", { type: "button", class: "btn btn-primary btn-sm" }, "Approve");
-        const denyBtn = h("button", { type: "button", class: "btn btn-danger btn-sm" }, "Deny");
-        approveBtn.addEventListener("click", () => {
-          void this.submitDecision(item, "approve");
-        });
-        denyBtn.addEventListener("click", () => {
-          void this.submitDecision(item, "deny", "Denied in UI");
-        });
-        card.append(h("div", { class: "ops-actions" }, approveBtn, denyBtn));
-      }
-      this.listEl.append(card);
     }
   }
 }
