@@ -7,7 +7,7 @@ Requires=astermon.service
 Type=simple
 User=astermon-agent
 Group=astermon-agent
-ExecStart=/usr/local/bin/opencode serve --pure --hostname 127.0.0.1 --port 4096
+ExecStart=/usr/local/bin/opencode serve --hostname 127.0.0.1 --port 4096
 Environment=HOME=/var/lib/astermon-agent
 Environment=XDG_DATA_HOME=/var/lib/astermon-agent/.local/share
 Environment=XDG_CONFIG_HOME=/var/lib/astermon-agent/.config

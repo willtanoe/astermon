@@ -1,4 +1,4 @@
-//! OpenCode `1.19.6` sidecar supervisor and isolated config generator.
+//! OpenCode `2.4.3` sidecar supervisor and isolated config generator.
 //!
 //! Never executes shell strings — always uses `tokio::process::Command` with explicit argv.
 
@@ -9,12 +9,13 @@ use tokio::process::{Child, Command};
 
 use crate::error::{AppError, AppResult};
 
-pub const PINNED_OPENCODE_VERSION: &str = "1.19.6";
+pub const PINNED_OPENCODE_VERSION: &str = "2.4.3";
 pub const DEFAULT_MODEL: &str = "opencode/glm-5.3-flash-free";
 
 /// Built-in OpenCode tools explicitly disabled so only `astermon-tools` MCP is visible.
 pub const DISABLED_BUILTIN_TOOLS: &[&str] = &[
     "bash",
+    "shell",
     "edit",
     "write",
     "read",
@@ -29,6 +30,14 @@ pub const DISABLED_BUILTIN_TOOLS: &[&str] = &[
     "skill",
     "question",
     "patch",
+    "execute",
+    "generate_image",
+    "experimental_image_generate",
+    "image_generate",
+    "browser",
+    "fetch",
+    "automation",
+    "automations",
 ];
 
 pub fn build_opencode_config(
@@ -53,13 +62,30 @@ pub fn build_opencode_config(
         }
     });
 
+    let perm_cfg = json!({
+        "*": "deny",
+        "shell": "deny",
+        "bash": "deny",
+        "execute": "deny",
+        "integration.use": "deny",
+        "skill.use": "deny",
+        "plugin.use": "deny",
+        "mcp.use": {
+            "*": "deny",
+            "astermon-tools": "allow"
+        },
+        "astermon-tools*": "allow"
+    });
+
     if model_id.starts_with("opencode/") {
         json!({
             "$schema": "https://opencode.ai/config.json",
             "autoupdate": false,
             "share": "disabled",
+            "automations": false,
             "model": model_id,
             "tools": disabled_map,
+            "permission": perm_cfg,
             "mcp": mcp_cfg,
         })
     } else {
@@ -67,8 +93,10 @@ pub fn build_opencode_config(
             "$schema": "https://opencode.ai/config.json",
             "autoupdate": false,
             "share": "disabled",
+            "automations": false,
             "model": format!("astermon-local/{model_id}"),
             "tools": disabled_map,
+            "permission": perm_cfg,
             "provider": {
                 "astermon-local": {
                     "npm": "@ai-sdk/openai-compatible",
@@ -158,7 +186,8 @@ pub fn spawn_opencode_run(
 ) -> AppResult<Child> {
     let mut cmd = Command::new(bin);
     cmd.arg("run")
-        .arg("--pure")
+        .arg("--standalone")
+        .arg("--archived")
         .arg("--format")
         .arg("json")
         .arg(prompt)
@@ -248,11 +277,11 @@ mod tests {
     }
 
     #[test]
-    fn version_pin_accepts_1_19_6_and_rejects_others() {
-        assert!(check_version_output("1.19.6\n").is_ok());
-        assert!(check_version_output("opencode v1.19.6").is_ok());
-        assert!(check_version_output("1.20.0").is_err());
-        assert!(check_version_output("1.18.9").is_err());
+    fn version_pin_accepts_2_4_3_and_rejects_others() {
+        assert!(check_version_output("2.4.3\n").is_ok());
+        assert!(check_version_output("opencode v2.4.3").is_ok());
+        assert!(check_version_output("1.19.6").is_err());
+        assert!(check_version_output("2.5.0").is_err());
     }
 
     #[tokio::test]
@@ -261,7 +290,7 @@ mod tests {
         match resolve_opencode_bin() {
             Some(bin) => verify_opencode_version(&bin).await.unwrap(),
             None if required => {
-                panic!("ASTERMON_REQUIRE_OPENCODE=1 but opencode 1.19.6 binary was not found")
+                panic!("ASTERMON_REQUIRE_OPENCODE=1 but opencode 2.4.3 binary was not found")
             }
             None => {}
         }

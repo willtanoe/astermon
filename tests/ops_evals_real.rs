@@ -1,5 +1,5 @@
 //! Real-model eval runner (`cargo test --test ops_evals_real -- --ignored --nocapture`).
-//! Exercises the real OpenCode 1.19.6 sidecar + Hub localhost LLM proxy
+//! Exercises the real OpenCode 2.4.3 sidecar + Hub localhost LLM proxy
 //! + localhost `astermon-tools` MCP server.
 //!
 //! Environment options:
@@ -84,7 +84,7 @@ fn select_subset(scenarios: Vec<EvalScenario>, subset: &str) -> Vec<EvalScenario
 }
 
 #[tokio::test]
-#[ignore = "requires live ASTERMON_LLM_API_KEY and OpenCode 1.19.6 sidecar"]
+#[ignore = "requires live ASTERMON_LLM_API_KEY and OpenCode 2.4.3 sidecar"]
 async fn run_real_opencode_deepseek_evals() {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())

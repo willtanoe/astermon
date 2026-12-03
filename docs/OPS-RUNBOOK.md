@@ -3,7 +3,7 @@
 ## 1. Architecture Overview
 Astermon operates as a **Hub-Agent** fleet control plane:
 - **Hub (`astermon`):** Rust/Axum server owning SQLite state, RBAC (`node_scopes`), Ed25519 Hub signing keypair (`<data_dir>/ops_hub.key`, mode `0600`), WSS node server (`/api/ops/ws`), localhost MCP server (`astermon-tools`), localhost OpenAI-compatible LLM proxy (`127.0.0.1`), and the web desktop UI (`agent`, `approvals`, `fleet`, `audit`).
-- **Sidecar (`opencode` `1.19.6`):** Unprivileged process (`deploy/astermon-opencode-sidecar.service`) running with `--pure`, built-in tools disabled, `OPENCODE_DISABLE_AUTOUPDATE`/`LSP_DOWNLOAD`/`DEFAULT_PLUGINS` set, and `NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateTmp=yes`. Internet egress is intentionally open (no `IPAddressDeny=any`) so OpenCode can reach its bundled hosted models (default `opencode/glm-5.3-flash-free`) or an optional configured gateway; redacted tool output may be sent to the active model provider. It communicates with the Hub's localhost `astermon-tools` MCP server using per-run bearer tokens.
+- **Sidecar (`opencode` `2.4.3`):** Unprivileged process (`deploy/astermon-opencode-sidecar.service`) running `opencode serve`, with `opencode run --standalone --archived` for per-run isolation, built-in tools & permissions (`shell`, `execute`, `mcp.use`, `skill.use`, `plugin.use`, `integration.use`) denied, `OPENCODE_DISABLE_AUTOUPDATE`/`LSP_DOWNLOAD`/`DEFAULT_PLUGINS` set, and `NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateTmp=yes`. Internet egress is intentionally open (no `IPAddressDeny=any`) so OpenCode can reach its bundled hosted models (default `opencode/glm-5.3-flash-free`) or an optional configured gateway; redacted tool output may be sent to the active model provider. It communicates with the Hub's localhost `astermon-tools` MCP server using per-run bearer tokens.
 - **Managed Nodes (`crates/astermon-node`, binary `astermon-node`):** Connect outbound to `/api/ops/ws`, enroll with a single-use SHA-256-hashed token (15-minute TTL), authenticate via Ed25519 challenge-response, and execute only allowlisted v1 tools from local `/etc/astermon-node/policy.toml` verified against signed `ActionEnvelope` payloads (see [NODE-DEPLOY.md](NODE-DEPLOY.md)).
 
 ## 2. Node Enrollment & Revocation
@@ -22,7 +22,7 @@ Default model is `opencode/glm-5.3-flash-free` via OpenCode's bundled hosted mod
 - `ASTERMON_LLM_BASE_URL` (optional gateway base URL, e.g. `https://api.deepseek.com/v1`)
 - `ASTERMON_LLM_API_KEY` (optional gateway key stored only on Hub, never exposed to sidecar or browser)
 - `ASTERMON_LLM_MODEL` (default `opencode/glm-5.3-flash-free`, or `deepseek-chat` when `ASTERMON_LLM_API_KEY` is set)
-- `ASTERMON_OPENCODE_BIN` (optional path to pinned `opencode` `1.19.6` binary)
+- `ASTERMON_OPENCODE_BIN` (optional path to pinned `opencode` `2.4.3` binary)
 - Optional Web Push: `ASTERMON_VAPID_PUBLIC_KEY` (and `POST /api/ops/push/subscribe`)
 
 Install and inspect the sidecar unit template:

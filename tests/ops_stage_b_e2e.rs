@@ -488,7 +488,7 @@ async fn regression_run_completes_when_sidecar_hangs_after_final_turn() {
         &fake_oc,
         r#"#!/usr/bin/env bash
 if [ "$1" = "--version" ]; then
-  echo "opencode 1.19.6"
+  echo "opencode 2.4.3"
   exit 0
 fi
 printf '{"type":"step_start","part":{"type":"step-start"}}\n'

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
-const PINNED_OPENCODE_VERSION = "1.19.6";
+const PINNED_OPENCODE_VERSION = "2.4.3";
 console.error("[s1] start");
 
 const BIN_CANDIDATES = [
@@ -393,7 +393,6 @@ const ocProc = useSystemd
         ...Object.entries(ocEnv).flatMap(([k, v]) => ["-E", `${k}=${v}`]),
         ocBin,
         "serve",
-        "--pure",
         "--print-logs",
         "--log-level",
         "INFO",
@@ -406,7 +405,7 @@ const ocProc = useSystemd
     )
   : spawn(
       ocBin,
-      ["serve", "--pure", "--print-logs", "--log-level", "INFO", "--hostname", "127.0.0.1", "--port", String(ocPort)],
+      ["serve", "--print-logs", "--log-level", "INFO", "--hostname", "127.0.0.1", "--port", String(ocPort)],
       {
         cwd: projDir,
         uid: NOBODY_UID,

@@ -70,7 +70,7 @@ RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-# Required by the OpenCode v1.19.6 sidecar child process (`opencode run`, Bun/JavaScriptCore JIT)
+# Required by the OpenCode v2.4.3 sidecar child process (`opencode run`, Bun/JavaScriptCore JIT)
 # which astermon spawns inside the hub cgroup when executing agent runs.
 MemoryDenyWriteExecute=no
 SystemCallArchitectures=native

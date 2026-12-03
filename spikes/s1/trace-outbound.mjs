@@ -180,7 +180,6 @@ const ocProc = useStrace
         stracePath,
         ocBin,
         "serve",
-        "--pure",
         "--hostname",
         "127.0.0.1",
         "--port",
@@ -190,7 +189,7 @@ const ocProc = useStrace
     )
   : spawn(
       ocBin,
-      ["serve", "--pure", "--hostname", "127.0.0.1", "--port", String(ocPort)],
+      ["serve", "--hostname", "127.0.0.1", "--port", String(ocPort)],
       { cwd: projDir, uid: 65534, gid: 65534, env },
     );
 

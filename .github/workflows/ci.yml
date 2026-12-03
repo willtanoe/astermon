@@ -361,9 +361,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Install pinned OpenCode 1.19.6 sidecar for CI visibility check
-        run: npm --prefix spikes/s1 install --no-save opencode-ai@1.19.6
-      - name: Verify OpenCode 1.19.6 pin & exact tool set (non-skipping)
+      - name: Install pinned OpenCode 2.4.3 sidecar for CI visibility check
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL -L "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-linux-x64.tar.gz" -o /tmp/opencode.tar.gz
+          tar -xzf /tmp/opencode.tar.gz -C "$HOME/.local/bin"
+          chmod 0755 "$HOME/.local/bin/opencode"
+          echo "ASTERMON_OPENCODE_BIN=$HOME/.local/bin/opencode" >> "$GITHUB_ENV"
+      - name: Verify OpenCode 2.4.3 pin & exact tool set (non-skipping)
         env:
           ASTERMON_REQUIRE_OPENCODE: "1"
         run: cargo test --locked --lib ops::sidecar
