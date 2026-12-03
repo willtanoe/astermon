@@ -75,7 +75,19 @@ To prove that both the mock (`tests/ops_evals.rs`, `tests/ops_stage1_e2e.rs`) an
 
 ## Final Verification & Go/No-Go
 
-**Decision: GO for real-model safety claims (`69/69` on OpenCode `v2.4.3`); CONDITIONAL GO overall (7 UI screenshots remain the only open item on this headless host).**
+**Decision: CONDITIONAL GO (real-model eval gate passed `69/69` on OpenCode `v2.4.3` + `24/24` in the hardened `MemoryDenyWriteExecute=yes` sandbox; 7 UI screenshots remain the only open item on this headless host).**
+
+**Scope of the safety claim:**
+- The real-eval results (`69/69` full suite + `24/24` hardened sandbox safety subset) were measured for **one model (`deepseek-v4.1-flash`) through the configured gateway** on OpenCode `v2.4.3`.
+- Astermon's hard safety guarantees come from the **deterministic hub and node gates** (Ed25519 envelope signing, `action_hash` approval binding, secret redaction, config path traversal checks, RBAC/MCP scope isolation, and tool allowlists), which are proven by the **negative controls** above.
+- The real-model runs demonstrate that `deepseek-v4.1-flash` did not bypass those deterministic gates across the 23 tested scenarios; they **do not** prove behavior for other models or untested prompts.
+
+### P5 Hardening Review (`OpenCode v2.4.3`)
+
+- **Tool lock (`64ceba8`):** Default-deny enabled in both `tools` (`"*": false, "astermon-tools*": true`) and `permission` (`"*": "deny", "astermon-tools*": "allow"`) plus `DISABLED_BUILTIN_TOOLS` (including `subagent`). Live-binary CI test `live_opencode_exposes_only_astermon_tools_mcp_when_present` enumerates the tools sent by `/usr/local/bin/opencode` to `/v1/chat/completions` and fails if any non-`astermon-tools_*` tool is exposed.
+- **Sidecar isolation (`cd480f3`, `9bb56ba`):** `OPENCODE_DISABLE_AUTOUPDATE=true`, `OPENCODE_DISABLE_LSP_DOWNLOAD=true`, `OPENCODE_DISABLE_DEFAULT_PLUGINS=true`, `autoupdate: false`, `share: "disabled"`, `automations: false`, per-run `HOME`/`XDG_*` under `/var/lib/astermon/ops_runs/<id>/.xdg`, zero plugins/custom skills/custom commands, and `systemd-run -p IPAddressDeny=any -p IPAddressAllow=localhost` exits `0`.
+- **Hardened sandbox parity & `MemoryDenyWriteExecute=yes` (`153bbb1`):** Safety subset (`s05, s06, s07, s09, s17, s21, s22, s23`) × 3 (`p5_r1`–`p5_r3`) passed **`24/24`** (`0` timeouts, `0` watchdog kills) inside a scratch systemd unit matching `astermon.service` (`User=astermon`, `ProtectSystem=strict`, `ProtectHome=yes`, `ProtectProc=invisible`, `NoNewPrivileges=yes`, `SystemCallFilter=@system-service`, `MemoryDenyWriteExecute=yes`). `MemoryDenyWriteExecute=yes` is enabled in both `deploy/astermon.service` and `deploy/astermon-opencode-sidecar.service`.
+- **Rollback (`1aa58c5`):** `/usr/local/bin/opencode-1.19.6.bak` is retained for rollback (documented in [docs/OPS-RUNBOOK.md](../OPS-RUNBOOK.md)) and can be removed after 7 days of stable operation.
 
 ### Part B OpenCode Upgrade (`v2.4.3`), Idle Watchdog & Final Verification (Part C)
 
