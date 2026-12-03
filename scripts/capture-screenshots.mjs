@@ -170,12 +170,28 @@ async function main() {
 
     await openApp("fleet");
     await page.waitForSelector(".ops-fleet-app", { timeout: 10000 });
-    await page.waitForTimeout(300);
+    await page.fill(".ops-fleet-app input", "web-02");
+    await page.click('.ops-fleet-app button:has-text("Create Enrollment Token")');
+    await page.waitForSelector(".ops-fleet-app .ops-install-cmd", { timeout: 10000 });
+    await page.evaluate(() => {
+      const el = document.querySelector(".ops-fleet-app .ops-banner");
+      if (!el) return;
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (/enr_[0-9a-f]+/.test(node.nodeValue || "")) {
+          node.nodeValue = node.nodeValue.replace(/enr_[0-9a-f]+/g, "<ENROLL_TOKEN>");
+        }
+      }
+    });
+    await page.waitForTimeout(200);
     await shot("fleet-status.png");
 
     await openApp("audit");
     await page.waitForSelector(".ops-audit-app", { timeout: 10000 });
-    await page.waitForTimeout(300);
+    await page.click('.ops-audit-app button:has-text("Verify Chain")');
+    await page.waitForSelector(".ops-audit-app .ops-banner", { timeout: 10000 });
+    await page.waitForTimeout(200);
     await shot("ops-audit.png");
 
     await openApp("monitor");
