@@ -184,6 +184,9 @@ async function main() {
   };
 
   let hubProc = spawn(HUB_BIN, ["serve"], { env: hubEnv, stdio: ["ignore", "pipe", "pipe"] });
+  let hubLog = "";
+  hubProc.stdout.on("data", (d) => (hubLog += d.toString()));
+  hubProc.stderr.on("data", (d) => (hubLog += d.toString()));
   let nodeProc = null;
   let browser = null;
 
@@ -252,16 +255,21 @@ async function main() {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
     page.on("pageerror", (err) => console.error("PAGEERROR:", err));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") console.error("CONSOLE_ERROR:", msg.text());
+    });
     let navigations = 0;
     page.on("framenavigated", (f) => {
       if (f === page.mainFrame()) navigations += 1;
     });
 
+    console.log("[pw] goto", baseUrl);
     await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
     await page.waitForSelector('input[name="username"], input[autocomplete="username"]', { timeout: 10000 });
     await page.fill('input[name="username"], input[autocomplete="username"]', "pwadmin");
     await page.fill('input[type="password"]', "Pw-Test-Password-123!");
     await page.click('button[type="submit"]');
+    console.log("[pw] waiting for .taskbar");
     await page.waitForSelector(".taskbar", { timeout: 10000 });
     await page.waitForFunction(() => Boolean(window.astermon?.openApp), { timeout: 10000 });
     const navAfterLogin = navigations;
@@ -355,6 +363,9 @@ async function main() {
     );
 
     console.log("PLAYWRIGHT E2E ALL ASSERTIONS PASSED");
+  } catch (err) {
+    console.error("[pw] HUB LOGS TAIL:\n" + hubLog.slice(-2000));
+    throw err;
   } finally {
     if (browser) await browser.close().catch(() => {});
     if (nodeProc) nodeProc.kill("SIGTERM");

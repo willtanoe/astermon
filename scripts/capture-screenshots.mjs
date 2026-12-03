@@ -92,6 +92,10 @@ async function main() {
     stdio: ["ignore", "pipe", "pipe"],
   });
 
+  let hubLog = "";
+  hubProc.stdout.on("data", (d) => (hubLog += d.toString()));
+  hubProc.stderr.on("data", (d) => (hubLog += d.toString()));
+
   let browser = null;
   try {
     await waitForHealth(baseUrl);
@@ -125,12 +129,17 @@ db.commit()`,
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
     page.on("pageerror", (err) => console.error("PAGEERROR:", err));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") console.error("CONSOLE_ERROR:", msg.text());
+    });
 
+    console.log("[shots] goto", baseUrl);
     await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
     await page.waitForSelector('input[name="username"], input[autocomplete="username"]', { timeout: 10000 });
     await page.fill('input[name="username"], input[autocomplete="username"]', "demo");
     await page.fill('input[type="password"]', "Demo-Password-123!");
     await page.click('button[type="submit"]');
+    console.log("[shots] waiting for .taskbar");
     await page.waitForSelector(".taskbar", { timeout: 10000 });
     await page.waitForFunction(() => Boolean(window.astermon?.openApp), { timeout: 10000 });
     await page.waitForTimeout(400);
@@ -185,6 +194,9 @@ db.commit()`,
       assert.ok(fs.existsSync(path.join(OUT_DIR, f)), `Missing screenshot: ${f}`);
     }
     console.log(`Captured ${EXPECTED_FILES.length} clean 1440x900 screenshots to ${OUT_DIR}`);
+  } catch (err) {
+    console.error("[shots] HUB LOGS TAIL:\n" + hubLog.slice(-2000));
+    throw err;
   } finally {
     if (browser) await browser.close().catch(() => {});
     hubProc.kill("SIGTERM");
