@@ -177,7 +177,6 @@ keeps it inactive in that case.
 * **Delete** moves the file tree into `.trash/<user_id>/<uuid>` and records it
   in the `trash` table; restore re-checks quota and conflicts.
 
-
 ## Access policy
 
 Group policy lives in `groups`, `group_members`, `group_folder_rules`,

@@ -152,18 +152,15 @@ class FleetView {
     }
     this.tokenBox.classList.remove("hidden");
     const hubUrl = typeof window !== "undefined" && window.location?.origin ? window.location.origin : "<HUB_URL>";
-    const installCmd = `sudo bash install-node.sh --hub-url ${hubUrl} --tarball <NODE_TARBALL> --sha256 <TARBALL_SHA256> --token ${tok.token}`;
+    const rawVersion = (this.ctx.store.get().version || "").trim().replace(/^v/, "");
+    const isRelease = /^\d+\.\d+\.\d+$/.test(rawVersion);
+    const installCmd = isRelease
+      ? `( set -euo pipefail; arch=$(uname -m); ver="${rawVersion}"; pkg="astermon-node-\${ver}-linux-\${arch}.tar.gz"; base="https://github.com/willtanoe/astermon/releases/download/v\${ver}"; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; curl -fsSL "\${base}/\${pkg}" -o "$tmp/\${pkg}"; curl -fsSL "\${base}/SHA256SUMS" -o "$tmp/SHA256SUMS"; (cd "$tmp" && sha256sum --check --ignore-missing --strict SHA256SUMS); tar -xzf "$tmp/\${pkg}" -C "$tmp" --strip-components=1 --wildcards "*/install-node.sh"; printf '%s\\n' '${tok.token}' | sudo bash "$tmp/install-node.sh" --hub-url "${hubUrl}" --tarball "$tmp/\${pkg}" --token-stdin )`
+      : "";
     const copyBtn = h("button", { type: "button", class: "btn btn-sm" }, "Copy Token");
     copyBtn.addEventListener("click", () => {
       void navigator.clipboard?.writeText(tok.token).then(
         () => this.ctx.toast.success("Enrollment token copied"),
-        () => this.ctx.toast.error("Copy failed"),
-      );
-    });
-    const copyCmdBtn = h("button", { type: "button", class: "btn btn-sm btn-primary" }, "Copy Install Command");
-    copyCmdBtn.addEventListener("click", () => {
-      void navigator.clipboard?.writeText(installCmd).then(
-        () => this.ctx.toast.success("Install command copied"),
         () => this.ctx.toast.error("Copy failed"),
       );
     });
@@ -172,13 +169,46 @@ class FleetView {
       this.createdToken = null;
       this.renderTokenBox();
     });
+    const actions: HTMLElement[] = [copyBtn, dismissBtn];
     this.tokenBox.append(
-      h("strong", {}, `Single-use token for ${tok.label} (expires in ${formatCountdown(tok.expiresAt)}): `),
+      h(
+        "strong",
+        {},
+        `Single-use token for ${tok.label} (expires in ${formatCountdown(tok.expiresAt)}): `,
+      ),
       h("code", { class: "ops-code" }, tok.token),
-      h("div", { class: "ops-muted" }, "Run on the target node after verifying the release tarball checksum:"),
-      h("pre", { class: "ops-code" }, installCmd),
-      h("div", { class: "ops-actions" }, copyCmdBtn, copyBtn, dismissBtn),
     );
+    if (isRelease) {
+      const copyCmdBtn = h(
+        "button",
+        { type: "button", class: "btn btn-sm btn-primary" },
+        "Copy Install Command",
+      );
+      copyCmdBtn.addEventListener("click", () => {
+        void navigator.clipboard?.writeText(installCmd).then(
+          () => this.ctx.toast.success("Install command copied"),
+          () => this.ctx.toast.error("Copy failed"),
+        );
+      });
+      actions.unshift(copyCmdBtn);
+      this.tokenBox.append(
+        h(
+          "div",
+          { class: "ops-muted" },
+          `Ready-to-paste node install command (downloads & verifies v${rawVersion} checksum, passes token via stdin):`,
+        ),
+        h("pre", { class: "ops-code ops-install-cmd" }, installCmd),
+      );
+    } else {
+      this.tokenBox.append(
+        h(
+          "div",
+          { class: "ops-muted" },
+          `Dev build (${rawVersion || "unknown"}): no matching GitHub release tarball exists. Build a static tarball with scripts/build-node.sh and pass --tarball, --sha256, and --token-stdin to deploy/install-node.sh.`,
+        ),
+      );
+    }
+    this.tokenBox.append(h("div", { class: "ops-actions" }, ...actions));
   }
 
   private async handleRevoke(nodeId: string): Promise<void> {

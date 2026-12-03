@@ -253,6 +253,7 @@ async function main() {
     // 2. Launch Playwright Chromium
     browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const page = await context.newPage();
     page.on("pageerror", (err) => console.error("PAGEERROR:", err));
     page.on("console", (msg) => {
@@ -345,6 +346,43 @@ async function main() {
     // Verify Ops Audit window shows audit rows
     await openApp("audit");
     await page.waitForSelector(".ops-audit-app table tbody tr", { timeout: 10000 });
+
+    // Fleet Create Token flow: token, expiry, complete install command, copy button, URL hygiene, and single-use rejection
+    await openApp("fleet");
+    await page.waitForSelector(".ops-fleet-app input", { timeout: 10000 });
+    await page.fill(".ops-fleet-app input", "pw-node-01");
+    await page.click('.ops-fleet-app button:has-text("Create Token")');
+    await page.waitForSelector(".ops-fleet-app .ops-install-cmd", { timeout: 10000 });
+    const tokenBoxText = await page.locator(".ops-fleet-app .ops-banner").innerText();
+    assert.match(tokenBoxText, /expires in/i, "token expiry must be shown");
+    const tokMatch = tokenBoxText.match(/enr_[0-9a-f]+/);
+    assert.ok(tokMatch, "enrollment token must be displayed");
+    const createdTok = tokMatch[0];
+    const installCmdText = await page.locator(".ops-fleet-app .ops-install-cmd").innerText();
+    assert.ok(installCmdText.includes(baseUrl), "install command must contain hub URL");
+    assert.ok(installCmdText.includes(createdTok), "install command must contain created token");
+    assert.equal(/<[A-Z_]+>/.test(installCmdText), false, "install command must have no placeholders");
+    await page.click('.ops-fleet-app button:has-text("Copy Install Command")');
+    const clipText = await page.evaluate(() => navigator.clipboard.readText());
+    assert.equal(clipText, installCmdText, "Copy Install Command must copy full install text");
+    assert.equal(page.url().includes(createdTok), false, "token must never appear in page URL");
+
+    // Consuming token once works, reusing it fails with a clear rejection message
+    const pubB64 = Buffer.from(crypto.randomBytes(32)).toString("base64");
+    const enroll1 = await fetch(`${baseUrl}/api/ops/nodes/enroll`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: createdTok, pubkeyB64: pubB64, agentVersion: "0.10.0" }),
+    });
+    assert.equal(enroll1.status, 200, "first enroll with token must succeed");
+    const enroll2 = await fetch(`${baseUrl}/api/ops/nodes/enroll`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: createdTok, pubkeyB64: pubB64, agentVersion: "0.10.0" }),
+    });
+    assert.ok(enroll2.status === 401 || enroll2.status === 403, "reused token must be rejected");
+    const errText = await enroll2.text();
+    assert.match(errText, /invalid|used|expired|unauthorized/i, "rejected token must return clear message");
 
     // Queued/running run recovery after hub restart
     const dbPath = path.join(dataDir, "astermon.db");

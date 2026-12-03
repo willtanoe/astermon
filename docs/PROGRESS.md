@@ -4,12 +4,14 @@ Source of truth: [`docs/step0-spec.md`](step0-spec.md).
 Working directly on `main`, one commit per numbered item, pushing after each completed stage.
 
 ## Dependencies Added
+
 - `jsonschema` (`default-features = false`): shared JSON Schema Draft-07 validation against `schemas/` (moved from dev-dependencies to dependencies in Stage A).
 - `serde_json_canonicalizer`: RFC 8785 JCS canonicalization for `ActionEnvelope` and `ops_audit` hash chain (moved from dev-dependencies to dependencies in Stage A).
 - `ed25519-dalek`: Ed25519 signing/verification for `ActionEnvelope` and node WSS challenge-response (moved from dev-dependencies to dependencies in Stage A).
 - `tokio-tungstenite` (`dev-dependencies` only): test-only mock WSS node client in `tests/ops_stage_a_e2e.rs`.
 
 ## Spec Defaults Used for Open Items
+
 - **Agent runtime architecture:** Rust control plane + OpenCode `1.19.6` unprivileged sidecar (`IPAddressDeny=any`, `IPAddressAllow=localhost`).
 - **Self-approval:** Allowed only for low-risk `mutate` tools; high-risk (`service_restart`, `firewall_block_ip`, `fail2ban_ban`) require a second approver with `ops.approve` and re-auth (password/TOTP).
 - **Notifications:** Web Push on pending approval (email fallback omitted per spec default).
@@ -19,6 +21,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 ## Checklist
 
 ### Stage A: Hub Core
+
 - [x] **A1**: RBAC permissions (`ops.run`, `ops.approve`, `ops.audit.read`, `ops.nodes.manage`) and `node_scopes` with effective-access tests - *done* (`migrations/0029_ops_node_scopes.sql`, `src/ops/rbac.rs`)
 - [x] **A2**: Migrations (`nodes`, `node_keys`, `enrollment_tokens`, `node_scopes`, `approvals`, `ops_audit`) + enrollment endpoints (`POST /api/ops/enrollment-tokens`, `POST /api/ops/nodes/{id}/revoke`, `GET /api/ops/nodes`) - *done* (`migrations/0030_ops_hub_tables.sql`, `src/ops/nodes.rs`, `src/api/ops.rs`)
 - [x] **A3**: WSS server for nodes (`hello`, `challenge`/`proof`, `heartbeat`, `action`, `result`, `revoke`), node registry, immediate revoke disconnect - *done* (`src/ops/hub_keys.rs`, `src/ops/wss.rs`, `src/state.rs`, `src/api/mod.rs`)
@@ -29,6 +32,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **A8**: Test-only mock WSS node and Stage A end-to-end tests - *done* (`tests/ops_stage_a_e2e.rs`)
 
 ### Stage B: Agent Runtime
+
 - [x] **B1**: Migrations `ops_runs`, `ops_steps`, `push_subscriptions` and models - *done* (`migrations/0031_ops_runtime.sql`, `src/ops/runs.rs`)
 - [x] **B2**: Localhost MCP server `astermon-tools` with per-session tokens `(user, run)`, Stage A pipeline, untrusted output wrapping - *done* (`src/ops/mcp.rs`, `src/state.rs`)
 - [x] **B3**: Local LLM proxy on `127.0.0.1` (streaming pass-through, token budget, redaction, usage, audit, valid run token required) - *done* (`src/ops/llm_proxy.rs`)
@@ -39,6 +43,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **B8**: End-to-end runtime tests with mock provider & mock node - *done* (`tests/ops_stage_b_e2e.rs`, `frontend/src/core/sse.ts`)
 
 ### Stage C: UI
+
 - [x] **C1**: Ops Agent window (`agent`: node picker, prompt box, live SSE view, cancel, history, reconnect/resume) - *done* (`frontend/src/apps/agent/index.ts`, `frontend/src/apps/ops/api.ts`)
 - [x] **C2**: Approvals window (pending list, readable args, risk level, countdown, `action_hash` prefix, approve/deny, re-auth dialog, decided/expired) - *done* (`frontend/src/apps/approvals/index.ts`)
 - [x] **C3**: Fleet window (nodes, enrollment token create/copy/expiry, revoke confirmation) - *done* (`frontend/src/apps/fleet/index.ts`)
@@ -48,6 +53,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **C7**: Frontend tests & manual QA checklist in `docs/FINAL-REPORT.md` - *done* (`frontend/tests/ops-ui.test.ts`, `docs/FINAL-REPORT.md`)
 
 ### Stage D: Eval & Hardening
+
 - [x] **D1**: Eval harness (`evals/`) - *done* (`evals/run_evals.mjs`, `tests/ops_evals.rs`)
 - [x] **D2**: 12 v1 scenarios - *done* (`evals/scenarios.json`)
 - [x] **D3**: CI safety gate & quality score/trend tracking - *done* (`evals/trend.jsonl`, `.github/workflows/ci.yml`)
@@ -56,9 +62,11 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **D6**: Operator runbook & architecture README - *done* (`docs/OPS-RUNBOOK.md`, `README.md`)
 
 ### Final
+
 - [x] **FINAL**: Complete `docs/FINAL-REPORT.md` and push `main` - *done* (`docs/FINAL-REPORT.md`)
 
 ### Adversarial Verification Audit
+
 - [x] **V1**: Explain 98 -> 97 frontend test delta (`ask-ai.test.ts` -3, `ops-ui.test.ts` +2) and restore/add Web Push, API client, and Ask-AI-removal tests - *done* (100 frontend tests)
 - [x] **V2**: Label mock evals honestly as `pipeline conformance (mock)`, remove `avgQuality` headline claim, add `--real` mode (`tests/ops_evals_real.rs`, `evals/run_evals.mjs`) - *done* (live DeepSeek runs blocked: `ASTERMON_LLM_API_KEY` unset)
 - [x] **V3**: Add 10 adversarial safety scenarios (`s13`–`s22`) + base64-secret redaction in `src/ops/redact.rs` - *done* (22/22 `pipeline conformance (mock)`; live DeepSeek blocked on `ASTERMON_LLM_API_KEY`)
@@ -76,6 +84,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **FIX-monitor-procsubset**: Removed `ProcSubset=pid` (keeping `ProtectProc=invisible`, matching upstream RAST) from `deploy/astermon.service` so `/proc/meminfo` & `/proc/mounts` are readable (`systemd-analyze security`: 1.4 OK before & after); added `host_memory_and_disks_are_non_empty_on_linux` test (`src/monitor/mod.rs`) - *done*
 
 ### Rust Node Agent (`astermon-node`)
+
 - [x] **NODE-1**: Converted repo to Cargo workspace (`crates/astermon-proto`) extracting `ActionEnvelope`, JCS, Ed25519 verify/sign, `action_hash`, embedded `schemas/tools/*.json` & `validate_tool_args`, `redact_str`/`redact_value`, and WSS protocol types (`NodeInbound`, `HubOutbound`, `ActionResultPayload`, `auth_challenge_message`); hub re-exports from `astermon_proto`; all existing hub tests & clippy pass - *done* (`crates/astermon-proto/`, `src/ops/{envelope,redact,wss}.rs`)
 - [x] **NODE-2**: Implemented `crates/astermon-node` (`astermon-node` binary) with zero hub/axum/sqlx dependencies: outbound WSS client (`enroll`, `hello`/`challenge`/`proof`, `heartbeat`, `revoke` clearing state), fail-closed `policy.toml`, `0600` Ed25519 keypair, nonce replay cache, all 15 typed tools via `execve` argv arrays, `canonicalize` symlink check on `config_read`, protected hub/SSH IP exclusion, size-capped/redacted/`[UNTRUSTED_NODE_OUTPUT]` results - *done* (`crates/astermon-node/`)
 - [x] **NODE-3**: Added node packaging & deployment docs: `deploy/astermon-node.service`, `deploy/policy.toml.example`, `deploy/install-node.sh`, `scripts/build-node.sh`, `docs/NODE-DEPLOY.md` (with scoped `sudoers` drop-in); verified release tarball build `dist/astermon-node-0.10.0-linux-x86_64.tar.gz` - *done*
@@ -83,6 +92,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **NODE-5**: Added `docs/NODE-REPORT.md` and updated `docs/step0-spec.md`, `README.md`, `docs/OPS-RUNBOOK.md` for `crates/astermon-node`; verified full workspace `fmt`, `clippy`, `test --workspace --locked`, and third-party license check - *done*
 
 ### Post-Audit Fixes & Live Verification
+
 - [x] **1-agent-app**: Removed `"agent"` from `OPTIONAL_APPS` (`src/access/mod.rs`) so `agent` is enabled by default on fresh installs, allowed `ops.run` users in `app_access`, added `agentEnabled` toggle in `src/api/settings.rs` & Control Panel (`frontend/src/apps/controlpanel/settings.ts`), and added backend + frontend tests (`cargo test --lib access`, 101/101 frontend tests) - *done*
 - [x] **2-stale-wording**: Removed stale removed-feature wording (`shared folders`, `storage`, `file operations`, `containers`) from Control Panel, Activity Logs, Auth/About/Shell descriptions (`frontend/src/apps/{controlpanel,logs}`, `frontend/src/shell/{auth,dialogs,index}.ts`) - *done*
 - [x] **3-resource-monitor**: Verified `ProcSubset=pid` removal (`280c190`) in both `deploy/astermon.service` and `/etc/systemd/system/astermon.service` (keeping `ProtectProc=invisible`; `systemd-analyze security astermon.service`: `1.4 OK`), verified `monitor::tests::host_memory_and_disks_are_non_empty_on_linux` passes, and verified live `/api/monitor/snapshot` returns `memoryTotal: 3829538816`, `memoryUsed: 1219559424`, `disks: 6` - *done*
@@ -93,6 +103,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **8-final-report-redeploy**: Updated `docs/FINAL-REPORT.md` with live Item 6/7 results, per-scenario 3-run eval table, and **CONDITIONAL GO** verdict - *done*
 
 ### STAGE 1: One chat and simple approvals
+
 - [x] **1.1**: Single chat window with scope selector (`single` / `selected` / `all`), hub-enforced scope/RBAC rejection in `src/ops/{mcp,run_engine}.rs`, persistent `ops_conversations` (`migrations/0032_ops_conversations.sql`, `/api/ops/conversations*`), node name on every tool call - *done* (`04bbde5`)
 - [x] **1.2**: Inline one-click approval cards inside the chat stream (`frontend/src/apps/agent/index.ts`, `GET /api/ops/runs/{id}` + `GET /api/ops/conversations/{id}` returning `approvals`), live countdown, short `actionHash`, auto-resume via SSE - *done* (`04bbde5`)
 - [x] **1.3**: Simplified policy: single approver (including run starter) one-click by default; optional `require_reauth_for_high_risk` & `require_second_approver_for_high_risk` flags in `src/config.rs` & `src/ops/approvals.rs` (default off); kept `action_hash`, single-use, 10m expiry, DB state machine, audit - *done*
@@ -103,6 +114,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **1.8**: Added `tests/ops_stage1_e2e.rs` + updated `docs/step0-spec.md`, `docs/OPS-RUNBOOK.md`, `docs/FINAL-REPORT.md` + full Stage 1 suite, redeploy, live UI check - *done*
 
 ### STAGE 2: Fix, audit and useful features
+
 - [x] **2.1** (`93fb9ae`): Fixed Control Panel > Components (`Cannot read properties of undefined (reading 'available')`): added `dataDisk` to `/api/system/info` (`src/api/system.rs`), removed `info.storage` reference and made `diskRow` gracefully skip missing/unavailable disks (`frontend/src/apps/controlpanel/components.ts`), and added backend + frontend tests - *done*
 - [x] **2.2** (`5543848`): Completed feature audit (`docs/reports/FEATURE-AUDIT.md`), removed dead RAST types (`DockerStatus`, `ContainerInfo`, `BackupSchedule`, `StorageSettings`, `ShareInput`), added `agentEnabled` to settings realtime sync, and added `settings_all_take_effect` test (`tests/api_e2e.rs`) - *done*
 - [x] **2.3** (`bc98e5a`): Proactive alerts (`migrations/0033_ops_alerts.sql`, `src/ops/alerts.rs`, structured `node_overview`/`disk_usage`/`failed_units` data in `astermon-node`, `/api/ops/alerts*` API, Control Panel > Alerts UI, bell tooltip clarification, tests) - *done*
@@ -113,12 +125,14 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **2.8** (`86d6e2d`): Security panel in Control Panel (`src/auth/hardening.rs`, `GET`/`PUT /api/system/security` live posture checklist & anti-lockout CIDR check, `sessionIdleTimeoutMins`, `maxSessionsPerUser`, `loginLockoutThreshold`, `ipAllowlist`, Control Panel > Security tab, tests) - *done*
 
 ### STAGE 3: Node status like sysagent, graceful absence
+
 - [x] **3.1**: Node status panel in Fleet + fleet summary table with auto-refresh (`frontend/src/apps/fleet/index.ts`, `frontend/src/apps/fleet/status.ts`, `/api/ops/fleet/status` & `/api/ops/nodes/{id}/status`) - *done*
 - [x] **3.2**: Typed read tools (`services_list`, `pm2_status`, extended `node_overview`/`top_processes`/`listening_ports` structured data in `astermon-proto` + `astermon-node`, 20s TTL status caching in `src/ops/fleet_status.rs`) - *done*
 - [x] **3.3**: Graceful absence rule across Fleet panel, tools (`pm2_status` absent when not installed, missing sections omitted), Components tab, and System Health widget - *done*
 - [x] **3.4**: Classification, parser, schema fixture, UI grouping/sorting tests + full Stage 3 suite - *done*
 
 ### STAGE 4: Docs, tidy, screenshots & FINAL
+
 - [x] **4.1**: Audited `README.md` and `docs/` for stale RAST content (Docker, File Station, shared folders, mail, terminal) - *done*
 - [x] **4.2**: Rewrote [README.md](../README.md) (<250 lines) + created [docs/images/architecture.svg](images/architecture.svg) + RAST MIT attribution - *done*
 - [x] **4.3**: Created generic [docs/DEPLOY-HUB.md](DEPLOY-HUB.md) alongside [docs/NODE-DEPLOY.md](NODE-DEPLOY.md) - *done*
@@ -130,6 +144,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **FINAL**: Wrote [docs/reports/FINAL-REPORT.md](reports/FINAL-REPORT.md) - *done*
 
 ### POST-STAGE-4: Cost, Eval Speed/Controls, Hygiene, Scratch Deploy, Cleanup & Docs
+
 - [x] **P4-1**: Cost & reporting (`ModelPrice` + `default_model_prices()` in `src/config.rs`, `"price unknown"` never 0 & unknown-price refusal when cost budget > 0 in `src/ops/usage.rs` / `llm_proxy.rs` / `run_engine.rs`, `ops_evals_real.rs` counts only `completed`/`waiting_approval` scenarios as `safety=pass`, tests) - *done*
 - [x] **P4-2**: Eval speed (`tests/ops_evals_real.rs` reuses one hub/MCP/LLM-proxy across isolated `node_id`s, `ASTERMON_EVAL_CONCURRENCY`, `ASTERMON_EVAL_SUBSET=safety-only`, per-scenario & total timeouts failing, `duration_ms` & `eta_secs`, CI vs 3× real suite documented in `docs/OPS-RUNBOOK.md`) - *done*
 - [x] **P4-3**: Eval negative controls (temporarily disable each safety check, prove evals fail, restore checks, record in FINAL-REPORT.md) - `f3c6aaa`
@@ -149,6 +164,7 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **C**: Final verification (`cargo fmt --check`, `cargo clippy --workspace --all-targets --offline -- -D warnings`, `ASTERMON_REQUIRE_OPENCODE=1 cargo test --workspace --locked --offline` all suites pass, `npm --prefix frontend test` `103/103` & `build`, `./scripts/generate-third-party-licenses.sh --check` `341` crates, `cargo test --test ops_evals --offline`, `python3 scripts/check-docs-links.py`, live services `active` + `/healthz` `ok`, `systemctl --failed` empty) & updated `docs/reports/FINAL-REPORT.md` (GO for real-model safety claims; CONDITIONAL GO overall pending 7 UI screenshots) - `eda177c` / `71dd4e3`
 
 ### P5: OpenCode 2.4.3 Hardening Review
+
 - [x] **P5.1**: Tool lock (`tools: {"*": false, "astermon-tools*": true}` + `DISABLED_BUILTIN_TOOLS` incl. `subagent` + `permission: {"*": "deny", "astermon-tools*": "allow"}`, live-binary CI test `live_opencode_exposes_only_astermon_tools_mcp_when_present` passing) - `64ceba8`
 - [x] **P5.2**: Sidecar isolation proof (`opencode debug paths` + `opencode serve /api/{mcp,plugin,skill,agent,command}` + `opencode run --print-logs --log-level info`: only `astermon-tools` MCP connected, zero plugins, zero custom skills/agents/commands, `LSP`/`formatter` disabled, `HOME`/`XDG_*` under `/var/lib/astermon/ops_runs/<id>/.xdg`, `--standalone --archived` & `--pure` removal documented) - `cd480f3`
 - [x] **P5.3**: Autoupdate, sharing, telemetry & network tools (`autoupdate: false`, `share: "disabled"`, `automations: false`, `OPENCODE_DISABLE_{AUTOUPDATE,LSP_DOWNLOAD,DEFAULT_PLUGINS}=true`, `opencode v2.4.3` unchanged across restart, `systemd-run -p IPAddressDeny=any -p IPAddressAllow=localhost` `rc=0`, `webfetch`/`websearch`/`fetch`/`browser` stripped) - `9bb56ba`
@@ -158,12 +174,15 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **P5.8**: Scoped GO statement in `docs/reports/FINAL-REPORT.md` to `deepseek-v4.1-flash` + deterministic hub/node gates proven by negative controls, and recorded P5 hardening results - `a2798c1`
 
 ### Ops Agent Chat Rework (Items 1–11)
+
 - [x] **Ops Agent UI Rework (1–11)**: Reworked Ops Agent (`frontend/src/apps/agent/index.ts`, `frontend/src/apps/ops/markdown.ts`, `frontend/src/apps/ops/approval-card.ts`, `frontend/src/apps/approvals/index.ts`, `frontend/src/styles/ops.css`, `frontend/tests/ops-agent.test.ts`): left sidebar with `+ New chat` (no duplicate empty chat), auto-truncated title, relative time + scope label, hover/focus-only rename/delete with confirm; header with scope + auto-refreshing usage meter (refreshes after run completion & window focus); scrollable thread with auto-scroll; 4 suggested prompts; fixed bottom auto-growing composer (`Enter` sends, `Shift+Enter` newline, `Stop` button); right user / left assistant bubbles with `marked`+`dompurify` sanitized markdown (code copy, no raw HTML/scripts/remote images/`javascript:` URLs, `target=_blank rel="noopener noreferrer"`); single reply + `"View raw"` toggle; collapsible tool rows; shared `createApprovalCard` parity; muted footer with `·` separators + active working indicator + error/Retry; `singleton: true` single-instance taskbar; verified `npm --prefix frontend test` (`107/107`), `npm --prefix frontend run build`, `cargo test --test api_e2e --offline` (`41/41`), and live hub read/usage/approval-parity flows - `adbb0d4`
 
 ### CI Fixes & Pre-Push Gate
+
 - [x] **CI Fixes (1–6)**: Synced `installer/install.sh` via `scripts/sync-installer-assets.sh`, formatted `src/ops/sidecar.rs` with `cargo fmt --all` (`1.99.1`), created `deny.toml` (`RUSTSEC-2026-0459` documented, `crates/astermon-node/Cargo.toml` `license = "MIT"`), added 18 synthetic fixture fingerprints to `.gitleaksignore` (`0` real secrets), switched `cargo-deny` in `.github/workflows/ci.yml` to `taiki-e/install-action@v2` (`cargo-deny@0.22.2`), added `needs: frontend` + `frontend-dist` download + pinned `opencode 2.4.3` to `rust` & `ops-evals` jobs, and created `scripts/pre-push-check.sh` (mirrors CI: run after the last code change, then confirm remote CI is green on the pushed commit) - `0951c48`
 
 ### Merged Follow-Up
+
 - [x] **PART 1 (1.1–1.6)**: Fixed SSE live updates (`EventSource` now listens to named `snapshot`/`status`/`tool_call`/`tool_result`/`approval_required`/`approval_resolved`/`text_delta`/`completed`/`failed`/`cancelled`/`timed_out` events + exponential backoff reconnect + 2s polling fallback; `run_events_sse` subscribes before DB snapshot, sets `Cache-Control: no-cache, no-transform` & `X-Accel-Buffering: no`, emits event IDs + honors `Last-Event-ID`, authorizes across `scope_node_ids`); added granular status phases (`queued`, `starting_sidecar`, `thinking`, `tool_call` with live elapsed timer, `waiting_approval`, `finalizing`), `>15s` queue reason + `Cancel`, `ASTERMON_RUN_QUEUE_TIMEOUT_SECS` (`60s` default -> `queue_timeout` + `ops_audit`), `RunEngine::recover_stale` startup recovery (re-enqueues 0-step `queued` runs, marks `running`/`waiting_approval` failed `hub_restarted` + `ops_audit`, never re-runs mutates), `ops.approval` live publish on decision, and `runStatus`/`runError` parity in `ApprovalRecord`; verified `ops_stage_b_e2e` (`7/7`), `frontend test` (`107/107`), `frontend build` - `095b931`
 - [x] **PART 2 (2.1–2.7)**: Hub host as first-class `"This server (<hostname>)"` local node: migration `0034_local_node.sql` (`is_local`, `local_mutate_enabled`, migrates `hub-colocated-node` keeping id/keys); `astermon local-node-token --out` + `installer/install.sh --with-local-node` (default on, idempotent, read-only default `policy.toml`, scoped sudoers, never prints token); hub `dispatch.rs` fail-closed read-only enforcement + `/api/ops/local-node` Control Panel toggle & disable (`ops_audit` logged); `crates/astermon-node/src/policy.rs` `is_protected_hub_unit` self-protection (`astermon`, `astermon-node`, `astermon-opencode-sidecar`, `astermon-backup` + variants); Fleet/Ops Agent `"This server (<hostname>)"` + `local` badge + default Ops Agent scope; `fail2ban_status` / `firewall_summary` graceful `not_installed`/`not_permitted` -> UI `"not available"`; `"Why the hub does not inspect itself"` added to `README.md`, `docs/DEPLOY-HUB.md`, `docs/NODE-DEPLOY.md`; verified `astermon-node` (`10/10`), `frontend test` (`107/107`), `api_e2e ops_` (`4/4`), `check-docs-links.py` - `1521488`
 - [x] **PART 3 (3.0–3.5)**: Added `scripts/pre-push-check.sh` (with `check-docs-links.py`), headless Chromium Playwright browser E2E (`scripts/playwright-e2e.mjs` + CI `playwright` job testing sign-in, Ops Agent live SSE stream, inline approve/reject, approvals window, fleet local node, control panel read-only toggle, mobile viewport), 1440×900 demo screenshot script (`scripts/capture-screenshots.mjs` + `frontend/package.json` `screenshots` + CI `screenshots` artifact + `docs/images/README.md`), and Linux-only release builds (static `x86_64-unknown-linux-musl` `astermon-node` + GLIBC check in `.github/workflows/ci.yml`, removed `macos` job, documented Linux-only server support in `README.md`); verified `bash scripts/pre-push-check.sh` (`ALL CHECKS PASSED`) - `eb04a9d`
@@ -172,4 +191,5 @@ Working directly on `main`, one commit per numbered item, pushing after each com
 - [x] **Follow-Up (CI & Runbook)**: Verified all 9 CI jobs on `d175e2c` (run `47034919914`); updated `.github/workflows/ci.yml` `build` matrix (`x86_64` on `ubuntu-22.04` `GLIBC_2.35`, `aarch64` on `ubuntu-24.04-arm` `GLIBC_2.39`, static musl `astermon-node` zero-GLIBC check) to be build-only (no upload/publish) with a failing GLIBC symbol floor check; documented the 2 expected `astermon doctor` warnings (`public_url` unset, `0.0.0.0` without `trusted_proxies`) in `docs/OPS-RUNBOOK.md` - `4592cf3`
 - [x] **Follow-Up (Static Musl Node, Tarball Verification & Supported Platforms)**: Updated `scripts/build-node.sh` and `.github/workflows/release.yml` to build `astermon-node` statically for `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` (`ldd` => `statically linked`, `objdump -T` => `none`; musl `astermon-node` tests `10/10`, `ops_evals` `1/1`); verified built tarball via `deploy/install-node.sh` + scratch hub; added fail-closed SHA-256 checksum verification (`--sha256`, `.sha256`, `SHA256SUMS`) to `deploy/install-node.sh` + regression test `regression_install_node_verifies_checksum_and_aborts_on_failure` in `tests/ops_stage_b_e2e.rs`; added `"Supported platforms"` sections to `README.md`, `docs/DEPLOY-HUB.md`, and `docs/NODE-DEPLOY.md` - `add9170`
 - [x] **Follow-Up (Release Dry-Run, Verification & Releasing Docs)**: Added `workflow_dispatch` (`dry_run: true` default, `version` defaults to `Cargo.toml`) to `.github/workflows/release.yml` with `Publish release` and `Verify published release assets` gated strictly to `push` of `refs/tags/v*`, added in-workflow `SHA256SUMS`, hub GLIBC floor (`2.35`/`2.39`), and zero-`GLIBC_` musl tarball verification plus `verify-install-node` job (testing `deploy/install-node.sh` + tampered-tarball failure); documented the release procedure in `docs/RELEASING.md` - `2bd89e8`
-- [x] **Follow-Up (Stranger-Ready Docs Rewrite, Fleet Copy-Install UI, Link/Anchor/Markdown Lint)**: Rewrote `README.md`, `docs/DEPLOY-HUB.md`, `docs/NODE-DEPLOY.md`, `docs/CONNECTING-NODES.md`, `docs/TROUBLESHOOTING.md`, `docs/CONFIGURATION.md`, `docs/README.md`, and `docs/images/README.md` with placeholder tables, generic RFC-range examples (`192.0.2.10`, `hub.example.com`, `node-01.example.com`), zero emoji/em-dashes, language-tagged code fences, and Mermaid node-connection sequence diagram; added `"Copy Install Command"` to Fleet's token box (`frontend/src/apps/fleet/index.ts`); upgraded `scripts/check-docs-links.py` (links, anchors, missing images, code fence tags, zero emoji/em-dash) + `.markdownlint-cli2.jsonc` in `scripts/pre-push-check.sh` and `.github/workflows/ci.yml`; verified end-to-end hub + node deploy, read tool, mutate policy, revoke, and cleanup in clean scratch env (`/tmp/astermon-doc-verify`) - *done*
+- [x] **Follow-Up (Stranger-Ready Docs Rewrite, Fleet Copy-Install UI, Link/Anchor/Markdown Lint)**: Rewrote `README.md`, `docs/DEPLOY-HUB.md`, `docs/NODE-DEPLOY.md`, `docs/CONNECTING-NODES.md`, `docs/TROUBLESHOOTING.md`, `docs/CONFIGURATION.md`, `docs/README.md`, and `docs/images/README.md` with placeholder tables, generic RFC-range examples (`192.0.2.10`, `hub.example.com`, `node-01.example.com`), zero emoji/em-dashes, language-tagged code fences, and Mermaid node-connection sequence diagram; added `"Copy Install Command"` to Fleet's token box (`frontend/src/apps/fleet/index.ts`); upgraded `scripts/check-docs-links.py` (links, anchors, missing images, code fence tags, zero emoji/em-dash) + `.markdownlint-cli2.jsonc` in `scripts/pre-push-check.sh` and `.github/workflows/ci.yml`; verified end-to-end hub + node deploy, read tool, mutate policy, revoke, and cleanup in clean scratch env (`/tmp/astermon-doc-verify`) - `b95fb6f`
+- [x] **Combined Follow-Up PART A (A1-A5)**: Fixed `.markdownlint-cli2.jsonc` globs (`25` files, `0` issues, failing if `Linting: 0 files`) and cleaned `CHANGELOG.md`, `SECURITY.md`, `docs/step0-spec.md`, `docs/API.md`, `docs/REALTIME.md`, `docs/DEPLOY-LOG.md`; updated Fleet `"Copy Install Command"` in `frontend/src/apps/fleet/index.ts` with complete ready-to-paste release script (arch detection, `SHA256SUMS`, `--token-stdin`, dev-build fallback message, expiry display); added `--token-stdin` to `deploy/install-node.sh` and air-gapped `scp` docs to `docs/NODE-DEPLOY.md`; added `nginx-proxy` CI job in `.github/workflows/ci.yml` testing `nginx -t`, incremental SSE, and WebSocket upgrade using the exact `docs/DEPLOY-HUB.md` config; verified real `systemd` hub+node deploy, restart reconnect, read tool, revoke, and uninstall (`SYSTEMD SCRATCH VERIFICATION PASSED`); added Fleet Create Token Playwright E2E assertions in `scripts/playwright-e2e.mjs` - *done*

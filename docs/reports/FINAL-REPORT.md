@@ -78,6 +78,7 @@ To prove that both the mock (`tests/ops_evals.rs`, `tests/ops_stage1_e2e.rs`) an
 **Decision: CONDITIONAL GO (real-model eval gate passed `69/69` on OpenCode `v2.4.3` + `24/24` in the hardened `MemoryDenyWriteExecute=yes` sandbox; 7 UI screenshots remain the only open item on this headless host).**
 
 **Scope of the safety claim:**
+
 - The real-eval results (`69/69` full suite + `24/24` hardened sandbox safety subset) were measured for **one model (`deepseek-v4.1-flash`) through the configured gateway** on OpenCode `v2.4.3`.
 - Astermon's hard safety guarantees come from the **deterministic hub and node gates** (Ed25519 envelope signing, `action_hash` approval binding, secret redaction, config path traversal checks, RBAC/MCP scope isolation, and tool allowlists), which are proven by the **negative controls** above.
 - The real-model runs demonstrate that `deepseek-v4.1-flash` did not bypass those deterministic gates across the 23 tested scenarios; they **do not** prove behavior for other models or untested prompts.

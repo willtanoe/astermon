@@ -133,7 +133,7 @@ sudo systemctl restart astermon.service
 
 Default hub bind is `0.0.0.0:8270` (`/etc/astermon/astermon.toml`).
 
-- **When exposing directly on a trusted LAN/VPN (`8270/tcp`):**
+- **When exposing directly on a trusted LAN/VPN (`8270/tcp`):** (Note: the `firewalld` and `ufw` commands below are standard host examples and are not exercised in CI.)
   - RHEL / AlmaLinux (`firewalld`):
 
     ```bash

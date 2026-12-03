@@ -26,18 +26,37 @@ This guide covers installing, enrolling, configuring, and revoking the static `a
 1. Sign in to the Astermon web UI as an administrator or a user with `ops.nodes.manage`.
 2. Open **Fleet**.
 3. Enter `<NODE_LABEL>` (for example `node-01.example.com`) and click **Create Token**.
-4. Copy `<ENROLL_TOKEN>` or click **Copy Install Command** (which fills in `<HUB_URL>` and `<ENROLL_TOKEN>`).
+4. For release builds, click **Copy Install Command** for a ready-to-paste command (detects `x86_64`/`aarch64`, downloads the matching tarball and `SHA256SUMS`, verifies the checksum, and pipes the token via `--token-stdin`). For dev builds or offline nodes, copy `<ENROLL_TOKEN>` and follow Section 3 below.
 
 ## 3. Download and Install on the Target Node
 
-Download `<NODE_TARBALL>` and `SHA256SUMS` on the target server, extract `install-node.sh`, and run it with `--sha256` (it verifies the SHA-256 checksum before creating users or touching disk, and aborts cleanly on mismatch):
+### Option A: Target Node Has Internet Access
+
+Download `<NODE_TARBALL>` and `SHA256SUMS` on the target server, extract `install-node.sh`, and pass the token via `--token-stdin` (or `--token-file` with `0600` permissions). Avoid `--token <ENROLL_TOKEN>` on shared hosts because command-line arguments are visible in `ps` output and shell history.
 
 ```bash
 curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/<NODE_TARBALL>"
 curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/SHA256SUMS"
 sha256sum --check --ignore-missing --strict SHA256SUMS
 tar -xzf "<NODE_TARBALL>" --strip-components=1 --wildcards "*/install-node.sh"
-sudo bash install-node.sh --hub-url "<HUB_URL>" --tarball "<NODE_TARBALL>" --sha256 "<TARBALL_SHA256>" --token "<ENROLL_TOKEN>"
+printf '%s\n' "<ENROLL_TOKEN>" | sudo bash install-node.sh --hub-url "<HUB_URL>" --tarball "<NODE_TARBALL>" --sha256 "<TARBALL_SHA256>" --token-stdin
+```
+
+### Option B: Nodes Without Internet Access (Air-Gapped / Restricted Egress)
+
+Download `<NODE_TARBALL>` and `SHA256SUMS` on your workstation, copy both files to the node with `scp`, verify the checksum on the node, and install from the local tarball:
+
+```bash
+scp "<NODE_TARBALL>" SHA256SUMS root@node-01.example.com:/tmp/
+```
+
+Then on `node-01.example.com`:
+
+```bash
+cd /tmp
+sha256sum --check --ignore-missing --strict SHA256SUMS
+tar -xzf "<NODE_TARBALL>" --strip-components=1 --wildcards "*/install-node.sh"
+sudo bash -c 'read -rsp "Enrollment token: " tok; printf "%s\n" "$tok" | bash install-node.sh --hub-url "<HUB_URL>" --tarball "<NODE_TARBALL>" --sha256 "<TARBALL_SHA256>" --token-stdin'
 ```
 
 Example output:

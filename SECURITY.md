@@ -58,7 +58,7 @@ data, and do not run denial-of-service tests against shared infrastructure.
 
 ### Trust boundaries
 
-```
+```text
 untrusted network ──TLS proxy──▶ astermon.service (unprivileged)
                                       │ Unix socket (0660, group astermon)
                                       ▼
@@ -230,21 +230,21 @@ and upgrade Astermon once a build with the patched SQLite is published.
 
 ## Hardening checklist for operators
 
-- [ ] Serve Astermon only over HTTPS; keep `bind` on loopback behind the proxy.
-- [ ] Set `public_url` and restrict `trusted_proxies` to your proxy's CIDRs.
-- [ ] Firewall the Astermon port so only the proxy can reach it.
-- [ ] Use strong unique passwords; one account per person; least privilege
+* [ ] Serve Astermon only over HTTPS; keep `bind` on loopback behind the proxy.
+* [ ] Set `public_url` and restrict `trusted_proxies` to your proxy's CIDRs.
+* [ ] Firewall the Astermon port so only the proxy can reach it.
+* [ ] Use strong unique passwords; one account per person; least privilege
       (`user` unless administration is needed).
-- [ ] Enable `setup_token_required` for any internet-facing instance and run
+* [ ] Enable `setup_token_required` for any internet-facing instance and run
       `astermon setup-token` for the first-run flow.
-- [ ] Keep the host, Docker and Astermon patched; subscribe to release notifications.
-- [ ] Enable scheduled backups and keep encrypted copies off-server.
-- [ ] Restrict the `docker` group (`astermon-worker` only!) — every member is
+* [ ] Keep the host, Docker and Astermon patched; subscribe to release notifications.
+* [ ] Enable scheduled backups and keep encrypted copies off-server.
+* [ ] Restrict the `docker` group (`astermon-worker` only!) — every member is
       root-equivalent.
-- [ ] Review Activity Logs periodically and after any suspicious event.
-- [ ] Set `ASTERMON_MAX_UPLOAD_BYTES` and proxy body limits to values you need;
+* [ ] Review Activity Logs periodically and after any suspicious event.
+* [ ] Set `ASTERMON_MAX_UPLOAD_BYTES` and proxy body limits to values you need;
       missing limits allow disk-filling uploads by authenticated users.
-- [ ] Run `sudo -u astermon astermon doctor` after upgrades or configuration changes.
-- [ ] Verify release checksums **and** build-provenance attestations
+* [ ] Run `sudo -u astermon astermon doctor` after upgrades or configuration changes.
+* [ ] Verify release checksums **and** build-provenance attestations
       (`sha256sum --check --strict SHA256SUMS`, `gh attestation verify …`)
       before installing, especially on internet-facing servers.

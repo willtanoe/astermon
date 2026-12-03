@@ -101,7 +101,7 @@ mounted read-only or read-write under `/shared/<name>` (per ACL). Use
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/api/files?path=/&page=1&perPage=100&sort=name&order=asc&q=` | listing: `{path, breadcrumbs:[{name,path}], items:[entry], page, perPage, total, quota:{quotaBytes,usedBytes,freeBytes}}` |
-| GET | `/api/files/roots` | `[{name:"Home", path:"/", kind:"home"}, {name:"team", path:"/shared/team", kind:"share", perms:"read|write|admin"}]` |
+| GET | `/api/files/roots` | `[{name:"Home", path:"/", kind:"home"}, {name:"team", path:"/shared/team", kind:"share", perms:"read\|write\|admin"}]` |
 | GET | `/api/files/stat?path=` | single entry |
 | POST | `/api/files/mkdir` | `{path}` (parent + name) |
 | POST | `/api/files/upload?dir=/&name=file.bin&overwrite=false` | **raw stream** body; `Content-Length` required; returns entry |
@@ -136,7 +136,7 @@ Shared folders (admin CRUD; ACL enforced on every files endpoint):
 | Method | Path | Body |
 | --- | --- | --- |
 | GET | `/api/shares` | `[{id,name,path,description,members:[{userId,username,perms}],createdAt}]` |
-| POST | `/api/shares` | `{name, description?, members:[{userId, perms:"read|write|admin"}]}` |
+| POST | `/api/shares` | `{name, description?, members:[{userId, perms:"read\|write\|admin"}]}` |
 | PATCH | `/api/shares/{id}` | `{name?, description?, members?}` |
 | DELETE | `/api/shares/{id}` | removes the share definition, keeps data |
 
@@ -159,7 +159,7 @@ and `/api/docker/status` reports why.
 | GET | `/api/apps/{id}/logs?tail=200` | `{lines:[{ts,stream,message}]}` (admin only) |
 | GET | `/api/apps/{id}/history` | deployment history (read-only grant: no `detail`) |
 | DELETE | `/api/apps/{id}?removeVolumes=false` | confirmation required; volumes kept by default |
-| GET | `/api/docker/containers` | every container on the host (`docker ps -a`), flagged `managed:true|false` with the app `slug` |
+| GET | `/api/docker/containers` | every container on the host (`docker ps -a`), flagged `managed:true\|false` with the app `slug` |
 | POST | `/api/docker/import` | `{containerIds:[]}` explicit import |
 
 Env values marked `secret:true` are encrypted at rest and returned masked
@@ -181,7 +181,7 @@ container gone…) is `409 conflict` with Docker's message.
 | POST | `/api/docker/containers/{id}/restart` | `docker restart` |
 | DELETE | `/api/docker/containers/{id}?confirm=<name>` | `docker rm --force`, never `-v`: volumes stay. `confirm` must equal the container name. Containers of a managed app → `409` (delete the app) |
 | GET (WebSocket) | `/api/docker/containers/{id}/terminal` | Interactive shell in a running container; see below |
-| GET | `/api/docker/containers/{id}/logs?tail=300&since=<unix secs>` | `{lines:[{ts, stream:"stdout"|"stderr", message}], tail}`, both streams merged by time; `tail` ≤ 2000 |
+| GET | `/api/docker/containers/{id}/logs?tail=300&since=<unix secs>` | `{lines:[{ts, stream:"stdout"\|"stderr", message}], tail}`, both streams merged by time; `tail` <= 2000 |
 | GET | `/api/docker/stats` | `{items:[{id, name, cpuPercent, memoryBytes, memoryLimitBytes, memoryPercent, netRxBytes, netTxBytes, blockReadBytes, blockWriteBytes, pids}], sampledAt}` |
 | GET | `/api/docker/images` | `{items:[{id, repository, tag, reference, digest, sizeBytes, size, createdAt, createdSince, containers, usedBy:[names], inUse}], totalBytes}`; untagged images have an empty `reference` |
 | GET | `/api/docker/images/inspect?image=<ref>` | `{id, tags, exposedPorts:[{port, protocol}], volumes:[paths], env:[{key, value}], cmd, entrypoint, workingDir, user, os, architecture, sizeBytes, created}`; `404` when the image is not on the server. Used to prefill "Run image", which creates a normal app through `POST /api/apps` |
@@ -408,7 +408,6 @@ Cloudflare free plan). Clients split larger files into `chunkSize` pieces:
 Sessions expire after 24 hours (stale temp files and reservations are cleaned
 up automatically); only the initiating user may write to or complete an upload.
 
-
 ## Appearance (per user)
 
 Every account has its own wallpaper and theme, stored server-side in SQLite.
@@ -494,8 +493,6 @@ the desktop itself, outside any window; today only `{"name": "sign-out"}`.
 snapped, in desktop pixels
 (`null`: the default place). `state` is `normal|maximized|left|right`. Unknown
 fields, invalid values and a `focused` key that is not in `windows` are `400`.
-
-
 
 ## Users, groups and access policy (admin)
 

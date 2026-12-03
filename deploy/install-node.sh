@@ -4,6 +4,7 @@ set -euo pipefail
 HUB_URL=""
 TOKEN="${ASTERMON_ENROLL_TOKEN:-}"
 TOKEN_FILE=""
+TOKEN_STDIN=0
 TARBALL=""
 EXPECTED_SHA256=""
 SKIP_CHECKSUM=0
@@ -17,12 +18,13 @@ SERVICE_NAME="astermon-node"
 
 usage() {
   cat <<'EOF'
-Usage: install-node.sh --hub-url <URL> --tarball <PATH> [--token <TOKEN> | --token-file <PATH>] [--sha256 <HEX>] [--skip-checksum] [--skip-service]
+Usage: install-node.sh --hub-url <URL> --tarball <PATH> [--token-stdin | --token-file <PATH> | --token <TOKEN>] [--sha256 <HEX>] [--skip-checksum] [--skip-service]
                        [--user <USER>] [--install-dir <DIR>] [--config-dir <DIR>] [--state-dir <DIR>]
                        [--unit-dir <DIR>] [--service-name <NAME>]
 
 Installs astermon-node as an unprivileged user (default: astermon-node), writes default
 policy.toml if absent, enrolls with the hub, and enables the systemd service.
+Prefer --token-stdin or --token-file over --token (which exposes the token in ps/history).
 Never prints the enrollment token.
 EOF
 }
@@ -40,6 +42,10 @@ while [[ $# -gt 0 ]]; do
     --token-file)
       TOKEN_FILE="${2:?missing value for --token-file}"
       shift 2
+      ;;
+    --token-stdin)
+      TOKEN_STDIN=1
+      shift
       ;;
     --tarball)
       TARBALL="${2:?missing value for --tarball}"
@@ -104,8 +110,13 @@ if [[ ! -f "$TARBALL" ]]; then
   exit 1
 fi
 
+if [[ "$TOKEN_STDIN" -eq 1 ]]; then
+  IFS= read -r TOKEN || true
+  TOKEN="${TOKEN%$'\r'}"
+fi
+
 if [[ -z "$TOKEN" && -z "$TOKEN_FILE" ]]; then
-  echo "Provide --token, --token-file, or ASTERMON_ENROLL_TOKEN" >&2
+  echo "Provide --token-stdin, --token-file, --token, or ASTERMON_ENROLL_TOKEN" >&2
   exit 2
 fi
 

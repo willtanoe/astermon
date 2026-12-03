@@ -78,6 +78,7 @@ sudo -u astermon astermon backup-db --keep 14
 ```
 
 What `astermon backup-db` does:
+
 1. Ensures `<data_dir>/backups` (`/var/lib/astermon/backups`) exists with mode `0700`.
 2. Creates a consistent online snapshot via SQLite `VACUUM INTO` (including committed WAL data) into a temporary file.
 3. Verifies the snapshot with `PRAGMA integrity_check` before atomically renaming it to `astermon-db-YYYYMMDD-HHMMSS.sqlite` (mode `0600`).

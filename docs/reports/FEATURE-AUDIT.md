@@ -3,6 +3,7 @@
 Every Control Panel tab, setting, window, API route, and background job was audited. Dead types and stale references from removed RAST features (`files`, `shares`, `storage`, `docker`, `backup`, `terminal`, `mail`) were removed.
 
 ## 1. Windows & Shell Surface
+
 | Window / Shell Item | Status | Evidence |
 | --- | --- | --- |
 | **Applications** (`launcher`) | `working` | Lists permitted installed apps (`frontend/src/apps/launcher/index.ts`). |
@@ -15,6 +16,7 @@ Every Control Panel tab, setting, window, API route, and background job was audi
 | **Control Panel** (`controlpanel`) | `working` | Profile, Appearance, Users & Groups, Components, Settings (plus Alerts, Security in Stage 2). |
 
 ## 2. Control Panel Tabs & Settings
+
 | Tab / Setting | Status | Effect Verified |
 | --- | --- | --- |
 | `profile` (display name, password, TOTP, sessions) | `working` | Updates `users`, revokes sessions, manages TOTP (`/api/auth/password`, `/api/auth/sessions*`). |
@@ -27,6 +29,7 @@ Every Control Panel tab, setting, window, API route, and background job was audi
 | `settings`: `agentEnabled` | `working` | Toggles `apps.removed` (`set_app_installed("agent", ...)`), hiding/restoring `agent` in `/api/auth/me`. |
 
 ## 3. API Routes & Background Jobs
+
 | Route / Job Group | Status | Evidence |
 | --- | --- | --- |
 | `/healthz`, `/api/bootstrap`, `/api/setup*`, `/api/auth/*`, `/api/events` | `working` | Core auth, setup, and SSE bus (`src/api/{mod,auth,events}.rs`). |
@@ -37,4 +40,5 @@ Every Control Panel tab, setting, window, API route, and background job was audi
 | Background jobs (`src/state.rs`: monitor sampler, audit retention prune, session cleanup) | `working` | Spawned at startup in `AppState::new`. |
 
 ## 4. Removed Dead Artifacts
+
 - Removed unused dead TS types from `frontend/src/core/types.ts`: `DockerStatus`, `ContainerInfo`, `Backup`, `BackupSchedule`, `StorageSettings`, `ShareInput`, and `SystemInfo.storage`.

@@ -1,14 +1,10 @@
 {
-  "globs": ["README.md", "docs/*.md", "docs/images/*.md"],
-  "ignores": [
-    "docs/THIRD-PARTY-LICENSES.md",
-    "docs/PROGRESS.md",
-    "docs/API.md",
-    "docs/ARCHITECTURE.md",
-    "docs/OPERATIONS.md",
-    "docs/REALTIME.md",
-    "docs/DEPLOY-LOG.md",
-    "docs/step0-spec.md"
+  "globs": [
+    "**/*.md",
+    "!target/**",
+    "!**/node_modules/**",
+    "!.git/**",
+    "!docs/THIRD-PARTY-LICENSES.md"
   ],
   "config": {
     "default": true,

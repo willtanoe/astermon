@@ -78,7 +78,12 @@ jobs:
       - name: Docs links, anchors, and markdown lint
         run: |
           python3 scripts/check-docs-links.py
-          npx --yes markdownlint-cli2
+          md_out=$(npx --yes markdownlint-cli2 2>&1)
+          echo "$md_out"
+          if echo "$md_out" | grep -q "Linting: 0 files"; then
+            echo "ERROR: markdownlint-cli2 linted 0 files" >&2
+            exit 1
+          fi
 
   # ---------------------------------------------------------------------------
   # Frontend: Node.js + npm, built once and shared with the binary jobs
@@ -440,3 +445,145 @@ jobs:
         run: cargo test --locked --lib ops::sidecar
       - name: Run Ops Hub eval safety gate
         run: node evals/run_evals.mjs
+
+  # ---------------------------------------------------------------------------
+  # Verify documented nginx reverse-proxy config (SSE streaming + WSS upgrade)
+  # ---------------------------------------------------------------------------
+  nginx-proxy:
+    name: nginx reverse-proxy (SSE & WebSocket)
+    needs: frontend
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read pinned toolchain
+        id: toolchain
+        run: |
+          channel=$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)"/\1/p' rust-toolchain.toml)
+          test -n "$channel"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install "${{ steps.toolchain.outputs.channel }}" --profile minimal
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Download frontend assets
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Build hub and node binaries
+        run: cargo build --locked -p astermon -p astermon-node
+
+      - name: Install nginx
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nginx
+
+      - name: Verify nginx -t, incremental SSE, and WebSocket upgrade
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          hub_pid=""
+          node_pid=""
+          nginx_pid=""
+          cleanup() {
+            set +e
+            [ -n "$node_pid" ] && kill "$node_pid" 2>/dev/null || true
+            [ -n "$hub_pid" ] && kill "$hub_pid" 2>/dev/null || true
+            [ -n "$nginx_pid" ] && sudo kill "$nginx_pid" 2>/dev/null || true
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+
+          # Extract the exact location / block from docs/DEPLOY-HUB.md
+          python3 - <<'PY' > "$work/location.conf"
+          import pathlib, re
+          doc = pathlib.Path("docs/DEPLOY-HUB.md").read_text()
+          m = re.search(r"```nginx\n(.*?)\n```", doc, re.S)
+          assert m, "nginx block missing in docs/DEPLOY-HUB.md"
+          block = m.group(1)
+          loc = re.search(r"(    location / \{.*?\n    \})", block, re.S)
+          assert loc, "location / block missing in nginx example"
+          print(loc.group(1).replace("127.0.0.1:8270", "127.0.0.1:18720"))
+          PY
+
+          cat > "$work/nginx.conf" <<EOF
+          worker_processes 1;
+          pid $work/nginx.pid;
+          error_log $work/nginx-error.log warn;
+          events { worker_connections 64; }
+          http {
+            access_log $work/nginx-access.log;
+            server {
+              listen 127.0.0.1:18080;
+              server_name hub.example.com;
+          $(cat "$work/location.conf")
+            }
+          }
+          EOF
+
+          sudo nginx -t -c "$work/nginx.conf"
+          sudo nginx -c "$work/nginx.conf"
+          nginx_pid=$(cat "$work/nginx.pid")
+
+          mkdir -p "$work/hub-data" "$work/node-state"
+          cat > "$work/astermon.toml" <<EOF
+          bind = "127.0.0.1:18720"
+          data_dir = "$work/hub-data"
+          public_url = "http://127.0.0.1:18080"
+          trusted_proxies = ["127.0.0.1/32"]
+          secure_cookies = false
+          log_level = "info"
+          EOF
+          cat > "$work/policy.toml" <<EOF
+          allowed_tools = ["node_overview"]
+          allowed_units = []
+          sudo_systemctl = false
+          sudo_firewall = false
+          EOF
+
+          ASTERMON_CONFIG="$work/astermon.toml" ./target/debug/astermon serve >"$work/hub.log" 2>&1 &
+          hub_pid=$!
+          for _ in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1 && break
+            sleep 0.25
+          done
+
+          printf '%s\n' 'Nginx-Proxy-Test-123!' | \
+            ASTERMON_CONFIG="$work/astermon.toml" ./target/debug/astermon user create-admin ngadmin --password-stdin >/dev/null
+          curl -fsS -c "$work/ck" -H 'Content-Type: application/json' \
+            -d '{"username":"ngadmin","password":"Nginx-Proxy-Test-123!"}' \
+            http://127.0.0.1:18080/api/auth/login > "$work/login.json"
+          csrf=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["csrfToken"])' < "$work/login.json")
+
+          # (b) Enroll and connect real astermon-node over WebSocket through nginx
+          tok=$(curl -fsS -b "$work/ck" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+            -d '{"label":"nginx-node"}' http://127.0.0.1:18080/api/ops/enrollment-tokens \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+          printf '%s' "$tok" > "$work/tok"
+          chmod 0600 "$work/tok"
+          ./target/debug/astermon-node enroll --hub-url http://127.0.0.1:18080 --token-file "$work/tok" --state-dir "$work/node-state"
+          ./target/debug/astermon-node run --state-dir "$work/node-state" --policy "$work/policy.toml" >"$work/node.log" 2>&1 &
+          node_pid=$!
+
+          nid=""
+          for _ in $(seq 1 30); do
+            nid=$(curl -fsS -b "$work/ck" http://127.0.0.1:18080/api/ops/nodes \
+              | python3 -c 'import json,sys; items=[n for n in json.load(sys.stdin)["items"] if n["label"]=="nginx-node" and n["online"]]; print(items[0]["id"] if items else "")')
+            [ -n "$nid" ] && break
+            sleep 0.25
+          done
+          test -n "$nid"
+          echo "WebSocket node online through nginx: $nid"
+
+          # (a) Start a run and confirm SSE delivers event: snapshot incrementally through nginx
+          run_id=$(curl -fsS -b "$work/ck" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+            -d "{\"nodeId\":\"$nid\",\"prompt\":\"Check overview\"}" http://127.0.0.1:18080/api/ops/runs \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["run"]["id"])')
+          curl -NsS -b "$work/ck" --max-time 3 "http://127.0.0.1:18080/api/ops/runs/$run_id/events" > "$work/sse.out" || true
+          grep -q "^event: snapshot" "$work/sse.out"
+          echo "Incremental SSE through nginx verified (snapshot received)"

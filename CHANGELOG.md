@@ -135,6 +135,7 @@ this file by `scripts/changelog-section.sh`.
 ## [0.9.23] - 2026-11-29
 
 ### Added
+
 - **Universal bottom-right notifications & persistent Notification Center**: SQLite-backed per-user notification history (`0025_notifications.sql`, `/api/notifications`), real-time SSE sync (`notification.created`, `notification.changed`), and a tray bell Notification Center with unread badges, `All` / `Unread` / `Alerts` filters, Do Not Disturb, Mark all read, Clear, and click-to-open target apps.
 - **All apps supported (current and future)**:
   - Built-in & Window SDK v1 apps receive an app-scoped `ctx.toast` (automatically labelled and persisted) plus structured `ctx.notify(...)`.
@@ -165,6 +166,8 @@ this file by `scripts/changelog-section.sh`.
   page window's page with `?control` (the Craft web host contract's
   opt-in; pages that know no such flag ignore it), in the browser and in
   AI Agent's windows on the server.
+- Apps writing a text file larger than 2 MB through the host API
+  (`/v1/files/write`) were refused before RAST's own 10 MB limit applied.
 
 ### Added
 
@@ -221,11 +224,6 @@ this file by `scripts/changelog-section.sh`.
   well as a Craft app's canvas, and an app's `ready` event as its start,
   so a plain web app (such as the package template's example) follows the
   same contract as the Craft apps.
-
-### Fixed
-
-- Apps writing a text file larger than 2 MB through the host API
-  (`/v1/files/write`) were refused before RAST's own 10 MB limit applied.
 
 ## [0.9.20] - 2026-11-28
 
@@ -1854,4 +1852,3 @@ server required.
   [SECURITY.md](SECURITY.md#known-dependency-advisory-01).
 - Frontend build requires Node.js >= 22 and npm (build-time only); the
   installed server needs neither.
-

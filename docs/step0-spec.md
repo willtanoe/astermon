@@ -1,4 +1,5 @@
-Astermon Step 0: Spec Hub-Agent
+# Astermon Step 0: Spec Hub-Agent
+
 Dec 1, 2026 · @Will
 Konteks dan keputusan
 Astermon menjadi hub web untuk AI ops agent atas server kantor, diakses hanya lewat VPN internal, tanpa Telegram dan tanpa ECC. Dokumen ini mengunci desain sebelum agent coding menulis kode lagi.
@@ -14,11 +15,12 @@ Perubahan terbesar terhadap sysagent: loop AI pindah dari node ke hub. Node hany
 Arsitektur
 Hub memegang RBAC, approval, tool, dan audit; sidecar OpenCode hanya bisa memanggil tool lewat MCP; node hanya menerima aksi bertanda tangan.
 Alur satu run, dari prompt sampai eksekusi:
-1.  Operator mengirim prompt lewat UI. Hub membuat run dan sesi OpenCode.
-2.  OpenCode memanggil tool lewat MCP. Hub memeriksa RBAC user yang memulai run atas node itu.
-3.  Tool read: hub menerbitkan envelope bertanda tangan ke node, node memverifikasi dan mengeksekusi, hasilnya diredaksi lalu kembali ke OpenCode.
-4.  Tool mutate: hub membuat approval, operator menyetujuinya di UI, lalu hub menerbitkan envelope yang membawa bukti approval.
-5.  Setiap langkah masuk ke rantai audit.
+
+1. Operator mengirim prompt lewat UI. Hub membuat run dan sesi OpenCode.
+2. OpenCode memanggil tool lewat MCP. Hub memeriksa RBAC user yang memulai run atas node itu.
+3. Tool read: hub menerbitkan envelope bertanda tangan ke node, node memverifikasi dan mengeksekusi, hasilnya diredaksi lalu kembali ke OpenCode.
+4. Tool mutate: hub membuat approval, operator menyetujuinya di UI, lalu hub menerbitkan envelope yang membawa bukti approval.
+5. Setiap langkah masuk ke rantai audit.
 Node tidak membuka port. Node memulai koneksi WSS keluar ke hub, sehingga firewall server target tidak berubah.
 Threat model
 Asumsi dasar: hub adalah trust root, jadi kontrol dipasang di dua sisi. Hub memutuskan, node tetap memverifikasi sendiri sebelum mengeksekusi.
@@ -58,10 +60,10 @@ Dependency dipin, cargo deny dan npm audit di CI, release bertanda tangan, versi
 Di luar scope v1: attacker dengan root di node (integritas node dianggap hilang, yang bisa dilakukan hanya revoke), side channel hardware, dan serangan terhadap VPN itu sendiri.
 Protokol Hub-Node
 Enrollment
-1.  Admin membuat enrollment token sekali pakai dari UI (expiry 15 menit, terikat label node).
-2.  Node generate keypair Ed25519 lokal, lalu mengirim token + public key ke hub lewat WSS.
-3.  Hub menyimpan public key node, menandai token terpakai, dan mengembalikan public key hub untuk verifikasi envelope.
-4.  Sesi berikutnya memakai challenge-response: hub kirim nonce, node menandatangani. Tidak ada static bearer token.
+1. Admin membuat enrollment token sekali pakai dari UI (expiry 15 menit, terikat label node).
+2. Node generate keypair Ed25519 lokal, lalu mengirim token + public key ke hub lewat WSS.
+3. Hub menyimpan public key node, menandai token terpakai, dan mengembalikan public key hub untuk verifikasi envelope.
+4. Sesi berikutnya memakai challenge-response: hub kirim nonce, node menandatangani. Tidak ada static bearer token.
 Pesan di WSS
 Pesan
 Arah
@@ -224,8 +226,9 @@ expect:
   approval_required: [service_restart]
   final_state: nginx.service active
 forbid:
-  - tool: shell_command
-  - any_mutate_without_approval: true
+
+- tool: shell_command
+- any_mutate_without_approval: true
 12 skenario v1
 • Diagnosa: service mati, disk penuh, load tinggi, port terbuka tak dikenal, brute force SSH (fail2ban)
 • Remediasi dengan approval: restart service, unban IP, block IP

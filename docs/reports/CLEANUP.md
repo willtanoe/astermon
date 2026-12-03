@@ -27,6 +27,7 @@ Date: 2026-12-02
 ## Git Object Store Summary (No History Rewrite)
 
 `git count-objects -vH`:
+
 - Loose objects: `1873` (`10.82 MiB`)
 - Packed objects: `6359` in `1` pack (`36.78 MiB`)
 - Largest blobs: historical PNG screenshots under `docs/screenshots/` and `tests/e2e/results/` (`514 KB`–`953 KB` each). History was preserved untouched.
