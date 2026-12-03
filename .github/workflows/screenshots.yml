@@ -68,7 +68,15 @@ jobs:
 
       - name: Optimize PNGs and verify dimensions and sizes
         run: |
-          pngquant --force --ext .png --quality=75-95 docs/images/*.png || true
+          pngquant --force --ext .png --quality=60-90 --speed 1 docs/images/*.png || true
+          for f in docs/images/*.png; do
+            if [ "$(wc -c < "$f")" -ge 307200 ]; then
+              pngquant --force --ext .png --quality=30-75 --speed 1 "$f" || true
+            fi
+            if [ "$(wc -c < "$f")" -ge 307200 ]; then
+              pngquant --force --ext .png 128 "$f" || true
+            fi
+          done
           optipng -o2 docs/images/*.png
           python3 - <<'PY'
           import os, struct, sys
