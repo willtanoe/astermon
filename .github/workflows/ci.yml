@@ -191,8 +191,14 @@ jobs:
         run: |
           rustup toolchain install "${{ steps.toolchain.outputs.channel }}" \
             --profile minimal
+          rustup target add "${{ matrix.arch }}-unknown-linux-musl"
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: Install musl-tools for static node build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
 
       - name: Download frontend assets
         uses: actions/download-artifact@v4
@@ -200,19 +206,43 @@ jobs:
           name: frontend-dist
           path: frontend/dist
 
-      - name: Build release binary
-        run: cargo build --release --locked
+      - name: Build release binaries (hub + static musl node)
+        run: |
+          cargo build --release --locked -p astermon
+          cargo build --release --locked --target "${{ matrix.arch }}-unknown-linux-musl" -p astermon-node
+
+      - name: Check GLIBC symbol floor & static musl node
+        run: |
+          hub_glibc=$(objdump -T target/release/astermon | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' | sort -V | tail -n 1 || true)
+          echo "astermon (${{ matrix.arch }}) highest GLIBC symbol: ${hub_glibc:-none}"
+          node_bin="target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node"
+          if objdump -T "$node_bin" 2>/dev/null | grep -q 'GLIBC_'; then
+            echo "ERROR: astermon-node must be static musl with zero GLIBC dependencies" >&2
+            exit 1
+          fi
+          echo "astermon-node (${{ matrix.arch }}) GLIBC dependency: none (static musl)"
 
       - name: Smoke test
         run: |
           test -f frontend/dist/index.html
           ./target/release/astermon version
+          "target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node" --help >/dev/null
 
-      - name: Stage release asset
+      - name: Stage release assets
         run: |
           cp target/release/astermon "astermon-linux-${{ matrix.arch }}"
           chmod 0755 "astermon-linux-${{ matrix.arch }}"
           sha256sum "astermon-linux-${{ matrix.arch }}" > "astermon-linux-${{ matrix.arch }}.sha256"
+          ver=$(grep -m1 '^version = ' crates/astermon-node/Cargo.toml | sed -E 's/version = "(.*)"/\1/')
+          pkg="astermon-node-${ver}-linux-${{ matrix.arch }}"
+          mkdir -p "$pkg"
+          install -m 0755 "target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node" "$pkg/astermon-node"
+          install -m 0644 deploy/astermon-node.service "$pkg/astermon-node.service"
+          install -m 0644 deploy/policy.toml.example "$pkg/policy.toml.example"
+          install -m 0755 deploy/install-node.sh "$pkg/install-node.sh"
+          tar -czf "${pkg}.tar.gz" "$pkg"
+          rm -rf "$pkg"
+          sha256sum "${pkg}.tar.gz" > "${pkg}.tar.gz.sha256"
 
       - name: Upload release asset
         uses: actions/upload-artifact@v4
@@ -221,18 +251,18 @@ jobs:
           path: |
             astermon-linux-${{ matrix.arch }}
             astermon-linux-${{ matrix.arch }}.sha256
+            astermon-node-*-linux-${{ matrix.arch }}.tar.gz
+            astermon-node-*-linux-${{ matrix.arch }}.tar.gz.sha256
           if-no-files-found: error
           retention-days: 7
 
   # ---------------------------------------------------------------------------
-  # macOS (Apple Silicon): lint, tests, a release build and a real start through
-  # scripts/run-local.sh (first-run setup token, setup, login). The runner has
-  # no Docker engine, so this also covers "Docker off".
+  # Playwright browser E2E (mock LLM + real hub + real astermon-node)
   # ---------------------------------------------------------------------------
-  macos:
-    name: macOS build and tests (arm64)
+  playwright:
+    name: Playwright browser E2E
     needs: frontend
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -245,8 +275,7 @@ jobs:
 
       - name: Install Rust toolchain
         run: |
-          rustup toolchain install "${{ steps.toolchain.outputs.channel }}" \
-            --profile minimal --component clippy
+          rustup toolchain install "${{ steps.toolchain.outputs.channel }}" --profile minimal
 
       - uses: Swatinem/rust-cache@v2
 
@@ -256,66 +285,75 @@ jobs:
           name: frontend-dist
           path: frontend/dist
 
-      - name: Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
-      - name: Shared JSON schemas and fixtures
-        run: cargo test --locked --test schemas_s3
+      - name: Build hub and node binaries
+        run: cargo build --locked -p astermon -p astermon-node
 
-      - name: Test hygiene check
-        run: bash scripts/test-hygiene-check.sh
-
-      - name: Tests
-        run: cargo test --locked --all-targets
-
-      - name: Build release binary
-        run: cargo build --release --locked
-
-      - name: Start Astermon with scripts/run-local.sh
-        timeout-minutes: 5
+      - name: Install Playwright Chromium
         run: |
-          set -euo pipefail
-          ./target/release/astermon version
-          work=$(mktemp -d)
-          pid=""
-          cleanup() {
-            if [ -n "$pid" ]; then kill -TERM "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
-            cat "$work/out.log" || true
-            rm -rf "$work"
-          }
-          trap cleanup EXIT
-          ASTERMON_LOCAL_DIR="$work/local" ASTERMON_PORT=18720 scripts/run-local.sh >"$work/out.log" 2>&1 &
-          pid=$!
-          healthy=no
-          for _ in $(seq 1 80); do
-            if curl -fsS --max-time 2 http://127.0.0.1:18720/healthz >/dev/null 2>&1; then
-              healthy=yes
-              break
-            fi
-            sleep 0.25
-          done
-          test "$healthy" = yes
-          token=$(grep -o 'astermon_setup_[0-9a-f]*' "$work/out.log" | head -n 1)
-          test -n "$token"
-          origin=http://127.0.0.1:18720
-          setup_code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H "Origin: $origin" \
-            -d "{\"token\":\"$token\",\"username\":\"smoke\",\"password\":\"Runtime-Smoke-Passw0rd-1!\"}" \
-            "$origin/api/setup")
-          test "$setup_code" = 201
-          login_code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H "Origin: $origin" \
-            -d '{"username":"smoke","password":"Runtime-Smoke-Passw0rd-1!"}' \
-            "$origin/api/auth/login")
-          test "$login_code" = 200
-          grep -q 'Docker app stays off' "$work/out.log"
-          echo "Astermon started, was set up and accepted a login on macOS"
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
 
-      - name: Upload macOS binary
+      - name: Run Playwright browser E2E
+        run: node scripts/playwright-e2e.mjs
+
+  # ---------------------------------------------------------------------------
+  # Demo screenshots (1440x900, clean demo fixtures only)
+  # ---------------------------------------------------------------------------
+  screenshots:
+    name: Screenshots (1440x900)
+    needs: frontend
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read pinned toolchain
+        id: toolchain
+        run: |
+          channel=$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)"/\1/p' rust-toolchain.toml)
+          test -n "$channel"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install "${{ steps.toolchain.outputs.channel }}" --profile minimal
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Download frontend assets
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build hub binary
+        run: cargo build --locked -p astermon
+
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Capture and verify screenshots
+        env:
+          ASTERMON_SCREENSHOT_DIR: /tmp/astermon-screenshots
+        run: node scripts/capture-screenshots.mjs
+
+      - name: Upload screenshots artifact
         uses: actions/upload-artifact@v4
         with:
-          name: astermon-macos-aarch64
-          path: target/release/astermon
+          name: screenshots
+          path: /tmp/astermon-screenshots/*.png
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
 
   # ---------------------------------------------------------------------------
   # Security: secret scanning and dependency auditing

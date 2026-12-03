@@ -16,6 +16,8 @@ Based on [RAST](https://github.com/enrickoputra/rast) by Enricko Putra Hartono (
 
 ## Quick Start (Local Development)
 
+**Platform support:** Astermon Hub (`astermon`) and Node Agent (`astermon-node`) target **Linux servers only** (`x86_64` and `aarch64`, with `astermon-node` shipped as a static musl binary for wide distro compatibility). macOS is supported only as a web browser client and for running the optional `npm --prefix frontend run screenshots` script.
+
 **Prerequisites:** Rust toolchain, Node.js (20+), and SQLite (bundled via `sqlx`).
 
 ```bash

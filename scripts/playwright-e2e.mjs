@@ -1,0 +1,361 @@
+#!/usr/bin/env node
+// End-to-end Playwright browser tests against a real Astermon hub + mock OpenCode + mock node.
+// Runs in CI (ubuntu-24.04 with Playwright Chromium). Never requires API keys or secrets.
+
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+
+const require = createRequire(path.join(process.cwd(), "package.json"));
+const { chromium } = require("playwright");
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const HUB_BIN =
+  process.env.ASTERMON_BIN ||
+  (fs.existsSync(path.join(ROOT, "target/release/astermon"))
+    ? path.join(ROOT, "target/release/astermon")
+    : path.join(ROOT, "target/debug/astermon"));
+const NODE_BIN =
+  process.env.ASTERMON_NODE_BIN ||
+  (fs.existsSync(path.join(ROOT, "target/release/astermon-node"))
+    ? path.join(ROOT, "target/release/astermon-node")
+    : path.join(ROOT, "target/debug/astermon-node"));
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.listen(0, "127.0.0.1", () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+    s.on("error", reject);
+  });
+}
+
+async function waitForHealth(baseUrl, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const r = await fetch(`${baseUrl}/healthz`);
+      if (r.ok) return;
+    } catch {
+      // retry
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`Hub did not become healthy at ${baseUrl}`);
+}
+
+function writeMockOpencode(binPath) {
+  const script = `#!/usr/bin/env node
+const fs = require("node:fs");
+if (process.argv.includes("--version")) {
+  console.log("opencode v2.4.3");
+  process.exit(0);
+}
+const cfgPath = process.env.OPENCODE_CONFIG;
+const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+const mcpUrl = cfg.mcp["astermon-tools"].url;
+const mcpAuth = cfg.mcp["astermon-tools"].headers.Authorization;
+const llmBase = cfg.provider["astermon-local"].options.baseURL;
+const llmKey = cfg.provider["astermon-local"].options.apiKey;
+const prompt = process.argv[process.argv.length - 1] || "";
+
+async function mcpCall(method, params, id) {
+  const res = await fetch(mcpUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: mcpAuth },
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+  });
+  return res.json();
+}
+
+(async () => {
+  await fetch(llmBase + "/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + llmKey },
+    body: JSON.stringify({ model: "deepseek-chat", messages: [{ role: "user", content: prompt }], stream: false }),
+  });
+
+  const list = await mcpCall("tools/list", {}, 1);
+  const tools = (list.result && list.result.tools) || [];
+  const firstNodeMatch = prompt.match(/node_id:\\s*([A-Za-z0-9_:-]+)/);
+  const nodeId = firstNodeMatch ? firstNodeMatch[1] : undefined;
+
+  let summary = "Node **web-01** is healthy.";
+  if (prompt.includes("MUTATE_APPROVE")) {
+    const callRes = await mcpCall("tools/call", {
+      name: "service_restart",
+      arguments: { ...(nodeId ? { node_id: nodeId } : {}), unit: "nginx.service" },
+    }, 2);
+    summary = "Restarted nginx.service: " + JSON.stringify(callRes.result || {});
+  } else if (prompt.includes("XSS_PAYLOAD")) {
+    await mcpCall("tools/call", { name: "node_overview", arguments: nodeId ? { node_id: nodeId } : {} }, 2);
+    summary = [
+      "Status check:",
+      "",
+      "<script>window.__xss = 1;</script>",
+      "",
+      "<img src=\\"https://evil.example/pixel.png\\" onerror=\\"window.__xss=2\\">",
+      "",
+      "[bad](javascript:alert(1))",
+      "",
+      "[safe](https://example.com)",
+    ].join("\\n");
+  } else if (prompt.includes("NOT_INSTALLED")) {
+    await mcpCall("tools/call", { name: "fail2ban_status", arguments: nodeId ? { node_id: nodeId } : {} }, 2);
+    summary = "fail2ban is not installed on this node.";
+  } else {
+    await mcpCall("tools/call", { name: "node_overview", arguments: nodeId ? { node_id: nodeId } : {} }, 2);
+  }
+
+  console.log(JSON.stringify({ type: "step_start", part: { type: "step-start" } }));
+  console.log(JSON.stringify({ type: "text", part: { type: "text", text: summary } }));
+  console.log(JSON.stringify({ type: "step_finish", part: { reason: "stop", tokens: { total: 4623 } } }));
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
+`;
+  fs.writeFileSync(binPath, script, { mode: 0o755 });
+}
+
+async function main() {
+  assert.ok(fs.existsSync(HUB_BIN), `missing hub binary: ${HUB_BIN}`);
+  assert.ok(fs.existsSync(NODE_BIN), `missing node binary: ${NODE_BIN}`);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "astermon-pw-"));
+  const dataDir = path.join(tmp, "hub-data");
+  const nodeStateDir = path.join(tmp, "node-state");
+  const policyPath = path.join(tmp, "policy.toml");
+  const mockOcPath = path.join(tmp, "mock-opencode");
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(nodeStateDir, { recursive: true });
+  writeMockOpencode(mockOcPath);
+
+  fs.writeFileSync(
+    policyPath,
+    [
+      'allowed_tools = ["node_overview", "fail2ban_status", "service_restart"]',
+      'allowed_units = ["nginx.service"]',
+      "sudo_systemctl = false",
+      "sudo_firewall = false",
+      "",
+    ].join("\n"),
+  );
+
+  // Mock OpenAI server returning deterministic usage
+  const llmServer = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          id: "cmpl_mock",
+          object: "chat.completion",
+          model: "deepseek-chat",
+          choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 4000, completion_tokens: 623, total_tokens: 4623 },
+        }),
+      );
+    });
+  });
+  await new Promise((r) => llmServer.listen(0, "127.0.0.1", r));
+  const llmPort = llmServer.address().port;
+
+  const hubPort = await freePort();
+  const baseUrl = `http://127.0.0.1:${hubPort}`;
+  const hubEnv = {
+    ...process.env,
+    ASTERMON_BIND: `127.0.0.1:${hubPort}`,
+    ASTERMON_DATA_DIR: dataDir,
+    ASTERMON_OPENCODE_BIN: mockOcPath,
+    ASTERMON_LLM_BASE_URL: `http://127.0.0.1:${llmPort}/v1`,
+    ASTERMON_LLM_API_KEY: "sk-mock-e2e-test-only",
+    ASTERMON_LLM_MODEL: "deepseek-chat",
+    ASTERMON_SETUP_TOKEN_REQUIRED: "false",
+  };
+
+  let hubProc = spawn(HUB_BIN, ["serve"], { env: hubEnv, stdio: ["ignore", "pipe", "pipe"] });
+  let nodeProc = null;
+  let browser = null;
+
+  try {
+    await waitForHealth(baseUrl);
+
+    // 1. Setup admin account & login via API to enroll mock node
+    const setupRes = await fetch(`${baseUrl}/api/setup`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: baseUrl },
+      body: JSON.stringify({ username: "pwadmin", password: "Pw-Test-Password-123!" }),
+    });
+    assert.equal(setupRes.status, 201);
+    const cookie = setupRes.headers.get("set-cookie")?.split(";")[0] ?? "";
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: baseUrl },
+      body: JSON.stringify({ username: "pwadmin", password: "Pw-Test-Password-123!" }),
+    });
+    const loginCookie = loginRes.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+    const loginJson = await loginRes.json();
+    const csrf = loginJson.csrfToken;
+
+    const tokRes = await fetch(`${baseUrl}/api/ops/enrollment-tokens`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: baseUrl,
+        Cookie: loginCookie,
+        "X-CSRF-Token": csrf,
+      },
+      body: JSON.stringify({ label: "web-01" }),
+    });
+    assert.equal(tokRes.status, 200);
+    const { token: enrToken } = await tokRes.json();
+    const tokFile = path.join(tmp, "enr.tok");
+    fs.writeFileSync(tokFile, enrToken.token ?? enrToken, { mode: 0o600 });
+
+    // Enroll and run real astermon-node
+    await new Promise((resolve, reject) => {
+      const p = spawn(NODE_BIN, [
+        "enroll",
+        "--hub-url",
+        baseUrl,
+        "--token-file",
+        tokFile,
+        "--state-dir",
+        nodeStateDir,
+      ]);
+      p.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`enroll exit ${code}`))));
+    });
+    nodeProc = spawn(NODE_BIN, ["run", "--state-dir", nodeStateDir, "--policy", policyPath], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    // Wait for node online
+    for (let i = 0; i < 30; i++) {
+      const nr = await fetch(`${baseUrl}/api/ops/nodes`, { headers: { Cookie: loginCookie } });
+      const nj = await nr.json();
+      if (nj.items?.some((n) => n.online)) break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+
+    // 2. Launch Playwright Chromium
+    browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    let navigations = 0;
+    page.on("framenavigated", (f) => {
+      if (f === page.mainFrame()) navigations += 1;
+    });
+
+    await page.goto(baseUrl, { waitUntil: "networkidle" });
+    await page.fill('input[name="username"], input[autocomplete="username"]', "pwadmin");
+    await page.fill('input[type="password"]', "Pw-Test-Password-123!");
+    await page.click('button[type="submit"]');
+    await page.waitForSelector(".taskbar", { timeout: 10000 });
+    const navAfterLogin = navigations;
+
+    // Open Ops Agent
+    await page.click('[data-app="agent"]');
+    await page.waitForSelector(".ops-agent-app", { timeout: 10000 });
+
+    // Verify single-instance: opening Ops Agent again keeps 1 window & 1 taskbar entry
+    await page.click('[data-app="agent"]');
+    const agentWindows = await page.locator(".ops-agent-app").count();
+    assert.equal(agentWindows, 1, "Ops Agent must be single-instance");
+
+    // Scope selector has web-01
+    await page.waitForSelector('.ops-scope-bar select option', { timeout: 10000 });
+
+    // Read prompt -> updates live WITHOUT reload
+    await page.fill(".ops-composer-input", "Check overview of web-01");
+    await page.press(".ops-composer-input", "Enter");
+    await page.waitForSelector(".ops-bubble--assistant", { timeout: 15000 });
+    assert.equal(navigations, navAfterLogin, "live update must happen without page reload");
+    const usageText = await page.locator(".ops-usage-meter").textContent();
+    assert.match(usageText || "", /4,623/, "usage meter must update after run");
+
+    // XSS payload neutralization
+    await page.fill(".ops-composer-input", "XSS_PAYLOAD");
+    await page.press(".ops-composer-input", "Enter");
+    await page.waitForFunction(() => document.querySelectorAll(".ops-bubble--assistant").length >= 2, {
+      timeout: 15000,
+    });
+    const xssFlag = await page.evaluate(() => window.__xss);
+    assert.equal(xssFlag, undefined, "XSS script must not execute");
+    assert.equal(await page.locator(".ops-md script").count(), 0);
+    assert.equal(await page.locator(".ops-md img").count(), 0);
+
+    // not_installed -> "not available"
+    await page.fill(".ops-composer-input", "NOT_INSTALLED");
+    await page.press(".ops-composer-input", "Enter");
+    await page.waitForFunction(
+      () => Array.from(document.querySelectorAll(".ops-tool-summary")).some((el) =>
+        (el.textContent || "").includes("not available"),
+      ),
+      { timeout: 15000 },
+    );
+
+    // Mutate prompt -> inline approval card -> one-click Approve (no password) + Approvals window parity
+    await page.fill(".ops-composer-input", "MUTATE_APPROVE");
+    await page.press(".ops-composer-input", "Enter");
+    await page.waitForSelector(".ops-inline-approval", { timeout: 15000 });
+
+    // Open Approvals window & verify same pending item appears
+    await page.click('[data-app="approvals"]');
+    await page.waitForSelector(".ops-approvals-app .ops-card", { timeout: 10000 });
+
+    // Click Approve on inline card
+    await page.locator(".ops-inline-approval button:has-text('Approve')").click();
+    await page.waitForFunction(
+      () => Array.from(document.querySelectorAll(".ops-bubble--assistant")).some((el) =>
+        (el.textContent || "").includes("Restarted nginx.service"),
+      ),
+      { timeout: 15000 },
+    );
+
+    // Verify Ops Audit window shows audit rows
+    await page.click('[data-app="audit"]');
+    await page.waitForSelector(".ops-audit-app table tbody tr", { timeout: 10000 });
+
+    // Queued/running run recovery after hub restart
+    const dbPath = path.join(dataDir, "astermon.db");
+    const { execFileSync } = await import("node:child_process");
+    execFileSync("python3", [
+      "-c",
+      `import sqlite3, time; db=sqlite3.connect("${dbPath}"); now=int(time.time()*1000); cid=db.execute("SELECT id FROM ops_conversations LIMIT 1").fetchone()[0]; nid=db.execute("SELECT id FROM nodes LIMIT 1").fetchone()[0]; db.execute("INSERT INTO ops_runs (id, user_id, conversation_id, node_id, scope_node_ids, prompt, prompt_version, status, model, created_at) VALUES ('run_pw_rec', 1, ?, ?, '[]', 'Restart recovery check', 'v1', 'running', 'deepseek-chat', ?)", (cid, nid, now)); db.commit()`,
+    ]);
+    hubProc.kill("SIGTERM");
+    await new Promise((r) => hubProc.once("exit", r));
+    hubProc = spawn(HUB_BIN, ["serve"], { env: hubEnv, stdio: ["ignore", "pipe", "pipe"] });
+    await waitForHealth(baseUrl);
+    await page.reload({ waitUntil: "networkidle" });
+    await page.waitForSelector(".taskbar", { timeout: 10000 });
+    await page.click('[data-app="agent"]');
+    await page.waitForFunction(
+      () => (document.body.innerText || "").includes("hub_restarted"),
+      { timeout: 15000 },
+    );
+
+    console.log("PLAYWRIGHT E2E ALL ASSERTIONS PASSED");
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    if (nodeProc) nodeProc.kill("SIGTERM");
+    if (hubProc) hubProc.kill("SIGTERM");
+    llmServer.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

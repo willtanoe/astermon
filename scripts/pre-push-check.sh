@@ -29,8 +29,11 @@ else
   echo "yamllint not installed locally; skipping local YAML lint"
 fi
 
-echo "[4/11] Third-party license inventory check"
+echo "[4/12] Third-party license inventory check"
 scripts/generate-third-party-licenses.sh --check
+
+echo "[5/12] Docs link check"
+python3 scripts/check-docs-links.py
 
 echo "[5/11] Frontend tests and build"
 npm --prefix frontend test

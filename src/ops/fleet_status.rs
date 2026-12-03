@@ -265,6 +265,8 @@ mod tests {
             last_seen_at: Some(123),
             created_at: 100,
             revoked_at: None,
+            is_local: false,
+            local_mutate_enabled: false,
         };
         let row = summary_from_report(&node, None);
         assert!(row.online);
