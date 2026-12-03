@@ -288,7 +288,7 @@ async function main() {
     assert.equal(agentWindows, 1, "Ops Agent must be single-instance");
 
     // Scope selector has web-01
-    await page.waitForSelector('.ops-scope-bar select option', { timeout: 10000 });
+    await page.waitForSelector('.ops-scope-bar select option', { state: "attached", timeout: 10000 });
 
     // Read prompt -> updates live WITHOUT reload
     await page.fill(".ops-composer-input", "Check overview of web-01");
@@ -345,10 +345,16 @@ async function main() {
     // Queued/running run recovery after hub restart
     const dbPath = path.join(dataDir, "astermon.db");
     const { execFileSync } = await import("node:child_process");
-    execFileSync("python3", [
-      "-c",
-      `import sqlite3, time; db=sqlite3.connect("${dbPath}"); now=int(time.time()*1000); cid=db.execute("SELECT id FROM ops_conversations LIMIT 1").fetchone()[0]; nid=db.execute("SELECT id FROM nodes LIMIT 1").fetchone()[0]; db.execute("INSERT INTO ops_runs (id, user_id, conversation_id, node_id, scope_node_ids, prompt, prompt_version, status, model, created_at) VALUES ('run_pw_rec', 1, ?, ?, '[]', 'Restart recovery check', 'v1', 'running', 'deepseek-chat', ?)", (cid, nid, now)); db.commit()`,
-    ]);
+    const pyRec = [
+      "import sqlite3, sys, time",
+      "db = sqlite3.connect(sys.argv[1], timeout=15.0)",
+      "now = int(time.time() * 1000)",
+      "cid = db.execute('SELECT id FROM ops_conversations LIMIT 1').fetchone()[0]",
+      "nid = db.execute('SELECT id FROM nodes LIMIT 1').fetchone()[0]",
+      "db.execute(\"INSERT INTO ops_runs (id, user_id, conversation_id, node_id, scope_node_ids, prompt, prompt_version, status, model, created_at) VALUES ('run_pw_rec', 1, ?, ?, '[]', 'Restart recovery check', 'v1', 'running', 'deepseek-chat', ?)\", (cid, nid, now))",
+      "db.commit()",
+    ].join("\n");
+    execFileSync("python3", ["-", dbPath], { input: pyRec, stdio: ["pipe", "inherit", "inherit"] });
     hubProc.kill("SIGTERM");
     await new Promise((r) => hubProc.once("exit", r));
     hubProc = spawn(HUB_BIN, ["serve"], { env: hubEnv, stdio: ["ignore", "pipe", "pipe"] });

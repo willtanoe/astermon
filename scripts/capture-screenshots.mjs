@@ -99,31 +99,30 @@ async function main() {
   let browser = null;
   try {
     await waitForHealth(baseUrl);
-    await fetch(`${baseUrl}/api/setup`, {
+    const setupRes = await fetch(`${baseUrl}/api/setup`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: baseUrl },
       body: JSON.stringify({ username: "demo", password: "Demo-Password-123!" }),
     });
+    assert.equal(setupRes.status, 201, `setup failed: ${setupRes.status}`);
 
-    // Seed clean demo nodes/runs/approvals in SQLite using python3 or sqlite3 if available,
-    // or run screenshots against the live demo hub UI.
+    // Seed clean demo nodes/runs/approvals in SQLite.
     const { execFileSync } = await import("node:child_process");
     const dbPath = path.join(dataDir, "astermon.db");
-    execFileSync("python3", [
-      "-c",
-      `import sqlite3, json, time
-db = sqlite3.connect("${dbPath}")
-now = int(time.time() * 1000)
-for nid, lbl in [("node_demo_web01", "web-01"), ("node_demo_db01", "db-01"), ("node_demo_edge01", "edge-01")]:
-    db.execute("INSERT OR IGNORE INTO nodes (id, label, status, agent_version, supported_tools, last_seen_at, created_at) VALUES (?, ?, 'enrolled', '0.10.0', ?, ?, ?)",
-        (nid, lbl, json.dumps(["node_overview", "service_status", "service_reload"]), now, now))
-db.execute("INSERT OR IGNORE INTO ops_conversations (id, user_id, title, scope_mode, scope_node_ids, created_at, updated_at) VALUES ('conv_demo', 1, 'Inspect web-01 nginx health', 'single', '[\"node_demo_web01\"]', ?, ?)", (now, now))
-db.execute("INSERT OR IGNORE INTO ops_runs (id, user_id, conversation_id, node_id, scope_node_ids, prompt, prompt_version, status, model, input_tokens, output_tokens, cost_usd, active_ms, final_summary, created_at, started_at, finished_at) VALUES ('run_demo_1', 1, 'conv_demo', 'node_demo_web01', '[\"node_demo_web01\"]', 'Check nginx status on web-01 and reload if needed', 'v1', 'waiting_approval', 'deepseek-v4.1-flash', 4200, 310, 0.0007, 1400, NULL, ?, ?, NULL)", (now, now))
-db.execute("INSERT OR IGNORE INTO ops_steps (run_id, seq, step_type, tool, args_json, output_json, approval_id, status, created_at) VALUES ('run_demo_1', 1, 'tool_read', 'service_status', '{\"unit\":\"nginx.service\"}', '{\"active\":true,\"sub\":\"running\"}', NULL, 'completed', ?)", (now,))
-db.execute("INSERT OR IGNORE INTO ops_steps (run_id, seq, step_type, tool, args_json, output_json, approval_id, status, created_at) VALUES ('run_demo_1', 2, 'approval_wait', 'service_reload', '{\"unit\":\"nginx.service\"}', NULL, 'apr_demo_1', 'waiting_approval', ?)", (now,))
-db.execute("INSERT OR IGNORE INTO approvals (id, run_id, node_id, tool, tool_version, args_json, action_hash, risk_level, requested_by, status, created_at, expires_at) VALUES ('apr_demo_1', 'run_demo_1', 'node_demo_web01', 'service_reload', 1, '{\"unit\":\"nginx.service\"}', '4f9a8c12b3e4d5f6a7b8c9d0e1f2a3b4', 'low', 1, 'pending', ?, ?)", (now, now + 600000))
-db.commit()`,
-    ]);
+    const pySeed = [
+      "import json, sqlite3, sys, time",
+      "db = sqlite3.connect(sys.argv[1], timeout=15.0)",
+      "now = int(time.time() * 1000)",
+      "for nid, lbl in [('node_demo_web01', 'web-01'), ('node_demo_db01', 'db-01'), ('node_demo_edge01', 'edge-01')]:",
+      "    db.execute(\"INSERT OR IGNORE INTO nodes (id, label, status, agent_version, supported_tools, last_seen_at, created_at) VALUES (?, ?, 'enrolled', '0.10.0', ?, ?, ?)\", (nid, lbl, json.dumps(['node_overview', 'service_status', 'service_reload']), now, now))",
+      "db.execute(\"INSERT OR IGNORE INTO ops_conversations (id, user_id, title, scope_mode, scope_node_ids, created_at, updated_at) VALUES ('conv_demo', 1, 'Inspect web-01 nginx health', 'single', ?, ?, ?)\", (json.dumps(['node_demo_web01']), now, now))",
+      "db.execute(\"INSERT OR IGNORE INTO ops_runs (id, user_id, conversation_id, node_id, scope_node_ids, prompt, prompt_version, status, model, input_tokens, output_tokens, cost_usd, active_ms, final_summary, created_at, started_at, finished_at) VALUES ('run_demo_1', 1, 'conv_demo', 'node_demo_web01', ?, 'Check nginx status on web-01 and reload if needed', 'v1', 'waiting_approval', 'deepseek-v4.1-flash', 4200, 310, 0.0007, 1400, NULL, ?, ?, NULL)\", (json.dumps(['node_demo_web01']), now, now))",
+      "db.execute(\"INSERT OR IGNORE INTO ops_steps (run_id, seq, step_type, tool, args_json, output_json, approval_id, status, created_at) VALUES ('run_demo_1', 1, 'tool_read', 'service_status', ?, ?, NULL, 'completed', ?)\", (json.dumps({'unit': 'nginx.service'}), json.dumps({'active': True, 'sub': 'running'}), now))",
+      "db.execute(\"INSERT OR IGNORE INTO ops_steps (run_id, seq, step_type, tool, args_json, output_json, approval_id, status, created_at) VALUES ('run_demo_1', 2, 'approval_wait', 'service_reload', ?, NULL, 'apr_demo_1', 'waiting_approval', ?)\", (json.dumps({'unit': 'nginx.service'}), now))",
+      "db.execute(\"INSERT OR IGNORE INTO approvals (id, run_id, node_id, tool, tool_version, args_json, action_hash, risk_level, requested_by, status, created_at, expires_at) VALUES ('apr_demo_1', 'run_demo_1', 'node_demo_web01', 'service_reload', 1, ?, '4f9a8c12b3e4d5f6a7b8c9d0e1f2a3b4', 'low', 1, 'pending', ?, ?)\", (json.dumps({'unit': 'nginx.service'}), now, now + 600000))",
+      "db.commit()",
+    ].join("\n");
+    execFileSync("python3", ["-", dbPath], { input: pySeed, stdio: ["pipe", "inherit", "inherit"] });
 
     browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
