@@ -1096,13 +1096,18 @@ export class OpsAgentView {
       outObj?.data && typeof outObj.data === "object"
         ? (outObj.data as Record<string, unknown>)
         : outObj;
+    const rawOutText = typeof outObj?.output === "string" ? outObj.output : "";
     const availStatus =
       dataObj &&
       (dataObj.available === false ||
         dataObj.status === "not_installed" ||
         dataObj.status === "not_permitted")
         ? String(dataObj.status ?? "not_available")
-        : null;
+        : rawOutText.includes('"status": "not_installed"') || rawOutText.includes('"status":"not_installed"')
+          ? "not_installed"
+          : rawOutText.includes('"status": "not_permitted"') || rawOutText.includes('"status":"not_permitted"')
+            ? "not_permitted"
+            : null;
     const statusLabel = availStatus ? "not available" : step.status === "completed" ? "ok" : step.status;
     const statusClass = availStatus ? "ops-pill--muted" : `ops-pill--${step.status}`;
     const toolName = step.tool || step.stepType;
