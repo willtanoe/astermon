@@ -32,6 +32,14 @@ sudo systemctl daemon-reload
 systemd-analyze security astermon-opencode-sidecar.service
 ```
 
+### Rollback to OpenCode `1.19.6`
+A backup of the previous `1.19.6` binary is kept at `/usr/local/bin/opencode-1.19.6.bak`. If an unexpected regression requires rolling back `opencode`:
+```bash
+sudo install -m 0755 /usr/local/bin/opencode-1.19.6.bak /usr/local/bin/opencode
+sudo systemctl restart astermon-opencode-sidecar.service astermon.service
+```
+Note: rolling back the binary also requires checking out the pre-`v2.4.3` hub pin (`PINNED_OPENCODE_VERSION = "1.19.6"` and `--pure` flags). Once `v2.4.3` has run stably for 7 days, `/usr/local/bin/opencode-1.19.6.bak` can be removed (`sudo rm -f /usr/local/bin/opencode-1.19.6.bak`).
+
 ## 5. Audit Verification, External Anchor & Backup Drill
 - **Verify chain in UI:** Open **Ops Audit** -> click **Verify Chain** (`GET /api/ops/audit/verify`).
 - **Export signed external anchor:** `GET /api/ops/audit/anchor` returns `{ seq, hash, ts, hubPubkeyB64, signatureB64 }` signed by `ops_hub.key`, and `ops::audit::ship_anchor_to_url` / `ship_anchor_to_file` can ship anchors to an off-host collector or local append-only file.
