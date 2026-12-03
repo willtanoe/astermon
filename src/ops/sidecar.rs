@@ -31,6 +31,7 @@ pub const DISABLED_BUILTIN_TOOLS: &[&str] = &[
     "question",
     "patch",
     "execute",
+    "subagent",
     "generate_image",
     "experimental_image_generate",
     "image_generate",
@@ -47,9 +48,12 @@ pub fn build_opencode_config(
     model_id: &str,
 ) -> Value {
     let mut disabled_map = serde_json::Map::new();
+    // Default-deny all built-in and future tools; only `astermon-tools*` MCP tools are allowed.
+    disabled_map.insert("*".to_string(), Value::Bool(false));
     for tool in DISABLED_BUILTIN_TOOLS {
         disabled_map.insert((*tool).to_string(), Value::Bool(false));
     }
+    disabled_map.insert("astermon-tools*".to_string(), Value::Bool(true));
 
     let mcp_cfg = json!({
         "astermon-tools": {
@@ -242,9 +246,13 @@ mod tests {
         assert_eq!(cfg["share"], "disabled");
 
         let tools = cfg["tools"].as_object().unwrap();
+        assert_eq!(tools.get("*"), Some(&Value::Bool(false)));
+        assert_eq!(tools.get("astermon-tools*"), Some(&Value::Bool(true)));
         for builtin in DISABLED_BUILTIN_TOOLS {
             assert_eq!(tools.get(*builtin), Some(&Value::Bool(false)));
         }
+        assert_eq!(cfg["permission"]["*"], "deny");
+        assert_eq!(cfg["permission"]["astermon-tools*"], "allow");
         assert!(!tools.contains_key("shell_command"));
         assert_eq!(
             cfg["provider"]["astermon-local"]["options"]["baseURL"],
@@ -267,9 +275,13 @@ mod tests {
         assert_eq!(cfg["model"], "opencode/glm-5.3-flash-free");
         assert!(cfg.get("provider").is_none());
         let tools = cfg["tools"].as_object().unwrap();
+        assert_eq!(tools.get("*"), Some(&Value::Bool(false)));
+        assert_eq!(tools.get("astermon-tools*"), Some(&Value::Bool(true)));
         for builtin in DISABLED_BUILTIN_TOOLS {
             assert_eq!(tools.get(*builtin), Some(&Value::Bool(false)));
         }
+        assert_eq!(cfg["permission"]["*"], "deny");
+        assert_eq!(cfg["permission"]["astermon-tools*"], "allow");
         assert_eq!(
             cfg["mcp"]["astermon-tools"]["url"],
             "http://127.0.0.1:4101/mcp"
@@ -323,5 +335,129 @@ mod tests {
         .into_iter()
         .collect();
         assert_eq!(names, expected);
+    }
+
+    #[tokio::test]
+    async fn live_opencode_exposes_only_astermon_tools_mcp_when_present() {
+        use axum::{
+            extract::State,
+            http::StatusCode,
+            response::IntoResponse,
+            routing::post,
+            Json, Router,
+        };
+        use std::sync::{Arc, Mutex};
+
+        let required = std::env::var("ASTERMON_REQUIRE_OPENCODE").as_deref() == Ok("1");
+        let Some(bin) = resolve_opencode_bin() else {
+            if required {
+                panic!("ASTERMON_REQUIRE_OPENCODE=1 but opencode binary was not found");
+            }
+            return;
+        };
+
+        let seen_tools: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_for_llm = seen_tools.clone();
+
+        let app = Router::new()
+            .route(
+                "/mcp",
+                post(|Json(body): Json<Value>| async move {
+                    let Some(id) = body.get("id").cloned() else {
+                        return StatusCode::ACCEPTED.into_response();
+                    };
+                    let method = body["method"].as_str().unwrap_or("");
+                    let res = match method {
+                        "initialize" => json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {
+                                "protocolVersion": "2024-11-05",
+                                "capabilities": { "tools": {} },
+                                "serverInfo": { "name": "astermon-tools", "version": "1.0" }
+                            }
+                        }),
+                        "tools/list" => json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {
+                                "tools": [{
+                                    "name": "node_overview",
+                                    "description": "Overview",
+                                    "inputSchema": { "type": "object", "properties": {} }
+                                }]
+                            }
+                        }),
+                        _ => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
+                    };
+                    (StatusCode::OK, Json(res)).into_response()
+                }),
+            )
+            .route(
+                "/v1/chat/completions",
+                post(
+                    |State(seen): State<Arc<Mutex<Vec<String>>>>, Json(body): Json<Value>| async move {
+                        if let Some(arr) = body.get("tools").and_then(|v| v.as_array()) {
+                            let mut guard = seen.lock().unwrap();
+                            for t in arr {
+                                if let Some(name) = t["function"]["name"].as_str() {
+                                    guard.push(name.to_string());
+                                }
+                            }
+                        }
+                        let sse = concat!(
+                            "data: {\"id\":\"1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":null}]}\n\n",
+                            "data: {\"id\":\"1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+                            "data: [DONE]\n\n"
+                        );
+                        (
+                            StatusCode::OK,
+                            [("content-type", "text/event-stream")],
+                            sse,
+                        )
+                    },
+                ),
+            )
+            .with_state(seen_for_llm);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let cfg_path = dir.path().join("opencode.json");
+        let cfg = build_opencode_config(
+            &format!("http://{addr}/v1"),
+            &format!("http://{addr}/mcp"),
+            "rtok_ci_test",
+            "test-model",
+        );
+        std::fs::write(&cfg_path, serde_json::to_vec(&cfg).unwrap()).unwrap();
+
+        let mut child = spawn_opencode_run(&bin, &cfg_path, dir.path(), "hi").unwrap();
+        let status = tokio::time::timeout(std::time::Duration::from_secs(30), child.wait())
+            .await
+            .expect("opencode run timed out")
+            .unwrap();
+        assert!(status.success(), "opencode exited with {status}");
+        srv.abort();
+
+        let tools = seen_tools.lock().unwrap();
+        assert!(
+            !tools.is_empty(),
+            "expected at least astermon-tools_node_overview to be sent to LLM"
+        );
+        for name in tools.iter() {
+            assert!(
+                name.starts_with("astermon-tools_"),
+                "unexpected non-astermon tool exposed by opencode: {name}"
+            );
+        }
+        assert!(
+            tools.iter().any(|t| t == "astermon-tools_node_overview"),
+            "expected astermon-tools_node_overview in {tools:?}"
+        );
     }
 }
