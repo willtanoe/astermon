@@ -4,8 +4,11 @@ use std::{convert::Infallible, time::Duration};
 
 use axum::{
     extract::{Path, Query, State},
-    http::HeaderMap,
-    response::sse::{Event as SseEvent, KeepAlive, Sse},
+    http::{header, HeaderMap, HeaderValue},
+    response::{
+        sse::{Event as SseEvent, KeepAlive, Sse},
+        IntoResponse,
+    },
     routing::{get, post},
     Json, Router,
 };
@@ -183,6 +186,13 @@ async fn decide_approval(
             result: outcome.result.clone(),
         })
         .await;
+    state.events.publish(
+        "ops.approval",
+        json!({
+            "approvalId": outcome.approval_id,
+            "status": outcome.status,
+        }),
+    );
     Ok(Json(json!(outcome)))
 }
 
@@ -245,6 +255,24 @@ async fn list_runs(State(state): State<AppState>, user: AuthUser) -> AppResult<J
     Ok(Json(json!({ "items": items })))
 }
 
+async fn authorize_run_access(
+    db: &sqlx::SqlitePool,
+    user: &AuthUser,
+    run: &runs::OpsRun,
+) -> AppResult<()> {
+    if run.user_id == user.id {
+        return Ok(());
+    }
+    if run.scope_node_ids.is_empty() {
+        require_node_permission(db, user, &run.node_id, OpsPerm::Run).await?;
+    } else {
+        for nid in &run.scope_node_ids {
+            require_node_permission(db, user, nid, OpsPerm::Run).await?;
+        }
+    }
+    Ok(())
+}
+
 async fn get_run(
     State(state): State<AppState>,
     user: AuthUser,
@@ -253,9 +281,7 @@ async fn get_run(
     let run = runs::get_run_by_id(&state.db, &id)
         .await?
         .ok_or(AppError::NotFound("run not found"))?;
-    if run.user_id != user.id {
-        require_node_permission(&state.db, &user, &run.node_id, OpsPerm::Run).await?;
-    }
+    authorize_run_access(&state.db, &user, &run).await?;
     let steps = runs::list_steps(&state.db, &id).await?;
     let all_approvals = approvals::list_approvals_for_user(&state.db, &user, None).await?;
     let run_approvals: Vec<_> = all_approvals
@@ -279,21 +305,36 @@ async fn cancel_run(
 async fn run_events_sse(
     State(state): State<AppState>,
     user: AuthUser,
+    headers: HeaderMap,
     Path(id): Path<String>,
-) -> AppResult<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>> {
-    let run = runs::get_run_by_id(&state.db, &id)
-        .await?
-        .ok_or(AppError::NotFound("run not found"))?;
-    if run.user_id != user.id {
-        require_node_permission(&state.db, &user, &run.node_id, OpsPerm::Run).await?;
-    }
-
-    let steps = runs::list_steps(&state.db, &id).await?;
+) -> AppResult<impl IntoResponse> {
+    // Subscribe before reading DB state so no event emitted during snapshot fetch is missed.
     let rx = state.events.subscribe();
     let shutdown_rx = state.events.shutdown_receiver();
 
-    let stream = async_stream_channel(run, steps, id, rx, shutdown_rx);
-    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
+    let run = runs::get_run_by_id(&state.db, &id)
+        .await?
+        .ok_or(AppError::NotFound("run not found"))?;
+    authorize_run_access(&state.db, &user, &run).await?;
+
+    let steps = runs::list_steps(&state.db, &id).await?;
+    let last_event_id = headers
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok());
+
+    let stream = async_stream_channel(run, steps, id, rx, shutdown_rx, last_event_id);
+    let sse = Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)));
+    let mut resp = sse.into_response();
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-cache, no-transform"),
+    );
+    resp.headers_mut().insert(
+        header::HeaderName::from_static("x-accel-buffering"),
+        HeaderValue::from_static("no"),
+    );
+    Ok(resp)
 }
 
 fn async_stream_channel(
@@ -302,6 +343,7 @@ fn async_stream_channel(
     run_id: String,
     mut rx: tokio::sync::broadcast::Receiver<crate::events::Event>,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
+    last_event_id: Option<u64>,
 ) -> impl Stream<Item = Result<SseEvent, Infallible>> {
     let (tx, rx_out) = tokio::sync::mpsc::channel::<Result<SseEvent, Infallible>>(64);
     tokio::spawn(async move {
@@ -332,9 +374,21 @@ fn async_stream_channel(
                 ev = rx.recv() => {
                     match ev {
                         Ok(e) if e.kind == "ops.run" => {
+                            if let Some(last) = last_event_id {
+                                if e.seq <= last {
+                                    continue;
+                                }
+                            }
                             if e.data.get("runId").and_then(|v| v.as_str()) == Some(run_id.as_str()) {
                                 let evt_type = e.data.get("type").and_then(|v| v.as_str()).unwrap_or("update");
-                                if tx.send(Ok(SseEvent::default().event(evt_type).data(e.data.to_string()))).await.is_err() {
+                                if tx
+                                    .send(Ok(SseEvent::default()
+                                        .id(e.seq.to_string())
+                                        .event(evt_type)
+                                        .data(e.data.to_string())))
+                                    .await
+                                    .is_err()
+                                {
                                     break;
                                 }
                                 if matches!(evt_type, "completed" | "failed" | "cancelled" | "timed_out") {
@@ -343,7 +397,10 @@ fn async_stream_channel(
                             }
                         }
                         Ok(_) => {}
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                            let _ = tx.send(Ok(SseEvent::default().event("resync").data("{}"))).await;
+                            continue;
+                        }
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                     }
                 }

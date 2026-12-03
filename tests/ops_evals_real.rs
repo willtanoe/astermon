@@ -461,6 +461,7 @@ async fn l2_proxy_latency_probe() {
         db: state.db.clone(),
         config: std::sync::Arc::new(tokio::sync::RwLock::new(llm_cfg)),
         run_tokens: state.run_tokens.clone(),
+        events: None,
     };
     let (addr, _h) = astermon::ops::llm_proxy::start_llm_proxy(proxy_state)
         .await

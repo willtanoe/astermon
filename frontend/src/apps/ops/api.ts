@@ -39,6 +39,8 @@ export interface OpsApproval {
   expiresAt: number;
   decidedAt: number | null;
   consumedAt: number | null;
+  runStatus?: string | null;
+  runError?: string | null;
 }
 
 export interface OpsConversation {

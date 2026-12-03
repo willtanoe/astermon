@@ -41,6 +41,8 @@ pub struct ApprovalRecord {
     pub expires_at: i64,
     pub decided_at: Option<i64>,
     pub consumed_at: Option<i64>,
+    pub run_status: Option<String>,
+    pub run_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -90,9 +92,10 @@ pub async fn list_approvals_for_user(
     let rows = match status_filter {
         Some(st) => {
             sqlx::query(
-                "SELECT a.*, u.username AS requested_by_username
+                "SELECT a.*, u.username AS requested_by_username, r.status AS run_status, r.error AS run_error
                  FROM approvals a
                  LEFT JOIN users u ON u.id = a.requested_by
+                 LEFT JOIN ops_runs r ON r.id = a.run_id
                  WHERE a.status = ?
                  ORDER BY a.created_at DESC
                  LIMIT 200",
@@ -103,9 +106,10 @@ pub async fn list_approvals_for_user(
         }
         None => {
             sqlx::query(
-                "SELECT a.*, u.username AS requested_by_username
+                "SELECT a.*, u.username AS requested_by_username, r.status AS run_status, r.error AS run_error
                  FROM approvals a
                  LEFT JOIN users u ON u.id = a.requested_by
+                 LEFT JOIN ops_runs r ON r.id = a.run_id
                  ORDER BY a.created_at DESC
                  LIMIT 200",
             )
@@ -149,6 +153,8 @@ pub async fn list_approvals_for_user(
             expires_at: row.get("expires_at"),
             decided_at: row.get("decided_at"),
             consumed_at: row.get("consumed_at"),
+            run_status: row.try_get("run_status").ok().flatten(),
+            run_error: row.try_get("run_error").ok().flatten(),
         });
     }
     Ok(out)

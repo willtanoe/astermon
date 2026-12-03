@@ -99,8 +99,25 @@ export class OpsAgentView {
   private singleNodeId = "";
 
   private sse: EventSource | null = null;
+  private sseRunId: string | null = null;
+  private sseRetryMs = 1000;
+  private sseReconnectTimer: number | null = null;
+  private pollTimer: number | null = null;
   private activeRunId: string | null = null;
   private countdownTimer: number | null = null;
+  private runPhases = new Map<
+    string,
+    {
+      phase: string;
+      tool?: string;
+      nodeLabel?: string;
+      startedAt: number;
+      queuePosition?: number;
+      reason?: string;
+      streamingText?: string;
+    }
+  >();
+  private unsubEvents: Array<() => void> = [];
   private loading = true;
   private errorMsg: string | null = null;
   private forbidden = false;
@@ -236,8 +253,20 @@ export class OpsAgentView {
     const split = h("div", { class: "ops-split ops-agent-split" }, sidebar, mainPane);
     root.append(split);
 
-    this.countdownTimer = window.setInterval(() => this.refreshCountdowns(), 1000);
+    this.countdownTimer = window.setInterval(() => {
+      this.refreshCountdowns();
+      this.refreshLivePhaseTimers();
+    }, 1000);
     window.addEventListener("focus", this.onWindowFocus);
+    if (this.ctx.events?.on) {
+      this.unsubEvents.push(
+        this.ctx.events.on("ops.approval", () => {
+          if (this.activeRunId) {
+            void this.refreshActiveRun(this.activeRunId);
+          }
+        }),
+      );
+    }
     this.ctx.onReopen(() => {
       void this.refreshUsage();
     });
@@ -251,6 +280,8 @@ export class OpsAgentView {
       window.clearInterval(this.countdownTimer);
       this.countdownTimer = null;
     }
+    for (const u of this.unsubEvents) u();
+    this.unsubEvents = [];
     window.removeEventListener("focus", this.onWindowFocus);
   }
 
@@ -264,6 +295,147 @@ export class OpsAgentView {
     if (this.sse) {
       this.sse.close();
       this.sse = null;
+    }
+    this.sseRunId = null;
+    if (this.sseReconnectTimer !== null) {
+      window.clearTimeout(this.sseReconnectTimer);
+      this.sseReconnectTimer = null;
+    }
+    this.stopPollingFallback();
+  }
+
+  private startPollingFallback(runId: string): void {
+    if (this.pollTimer !== null) return;
+    this.pollTimer = window.setInterval(() => {
+      if (this.destroyed || this.activeRunId !== runId) {
+        this.stopPollingFallback();
+        return;
+      }
+      void this.refreshActiveRun(runId);
+    }, 2000);
+  }
+
+  private stopPollingFallback(): void {
+    if (this.pollTimer !== null) {
+      window.clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+  }
+
+  private openSse(runId: string): void {
+    this.closeSse();
+    this.sseRunId = runId;
+    this.sseRetryMs = 1000;
+    this.connectSse(runId);
+  }
+
+  private connectSse(runId: string): void {
+    if (this.destroyed || this.sseRunId !== runId) return;
+    const es = new EventSource(`/api/ops/runs/${encodeURIComponent(runId)}/events`);
+    const onPayload = (ev: Event) => {
+      this.stopPollingFallback();
+      this.sseRetryMs = 1000;
+      const msg = ev as MessageEvent<string>;
+      if (msg.data) {
+        try {
+          const parsed = JSON.parse(msg.data) as Record<string, unknown>;
+          this.handleSsePayload(runId, parsed);
+        } catch {
+          // ignore malformed payload
+        }
+      }
+      void this.refreshActiveRun(runId);
+    };
+
+    es.onmessage = onPayload;
+    for (const evtName of [
+      "snapshot",
+      "status",
+      "tool_call",
+      "tool_result",
+      "approval_required",
+      "approval_resolved",
+      "text_delta",
+      "completed",
+      "failed",
+      "cancelled",
+      "timed_out",
+      "resync",
+      "update",
+      "ops.run",
+    ]) {
+      es.addEventListener(evtName, onPayload);
+    }
+
+    es.onerror = () => {
+      const bundle = this.bundles.find((b) => b.run.id === runId);
+      if (bundle && isTerminalRunStatus(bundle.run.status)) {
+        this.closeSse();
+        return;
+      }
+      es.close();
+      if (this.sse === es) this.sse = null;
+      this.startPollingFallback(runId);
+      if (this.sseReconnectTimer === null && !this.destroyed && this.sseRunId === runId) {
+        const delay = this.sseRetryMs;
+        this.sseRetryMs = Math.min(8000, this.sseRetryMs * 2);
+        this.sseReconnectTimer = window.setTimeout(() => {
+          this.sseReconnectTimer = null;
+          this.connectSse(runId);
+        }, delay);
+      }
+    };
+    this.sse = es;
+  }
+
+  private handleSsePayload(runId: string, payload: Record<string, unknown>): void {
+    const t = String(payload.type ?? "");
+    const prev = this.runPhases.get(runId);
+    if (t === "status") {
+      const phase = String(payload.phase ?? payload.status ?? "running");
+      this.runPhases.set(runId, {
+        phase,
+        startedAt: prev?.phase === phase ? prev.startedAt : Date.now(),
+        queuePosition: typeof payload.queuePosition === "number" ? payload.queuePosition : prev?.queuePosition,
+        reason: typeof payload.reason === "string" ? payload.reason : prev?.reason,
+        streamingText: prev?.streamingText,
+      });
+    } else if (t === "tool_call") {
+      this.runPhases.set(runId, {
+        phase: "tool_call",
+        tool: String(payload.tool ?? "tool"),
+        nodeLabel: String(payload.nodeLabel ?? payload.nodeId ?? ""),
+        startedAt: Date.now(),
+        streamingText: prev?.streamingText,
+      });
+    } else if (t === "tool_result") {
+      this.runPhases.set(runId, {
+        phase: "thinking",
+        startedAt: Date.now(),
+        streamingText: prev?.streamingText,
+      });
+    } else if (t === "approval_required") {
+      this.runPhases.set(runId, {
+        phase: "waiting_approval",
+        tool: String(payload.tool ?? ""),
+        nodeLabel: String(payload.nodeLabel ?? payload.nodeId ?? ""),
+        startedAt: Date.now(),
+        streamingText: prev?.streamingText,
+      });
+    } else if (t === "approval_resolved") {
+      this.runPhases.set(runId, {
+        phase: "thinking",
+        startedAt: Date.now(),
+        streamingText: prev?.streamingText,
+      });
+    } else if (t === "text_delta" && typeof payload.text === "string") {
+      this.runPhases.set(runId, {
+        phase: prev?.phase ?? "finalizing",
+        startedAt: prev?.startedAt ?? Date.now(),
+        streamingText: `${prev?.streamingText ?? ""}${payload.text}`,
+      });
+    } else if (isTerminalRunStatus(t)) {
+      this.runPhases.delete(runId);
     }
   }
 
@@ -447,23 +619,6 @@ export class OpsAgentView {
     }
   }
 
-  private openSse(runId: string): void {
-    this.closeSse();
-    const es = new EventSource(`/api/ops/runs/${encodeURIComponent(runId)}/events`);
-    const refresh = () => {
-      void this.refreshActiveRun(runId);
-    };
-    es.onmessage = refresh;
-    es.addEventListener("ops.run", refresh);
-    es.onerror = () => {
-      const bundle = this.bundles.find((b) => b.run.id === runId);
-      if (bundle && isTerminalRunStatus(bundle.run.status)) {
-        this.closeSse();
-      }
-    };
-    this.sse = es;
-  }
-
   private async refreshActiveRun(runId: string): Promise<void> {
     try {
       const detail = await getRunDetail(this.ctx.api, runId);
@@ -479,8 +634,14 @@ export class OpsAgentView {
       } else {
         this.bundles.push(nextBundle);
       }
+      if (this.activeConv) {
+        this.activeConv.updatedAt = Math.max(this.activeConv.updatedAt, detail.run.finishedAt ?? detail.run.createdAt);
+        const cidx = this.conversations.findIndex((c) => c.id === this.activeConv?.id);
+        if (cidx >= 0) this.conversations[cidx] = this.activeConv;
+      }
       if (isTerminalRunStatus(detail.run.status)) {
         this.closeSse();
+        this.runPhases.delete(runId);
         if (this.activeRunId === runId) {
           this.activeRunId = null;
         }
@@ -661,6 +822,46 @@ export class OpsAgentView {
     });
   }
 
+  private refreshLivePhaseTimers(): void {
+    if (!this.activeRunId) return;
+    const phaseEl = this.streamPane.querySelector<HTMLElement>(`[data-phase-run="${this.activeRunId}"]`);
+    if (!phaseEl) return;
+    const bundle = this.bundles.find((b) => b.run.id === this.activeRunId);
+    if (!bundle) return;
+    const label = this.describeRunPhase(bundle.run);
+    const textEl = phaseEl.querySelector<HTMLElement>(".ops-working-text");
+    if (textEl) textEl.textContent = label;
+    if (bundle.run.status === "queued" && Date.now() - bundle.run.createdAt >= 15_000) {
+      const cancelInline = phaseEl.querySelector<HTMLElement>(".ops-queued-cancel");
+      if (cancelInline) cancelInline.classList.remove("hidden");
+    }
+  }
+
+  private describeRunPhase(run: OpsRun): string {
+    const info = this.runPhases.get(run.id);
+    const now = Date.now();
+    if (run.status === "queued") {
+      const waitedMs = now - run.createdAt;
+      if (waitedMs >= 15_000 || info?.reason) {
+        const reason = info?.reason ?? `waiting for a run slot${info?.queuePosition ? ` (position ${info.queuePosition})` : ""}`;
+        return `Queued (${reason})`;
+      }
+      return "Queued…";
+    }
+    if (run.status === "waiting_approval" || info?.phase === "waiting_approval") {
+      return "Waiting for approval…";
+    }
+    if (info?.phase === "tool_call" && info.tool) {
+      const secs = ((now - info.startedAt) / 1000).toFixed(1);
+      const node = info.nodeLabel ? ` on ${info.nodeLabel}` : "";
+      return `Running ${info.tool}${node} (${secs}s)…`;
+    }
+    if (info?.phase === "starting_sidecar") return "Starting sidecar…";
+    if (info?.phase === "thinking") return "Thinking…";
+    if (info?.phase === "finalizing") return "Finalizing…";
+    return "Working…";
+  }
+
   private renderSidebar(): void {
     clear(this.convList);
     if (this.conversations.length === 0) {
@@ -778,21 +979,33 @@ export class OpsAgentView {
         prevTs = step.createdAt;
       }
 
-      // 3. Active working indicator
+      // 3. Active granular status indicator
       const isWorking = !isTerminalRunStatus(run.status) && run.status !== "waiting_approval";
       if (isWorking) {
+        const queuedLong = run.status === "queued" && Date.now() - run.createdAt >= 15_000;
+        const cancelQueuedBtn = h(
+          "button",
+          {
+            type: "button",
+            class: `btn btn-danger btn-sm ops-queued-cancel${queuedLong ? "" : " hidden"}`,
+          },
+          "Cancel",
+        );
+        cancelQueuedBtn.addEventListener("click", () => void this.handleCancel());
         turn.append(
           h(
             "div",
-            { class: "ops-working-indicator" },
+            { class: "ops-working-indicator", dataset: { phaseRun: run.id } },
             h("span", { class: "ops-working-dot", ariaHidden: true }),
-            h("span", {}, run.status === "queued" ? "Queued…" : "Working…"),
+            h("span", { class: "ops-working-text" }, this.describeRunPhase(run)),
+            cancelQueuedBtn,
           ),
         );
       }
 
       // 4. Single assistant reply bubble with sanitized markdown + View raw toggle
-      const replyText = extractAssistantReplyText(run, steps);
+      const streamingText = this.runPhases.get(run.id)?.streamingText;
+      const replyText = extractAssistantReplyText(run, steps) ?? (isWorking && streamingText ? streamingText : null);
       if (replyText) {
         const assistantBody = renderSafeMarkdown(replyText);
         const rawDetails = h(

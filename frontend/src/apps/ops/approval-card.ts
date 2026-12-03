@@ -35,6 +35,13 @@ export function createApprovalCard(
       h("strong", {}, item.tool),
       h("span", { class: `ops-pill ops-pill--risk-${item.riskLevel}` }, `${item.riskLevel} risk`),
       h("span", { class: `ops-pill ops-pill--${item.status}` }, item.status),
+      item.runStatus
+        ? h(
+            "span",
+            { class: `ops-pill ops-pill--${item.runStatus}` },
+            item.runError ? `run: ${item.runError}` : `run: ${item.runStatus}`,
+          )
+        : null,
     ),
     h(
       "div",

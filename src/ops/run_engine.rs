@@ -41,6 +41,25 @@ use crate::{
 pub const DEFAULT_MAX_RUN_TOKENS: u64 = 100_000;
 pub const DEFAULT_ACTIVE_TIMEOUT_MS: i64 = 300_000;
 pub const DEFAULT_SIDECAR_IDLE_SECS: u64 = 30;
+pub const DEFAULT_RUN_QUEUE_TIMEOUT_SECS: u64 = 60;
+pub const DEFAULT_RUN_CONCURRENCY: usize = 4;
+
+fn configured_run_queue_timeout() -> Duration {
+    let secs = std::env::var("ASTERMON_RUN_QUEUE_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|&s| s > 0)
+        .unwrap_or(DEFAULT_RUN_QUEUE_TIMEOUT_SECS);
+    Duration::from_secs(secs)
+}
+
+fn configured_run_concurrency() -> usize {
+    std::env::var("ASTERMON_RUN_CONCURRENCY")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&c| c > 0)
+        .unwrap_or(DEFAULT_RUN_CONCURRENCY)
+}
 
 fn configured_run_timeout_ms() -> i64 {
     std::env::var("ASTERMON_RUN_TIMEOUT_SECS")
@@ -81,6 +100,8 @@ pub struct RunEngine {
     llm_config: Arc<RwLockConfig>,
     servers: Arc<OnceCell<(SocketAddr, SocketAddr)>>,
     cancels: Arc<Mutex<HashMap<String, watch::Sender<bool>>>>,
+    slots: Arc<tokio::sync::Semaphore>,
+    queue_waiters: Arc<Mutex<Vec<String>>>,
 }
 
 type RwLockConfig = tokio::sync::RwLock<LlmProxyConfig>;
@@ -103,6 +124,8 @@ impl RunEngine {
             llm_config: Arc::new(tokio::sync::RwLock::new(LlmProxyConfig::default())),
             servers: Arc::new(OnceCell::new()),
             cancels: Arc::new(Mutex::new(HashMap::new())),
+            slots: Arc::new(tokio::sync::Semaphore::new(configured_run_concurrency())),
+            queue_waiters: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
@@ -133,6 +156,7 @@ impl RunEngine {
                     db: state.db.clone(),
                     run_tokens: state.run_tokens.clone(),
                     config: Arc::clone(&self.llm_config),
+                    events: Some(state.events.clone()),
                 })
                 .await
                 .map_err(|e| AppError::internal(format!("cannot start LLM proxy: {e}")))?;
@@ -340,6 +364,22 @@ impl RunEngine {
         let (cancel_tx, cancel_rx) = watch::channel(false);
         self.cancels.lock().await.insert(run.id.clone(), cancel_tx);
 
+        let queue_pos = {
+            let mut q = self.queue_waiters.lock().await;
+            q.push(run.id.clone());
+            q.len()
+        };
+        state.events.publish(
+            "ops.run",
+            json!({
+                "runId": run.id,
+                "type": "status",
+                "status": "queued",
+                "phase": "queued",
+                "queuePosition": queue_pos,
+            }),
+        );
+
         let state_c = state.clone();
         let user_c = user.clone();
         let run_c = run.clone();
@@ -362,6 +402,132 @@ impl RunEngine {
         Ok(run)
     }
 
+    /// Startup recovery: re-enqueue `queued` runs that have zero executed steps;
+    /// mark `running`, `waiting_approval`, or any run with executed steps as `failed` (`hub_restarted`).
+    pub async fn recover_stale(&self, state: &AppState) -> AppResult<()> {
+        let rows = sqlx::query(
+            "SELECT r.id, r.user_id, r.node_id, r.scope_node_ids, r.status,
+                    (SELECT COUNT(*) FROM ops_steps s WHERE s.run_id = r.id) AS step_count
+             FROM ops_runs r
+             WHERE r.status IN ('queued', 'running', 'waiting_approval')",
+        )
+        .fetch_all(&state.db)
+        .await?;
+
+        if rows.is_empty() {
+            return Ok(());
+        }
+
+        let now = now_ms();
+        for row in rows {
+            let run_id: String = row.get("id");
+            let user_id: i64 = row.get("user_id");
+            let node_id: String = row.get("node_id");
+            let scope_raw: String = row
+                .try_get("scope_node_ids")
+                .unwrap_or_else(|_| "[]".into());
+            let status: String = row.get("status");
+            let step_count: i64 = row.get("step_count");
+
+            let can_reenqueue = status == "queued" && step_count == 0;
+            if can_reenqueue {
+                if let (Ok(Some(user)), Ok(Some(run)), Ok((mcp_addr, llm_addr))) = (
+                    crate::users::find_by_id(&state.db, user_id).await,
+                    get_run_by_id(&state.db, &run_id).await,
+                    self.ensure_servers(state).await,
+                ) {
+                    if user.active {
+                        let scope_ids: Vec<String> =
+                            serde_json::from_str(&scope_raw).unwrap_or_default();
+                        let mut scope_nodes: Vec<(String, String)> = Vec::new();
+                        for sid in &scope_ids {
+                            if let Ok(Some((label, st))) = sqlx::query_as::<_, (String, String)>(
+                                "SELECT label, status FROM nodes WHERE id = ?",
+                            )
+                            .bind(sid)
+                            .fetch_optional(&state.db)
+                            .await
+                            {
+                                if st == "enrolled" {
+                                    scope_nodes.push((sid.clone(), label));
+                                }
+                            }
+                        }
+                        if !scope_nodes.is_empty() {
+                            let auth_user = AuthUser {
+                                id: user.id,
+                                username: user.username,
+                                display_name: user.display_name,
+                                role: user.role,
+                                session_id: String::new(),
+                                quota_bytes: user.quota_bytes,
+                                must_change_password: false,
+                            };
+                            let (cancel_tx, cancel_rx) = watch::channel(false);
+                            self.cancels.lock().await.insert(run_id.clone(), cancel_tx);
+                            self.queue_waiters.lock().await.push(run_id.clone());
+                            let state_c = state.clone();
+                            let engine_c = self.clone();
+                            tokio::spawn(async move {
+                                engine_c
+                                    .execute_run(
+                                        state_c,
+                                        auth_user,
+                                        run,
+                                        scope_nodes,
+                                        mcp_addr,
+                                        llm_addr,
+                                        cancel_rx,
+                                    )
+                                    .await;
+                            });
+                            continue;
+                        }
+                    }
+                }
+            }
+
+            let _ = sqlx::query(
+                "UPDATE ops_runs
+                 SET status = 'failed', error = 'hub_restarted', paused_at = NULL, finished_at = COALESCE(finished_at, ?)
+                 WHERE id = ? AND status IN ('queued', 'running', 'waiting_approval')",
+            )
+            .bind(now)
+            .bind(&run_id)
+            .execute(&state.db)
+            .await;
+
+            let _ = sqlx::query(
+                "UPDATE approvals SET status = 'expired' WHERE run_id = ? AND status = 'pending'",
+            )
+            .bind(&run_id)
+            .execute(&state.db)
+            .await;
+
+            let _ = append_audit(
+                &state.db,
+                NewAuditEntry {
+                    user_id: Some(user_id),
+                    run_id: Some(&run_id),
+                    node_id: Some(&node_id),
+                    tool: None,
+                    action_hash: None,
+                    approval_id: None,
+                    event_type: "hub_restarted",
+                    status: "failed",
+                    summary: "hub_restarted",
+                },
+            )
+            .await;
+
+            state.events.publish(
+                "ops.run",
+                json!({"runId": run_id, "type": "failed", "error": "hub_restarted"}),
+            );
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn execute_run(
         &self,
@@ -373,6 +539,88 @@ impl RunEngine {
         llm_addr: SocketAddr,
         mut cancel_rx: watch::Receiver<bool>,
     ) {
+        let queue_timeout = configured_run_queue_timeout();
+        let queue_started = tokio::time::Instant::now();
+        let mut queue_tick = tokio::time::interval(Duration::from_secs(5));
+        queue_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+        let _permit = loop {
+            let acquire_fut = self.slots.acquire();
+            tokio::pin!(acquire_fut);
+            tokio::select! {
+                _ = cancel_rx.changed() => {
+                    if *cancel_rx.borrow() {
+                        self.queue_waiters.lock().await.retain(|id| id != &run.id);
+                        return;
+                    }
+                }
+                _ = queue_tick.tick() => {
+                    let elapsed = queue_started.elapsed();
+                    if elapsed >= queue_timeout {
+                        self.queue_waiters.lock().await.retain(|id| id != &run.id);
+                        let now = now_ms();
+                        let _ = sqlx::query(
+                            "UPDATE ops_runs
+                             SET status = 'failed', error = 'queue_timeout', finished_at = ?
+                             WHERE id = ? AND status = 'queued'",
+                        )
+                        .bind(now)
+                        .bind(&run.id)
+                        .execute(&state.db)
+                        .await;
+                        let _ = append_audit(
+                            &state.db,
+                            NewAuditEntry {
+                                user_id: Some(user.id),
+                                run_id: Some(&run.id),
+                                node_id: Some(&run.node_id),
+                                tool: None,
+                                action_hash: None,
+                                approval_id: None,
+                                event_type: "run_queue_timeout",
+                                status: "failed",
+                                summary: "queue_timeout",
+                            },
+                        )
+                        .await;
+                        state.events.publish(
+                            "ops.run",
+                            json!({"runId": run.id, "type": "failed", "error": "queue_timeout"}),
+                        );
+                        self.cancels.lock().await.remove(&run.id);
+                        return;
+                    }
+                    let pos = {
+                        let q = self.queue_waiters.lock().await;
+                        q.iter().position(|id| id == &run.id).map(|i| i + 1).unwrap_or(1)
+                    };
+                    let reason = if resolve_opencode_bin().is_none() {
+                        "sidecar unavailable".to_string()
+                    } else {
+                        format!("waiting for a run slot (position {pos})")
+                    };
+                    state.events.publish(
+                        "ops.run",
+                        json!({
+                            "runId": run.id,
+                            "type": "status",
+                            "status": "queued",
+                            "phase": "queued",
+                            "queuePosition": pos,
+                            "reason": reason,
+                        }),
+                    );
+                }
+                permit = &mut acquire_fut => {
+                    self.queue_waiters.lock().await.retain(|id| id != &run.id);
+                    match permit {
+                        Ok(p) => break p,
+                        Err(_) => return,
+                    }
+                }
+            }
+        };
+
         let allowed_ids: Vec<String> = scope_nodes.iter().map(|(id, _)| id.clone()).collect();
         let labels_map: HashMap<String, String> = scope_nodes.iter().cloned().collect();
         let budgets = usage::load_budgets(&state.db).await;
@@ -402,7 +650,12 @@ impl RunEngine {
 
         state.events.publish(
             "ops.run",
-            json!({"runId": run.id, "type": "status", "status": "running"}),
+            json!({
+                "runId": run.id,
+                "type": "status",
+                "status": "running",
+                "phase": "starting_sidecar",
+            }),
         );
 
         let result: Result<String, (RunStatus, String)> = async {
@@ -503,6 +756,14 @@ impl RunEngine {
                                 last_activity = tokio::time::Instant::now();
                                 if let Ok(ev) = serde_json::from_str::<Value>(&line) {
                                     if let Some(txt) = extract_opencode_text(&ev) {
+                                        state.events.publish(
+                                            "ops.run",
+                                            json!({
+                                                "runId": run.id,
+                                                "type": "text_delta",
+                                                "text": txt,
+                                            }),
+                                        );
                                         text_chunks.push(txt);
                                     }
                                     if let Some(err) = extract_opencode_error(&ev) {
@@ -514,6 +775,15 @@ impl RunEngine {
                                     if ev.get("type").and_then(|v| v.as_str()) == Some("step_start") {
                                         final_turn_at = None;
                                     } else if is_opencode_final_turn(&ev) {
+                                        state.events.publish(
+                                            "ops.run",
+                                            json!({
+                                                "runId": run.id,
+                                                "type": "status",
+                                                "status": "running",
+                                                "phase": "finalizing",
+                                            }),
+                                        );
                                         final_turn_at = Some(tokio::time::Instant::now());
                                     }
                                 }

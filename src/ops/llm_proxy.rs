@@ -72,6 +72,7 @@ pub struct LlmProxyState {
     pub db: SqlitePool,
     pub run_tokens: RunTokenRegistry,
     pub config: Arc<RwLock<LlmProxyConfig>>,
+    pub events: Option<crate::events::EventBus>,
 }
 
 pub async fn start_llm_proxy(
@@ -171,6 +172,17 @@ async fn handle_chat_completions(
     let req_id = format!("lreq_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
     let req_started = std::time::Instant::now();
     let llm_guard = state.run_tokens.begin_in_flight(&binding.run_id);
+    if let Some(bus) = &state.events {
+        bus.publish(
+            "ops.run",
+            json!({
+                "runId": binding.run_id,
+                "type": "status",
+                "status": "running",
+                "phase": "thinking",
+            }),
+        );
+    }
 
     if is_stream {
         let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(32);
@@ -650,6 +662,7 @@ mod tests {
                     },
                 )]),
             })),
+            events: None,
         })
         .await
         .unwrap();

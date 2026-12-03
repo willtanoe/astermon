@@ -103,6 +103,7 @@ impl AppState {
             approval_waiters,
             run_engine,
         };
+        state.run_engine.recover_stale(&state).await?;
         Ok(state)
     }
 

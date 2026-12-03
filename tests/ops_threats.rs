@@ -547,6 +547,7 @@ async fn t8_unauthenticated_mcp_and_llm_proxy_rejected() {
         db: pool,
         run_tokens,
         config: std::sync::Arc::new(tokio::sync::RwLock::new(LlmProxyConfig::default())),
+        events: None,
     })
     .await
     .unwrap();
@@ -671,6 +672,7 @@ async fn t10_token_budget_and_schema_guardrails_enforced() {
         db: pool,
         run_tokens: tokens,
         config: std::sync::Arc::new(tokio::sync::RwLock::new(LlmProxyConfig::default())),
+        events: None,
     })
     .await
     .unwrap();

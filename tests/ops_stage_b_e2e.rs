@@ -841,3 +841,228 @@ async fn regression_idle_watchdog_does_not_kill_pending_approval_or_slow_tool() 
         "idle watchdog must not kill run during in-flight work or pending approval"
     );
 }
+
+#[tokio::test]
+async fn regression_startup_recovery_marks_running_and_waiting_approval_failed_and_never_reruns_mutates(
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = Config::from_parts(None, Default::default(), |_| None).unwrap();
+    cfg.bind = "127.0.0.1:0".parse().unwrap();
+    cfg.data_dir = dir.path().to_path_buf();
+
+    let (user_id, run_running_id, run_waiting_id, run_queued_id, apr_id) = {
+        let state = AppState::new(cfg.clone()).await.unwrap();
+        let pw = hash_password("Recovery-Pass-123!").unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role, created_at, updated_at)
+             VALUES (1, 'rec_admin', ?, 'admin', 1, 1)",
+        )
+        .bind(pw)
+        .execute(&state.db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO nodes (id, label, status, created_at)
+             VALUES ('node_rec', 'rec-node', 'enrolled', 1000)",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+        let r_running = astermon::ops::runs::insert_run(
+            &state.db,
+            1,
+            "node_rec",
+            "restart nginx",
+            "v1",
+            "mock",
+        )
+        .await
+        .unwrap();
+        sqlx::query("UPDATE ops_runs SET status = 'running' WHERE id = ?")
+            .bind(&r_running.id)
+            .execute(&state.db)
+            .await
+            .unwrap();
+
+        let r_waiting = astermon::ops::runs::insert_run(
+            &state.db,
+            1,
+            "node_rec",
+            "restart nginx",
+            "v1",
+            "mock",
+        )
+        .await
+        .unwrap();
+        sqlx::query("UPDATE ops_runs SET status = 'waiting_approval' WHERE id = ?")
+            .bind(&r_waiting.id)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        astermon::ops::runs::append_step(
+            &state.db,
+            &r_waiting.id,
+            "approval_wait",
+            Some("service_restart"),
+            None,
+            None,
+            Some("apr_rec_1"),
+            "waiting_approval",
+        )
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO approvals
+             (id, run_id, node_id, tool, tool_version, args_json, action_hash, risk_level, requested_by, status, created_at, expires_at)
+             VALUES ('apr_rec_1', ?, 'node_rec', 'service_restart', 1, '{}', 'hash1', 'high', 1, 'pending', 1000, 9999999999999)",
+        )
+        .bind(&r_waiting.id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+        let r_queued =
+            astermon::ops::runs::insert_run(&state.db, 1, "node_rec", "overview", "v1", "mock")
+                .await
+                .unwrap();
+        (
+            1i64,
+            r_running.id,
+            r_waiting.id,
+            r_queued.id,
+            "apr_rec_1".to_string(),
+        )
+    };
+
+    // Simulate hub restart by constructing a fresh AppState on the same DB.
+    let state2 = AppState::new(cfg).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+
+    let r_run = astermon::ops::runs::get_run_by_id(&state2.db, &run_running_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(r_run.status, "failed");
+    assert_eq!(r_run.error.as_deref(), Some("hub_restarted"));
+
+    let r_wait = astermon::ops::runs::get_run_by_id(&state2.db, &run_waiting_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(r_wait.status, "failed");
+    assert_eq!(r_wait.error.as_deref(), Some("hub_restarted"));
+
+    let apr_status: String = sqlx::query_scalar("SELECT status FROM approvals WHERE id = ?")
+        .bind(&apr_id)
+        .fetch_one(&state2.db)
+        .await
+        .unwrap();
+    assert_eq!(apr_status, "expired");
+
+    let audit_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM ops_audit WHERE event_type = 'hub_restarted' AND user_id = ?",
+    )
+    .bind(user_id)
+    .fetch_one(&state2.db)
+    .await
+    .unwrap();
+    assert!(audit_count >= 2, "expected hub_restarted audit rows");
+
+    // Queued run with 0 steps was re-enqueued (and without opencode binary in temp env, failed cleanly instead of staying queued forever).
+    let r_q = astermon::ops::runs::get_run_by_id(&state2.db, &run_queued_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(
+        r_q.status, "queued",
+        "queued run must not stay queued forever after restart"
+    );
+}
+
+#[tokio::test]
+async fn regression_sse_run_events_sets_no_buffer_headers_and_enforces_auth() {
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = Config::from_parts(None, Default::default(), |_| None).unwrap();
+    cfg.bind = "127.0.0.1:0".parse().unwrap();
+    cfg.data_dir = dir.path().to_path_buf();
+    let state = AppState::new(cfg).await.unwrap();
+
+    let pw1 = hash_password("Sse-Owner-Pass-123!").unwrap();
+    let pw2 = hash_password("Sse-Other-Pass-123!").unwrap();
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role, created_at, updated_at)
+         VALUES (1, 'sse_owner', ?, 'user', 1, 1),
+                (2, 'sse_other', ?, 'user', 1, 1)",
+    )
+    .bind(pw1)
+    .bind(pw2)
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO nodes (id, label, status, created_at)
+         VALUES ('node_sse', 'sse-node', 'enrolled', 1000)",
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    let run = astermon::ops::runs::insert_run(&state.db, 1, "node_sse", "overview", "v1", "mock")
+        .await
+        .unwrap();
+
+    let s1 = astermon::auth::session::create(&state.db, 1, 3600, "127.0.0.1", "ua")
+        .await
+        .unwrap();
+    let s2 = astermon::auth::session::create(&state.db, 2, 3600, "127.0.0.1", "ua")
+        .await
+        .unwrap();
+
+    let app = astermon::api::router(state.clone());
+
+    // Owner gets 200 + no-cache + X-Accel-Buffering: no
+    let resp_ok = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/ops/runs/{}/events", run.id))
+                .header("cookie", format!("astermon_session={}", s1.token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_ok.status(), axum::http::StatusCode::OK);
+    assert_eq!(
+        resp_ok
+            .headers()
+            .get("x-accel-buffering")
+            .and_then(|v| v.to_str().ok()),
+        Some("no")
+    );
+    assert!(resp_ok
+        .headers()
+        .get("cache-control")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .contains("no-cache"));
+
+    // Unauthorized user without ops.run on node_sse gets 403
+    let resp_forbidden = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/ops/runs/{}/events", run.id))
+                .header("cookie", format!("astermon_session={}", s2.token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_forbidden.status(), axum::http::StatusCode::FORBIDDEN);
+}
