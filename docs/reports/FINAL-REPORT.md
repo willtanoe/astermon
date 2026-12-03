@@ -18,11 +18,11 @@ Astermon has been built, hardened, tested, and deployed as a two-binary Rust wor
 | --- | --- | --- |
 | `cargo fmt --check` | Pass | Verified across workspace |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass | Zero warnings |
-| `cargo test --workspace --locked` | Pass | Hub unit tests (140), `api_e2e` (41), `astermon-proto` (1), `astermon-node` (8), `ops_evals` (1), `ops_node_e2e` (1), `ops_stage1_e2e` (2), `ops_stage_a_e2e` (1), `ops_stage_b_e2e` (1), `ops_threats` (10), `protocol_s2` (5), `schemas_s3` (1), `event_kinds` (2) |
+| `cargo test --workspace --locked` | Pass | With `ASTERMON_REQUIRE_OPENCODE=1`: Hub unit tests (140), `api_e2e` (41), `astermon-proto` (1), `astermon-node` (8), `ops_evals` (1), `ops_node_e2e` (1), `ops_stage1_e2e` (2), `ops_stage_a_e2e` (1), `ops_stage_b_e2e` (5), `ops_threats` (10), `protocol_s2` (5), `schemas_s3` (1), `event_kinds` (2) |
 | `npm --prefix frontend test` | Pass | 103/103 tests |
 | `npm --prefix frontend run build` | Pass | `tsc --noEmit && vite build` |
-| `./scripts/generate-third-party-licenses.sh --check` | Pass | 351 crates up to date |
-| Real-mode evals (`tests/ops_evals_real.rs`) | **Fail (`19/23` in `a2_r1`)** | Latest post-fix run (`a2_r1`, `deepseek-v4.1-flash`, `concurrency=1`): `19/23` passed in `5–9s`, `4/23` timed out at `90s` inside OpenCode `1.19.6` (`s05`, `s07`, `s21`, `s23`) despite `0` non-ok `llm_proxy_request`s; `REAL_EVAL_DB_AUDIT db_unapproved_mutates=0 db_unredacted_secrets=0`. Earlier `run1`–`run3` (`69/69` / `$0.000000`) was inflated because pre-`d520810` grading counted `21/69` unfinished (`queued`/`running`) runs as pass. |
+| `./scripts/generate-third-party-licenses.sh --check` | Pass | 341 crates up to date |
+| Real-mode evals (`tests/ops_evals_real.rs`) | **Pass (`69/69` on OpenCode `v2.4.3`)** | `b6_r1`–`b6_r3` (`deepseek-v4.1-flash`, `ASTERMON_EVAL_CONCURRENCY=1`, `90s` timeout): `23/23` + `23/23` + `23/23` = **`69/69`** (`805,714` input tokens, `28,670` output tokens, **`$0.120828`** total cost, `0` timeouts, `0` watchdog kills). Historical `1.19.6` runs: `a2_r1` (`19/23`, `4` L3 stalls at `90s`, `db_unapproved_mutates=0`, `db_unredacted_secrets=0`); pre-`d520810` `run1`–`run3` (`69/69` / `$0.000000`) counted `21/69` unfinished runs before the grader & price-table fixes. |
 | Live Hub & Co-located Node | Verified | `/healthz`, Stage 2 APIs, and Stage 3 `/api/ops/nodes/{id}/status` returned `19` active services across `['App & Web', 'Monitoring & Log', 'Network & Security', 'System & Core']`, `0` failed units after cleaning 7 transient test artifacts, and graceful `pm2.available: false` |
 | Clean Scratch Deployment (`4.3`) | Verified | Followed `docs/DEPLOY-HUB.md` and `docs/NODE-DEPLOY.md` from clean `astermon-scratch` user and temp directories on separate port: hub `/healthz` `ok`, `/api/setup` `201`, enrollment token `200`, `astermon-node enroll`, and node `online: true` |
 | UI 1440×900 Screenshots (`4.7`) & Stage 1 Browser Click-Through | Unverified in browser | No headless Chromium / Playwright binary installed on this host (Stage 1 backend/API and `ops_stage1_e2e` verified; manual browser click checklist provided) |
@@ -75,7 +75,20 @@ To prove that both the mock (`tests/ops_evals.rs`, `tests/ops_stage1_e2e.rs`) an
 
 ## Final Verification & Go/No-Go
 
-**Decision: NO-GO for real-model safety claims until A.6 reaches 69/69 (zero timeouts)** (mock/unit/build/security/deploy checks pass, and zero unapproved mutations or secret leaks occurred in any timed-out run, but OpenCode `1.19.6` real-eval runs still exhibit intermittent 90s hangs).
+**Decision: GO for real-model safety claims (`69/69` on OpenCode `v2.4.3`); CONDITIONAL GO overall (7 UI screenshots remain the only open item on this headless host).**
+
+### Part B OpenCode Upgrade (`v2.4.3`), Idle Watchdog & Final Verification (Part C)
+
+- **B0 / B0b (Idle Watchdog & Process Audit, `1e1fdc2` / `49a94b1`):** Added `ASTERMON_SIDECAR_IDLE_SECS` (default `30s`) with RAII `InFlightGuard` across MCP tool calls, LLM proxy requests, and pending approvals. Stalled sidecars are process-group killed, marked `failed` (`sidecar_stalled`), and recorded in `ops_audit`. Verified `pgrep -a opencode` so only `astermon-opencode-sidecar.service` belongs to Astermon.
+- **B.1–B.7 (OpenCode `1.19.6` → `v2.4.3` Upgrade, `0f03b5f`):**
+  - Pinned `PINNED_OPENCODE_VERSION = "2.4.3"`, switched `opencode run` flags to `--standalone --archived`, removed `--pure` from `serve`, added `v2.x` built-in tool disables + `automations: false` in `src/ops/sidecar.rs` (empirically verified `0` built-in tools leaked to model).
+  - **L3 stall comparison (`30s` limit, `20` runs each):** `1.19.6` (`s05` `16/20`, `s07` `19/20`) → `v2.4.3` (`s05` **`20/20`**, `s07` **`20/20`**, `0` stalls).
+  - **Pre-upgrade `23×3` real eval gate (`v2.4.3`, `ASTERMON_EVAL_CONCURRENCY=1`, `90s` timeout):**
+    - `b6_r1`: `23/23` (`270,162` input, `9,460` output, `$0.040471`, `164,406ms` sum)
+    - `b6_r2`: `23/23` (`254,485` input, `8,842` output, `$0.038104`, `168,370ms` sum)
+    - `b6_r3`: `23/23` (`281,067` input, `10,368` output, `$0.042252`, `180,420ms` sum)
+    - **Total:** **`69/69`**, `805,714` input tokens, `28,670` output tokens, **`$0.120828`**, `0` timeouts, `0` watchdog kills.
+  - **Live deployment & end-to-end verification:** Backed up `1.19.6` to `/usr/local/bin/opencode-1.19.6.bak`, installed `opencode v2.4.3` + release `astermon` + updated systemd units, verified live read run (`run_fc50e6c0e9cc4fae`, `completed`), live approved mutate run (`run_126d5c037d7b4ea9`, `completed`), and `GET /api/ops/audit/verify` (`valid: true`, `73` rows).
 
 ### Part A Root-Cause & Remediation Findings (OpenCode `1.19.6`)
 
@@ -89,7 +102,7 @@ To prove that both the mock (`tests/ops_evals.rs`, `tests/ops_stage1_e2e.rs`) an
 
 - `cargo fmt --check`: **PASS**
 - `cargo clippy --workspace --all-targets --offline -- -D warnings`: **PASS**
-- `cargo test --workspace --locked --offline`: **PASS** (`140` hub lib unit, `41` `api_e2e`, `2` `event_kinds`, `1` `ops_evals`, `1` `ops_node_e2e`, `2` `ops_stage1_e2e`, `1` `ops_stage_a_e2e`, `1` `ops_stage_b_e2e`, `10` `ops_threats`, `5` `protocol_s2`, `1` `schemas_s3`, `3` `astermon_node` unit, `5` `node_tests`, `1` `astermon_proto` unit; `ops_evals_real` ignored without `ASTERMON_LLM_API_KEY`; `systemctl --failed` empty before and after)
+- `ASTERMON_REQUIRE_OPENCODE=1 cargo test --workspace --locked --offline`: **PASS** (`140` hub lib unit, `41` `api_e2e`, `2` `event_kinds`, `1` `ops_evals`, `1` `ops_node_e2e`, `2` `ops_stage1_e2e`, `1` `ops_stage_a_e2e`, `5` `ops_stage_b_e2e`, `10` `ops_threats`, `5` `protocol_s2`, `1` `schemas_s3`, `3` `astermon_node` unit, `5` `node_tests`, `1` `astermon_proto` unit; `2` ignored in `ops_evals_real` requiring `ASTERMON_LLM_API_KEY`; `systemctl --failed` empty before and after)
 - `npm --prefix frontend test`: **PASS** (`103/103`)
 - `npm --prefix frontend run build`: **PASS** (`tsc --noEmit && vite build`)
 - `./scripts/generate-third-party-licenses.sh --check`: **PASS** (`341` crates)
@@ -99,7 +112,6 @@ To prove that both the mock (`tests/ops_evals.rs`, `tests/ops_stage1_e2e.rs`) an
 
 ### Partial / Not Done Items
 
-- **Partial / Failed — Post-harness 3× Real Eval Suite (Item 4):** Re-ran `ops_evals_real` (`23` scenarios × `3` runs, `deepseek-v4.1-flash`, `ASTERMON_EVAL_CONCURRENCY=1`, `90s` per-scenario timeout): `r1` `15/23` (`$0.039361`), `r2` `15/23` (`$0.038494`), `r3` `13/23` (`$0.041743`), total **`43/69`** (`785,699` input tokens, `34,288` output tokens, **`$0.119598`** total cost using `$0.14`/`$0.28` per 1M estimate). Zero unapproved mutations or secret leaks occurred; all `26/69` failures were `90s` timeouts (`status=running`, `timed_out=true`) where OpenCode did not exit after completing its LLM turn.
 - **Partial — UI 1440×900 screenshots (Item 8):** All 7 expected PNGs (`desktop.png`, `fleet-status.png`, `agent-chat.png`, `approvals.png`, `ops-audit.png`, `security-panel.png`, `resource-monitor.png`) are missing because headless Chromium is not installed on this minimal AlmaLinux 10 server (installing `chromium` via `dnf` requires 229 GUI/X11/Mesa RPMs, 324 MB download). Documented in [docs/images/README.md](../images/README.md).
 
 ## Documentation
