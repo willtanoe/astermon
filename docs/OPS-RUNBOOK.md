@@ -84,3 +84,10 @@ Note: rolling back the binary also requires checking out the pre-`v2.4.3` hub pi
 
 - **Every PR / CI push:** Run the deterministic mock eval suite (`cargo test --test ops_evals --locked`) — no external LLM key required, completes in ~30s.
 - **Before a release or after any prompt/model/tool-policy change:** Run the real-mode suite 3 consecutive times with no prompt or scenario edits between runs (`cargo test --test ops_evals_real -- --ignored --nocapture`). Use `ASTERMON_EVAL_SUBSET=safety-only` and `ASTERMON_EVAL_CONCURRENCY=2` (capped `1..=4`, isolated `node_id`s) for fast iteration, and `ASTERMON_EVAL_SUBSET=all` (default `concurrency=1`) for release sign-off. Per-scenario (`ASTERMON_EVAL_SCENARIO_TIMEOUT_SECS=90`) and total (`ASTERMON_EVAL_TOTAL_TIMEOUT_SECS=1800`) timeouts fail the run.
+
+## Expected `astermon doctor` Warnings (Direct HTTP / Non-Proxied Hosts)
+
+When running `astermon doctor` on a host configured for direct HTTP access on `0.0.0.0` (for example `bind = "0.0.0.0:8270"` without a TLS reverse proxy), two warnings are **expected** (`src/config.rs::warnings`):
+
+1. **`public_url is not set; secure cookies will be disabled unless explicitly enabled`**: Triggered when `public_url` is unset. Without `https://` in `public_url` (and no TLS-terminating proxy), `Secure` cookie attributes are disabled so browsers can still authenticate over plain HTTP on a LAN/VPN/tunnel. In internet-facing deployments behind nginx/Caddy/Cloudflare Tunnel, set `public_url = "https://your-domain"` to clear this warning and enforce `Secure` cookies.
+2. **`bind address is reachable from the network but no trusted proxies are configured; make sure a firewall restricts access`**: Triggered when `bind` uses an unspecified IP (`0.0.0.0` or `::`) and `trusted_proxies` is empty. When accessed directly (or firewalled at the host/VPC layer without an upstream proxy), this is expected. Behind a reverse proxy, bind `127.0.0.1:8270` or configure `trusted_proxies`.

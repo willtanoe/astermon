@@ -175,8 +175,10 @@ jobs:
         include:
           - arch: x86_64
             runner: ubuntu-22.04
+            max_glibc: "2.35"
           - arch: aarch64
             runner: ubuntu-24.04-arm
+            max_glibc: "2.39"
     steps:
       - uses: actions/checkout@v4
 
@@ -214,7 +216,12 @@ jobs:
       - name: Check GLIBC symbol floor & static musl node
         run: |
           hub_glibc=$(objdump -T target/release/astermon | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' | sort -V | tail -n 1 || true)
-          echo "astermon (${{ matrix.arch }}) highest GLIBC symbol: ${hub_glibc:-none}"
+          hub_ver="${hub_glibc#GLIBC_}"
+          echo "astermon (${{ matrix.arch }}) highest GLIBC symbol: ${hub_glibc:-none} (floor max: GLIBC_${{ matrix.max_glibc }})"
+          if [ -n "$hub_ver" ] && [ "$(printf '%s\n%s\n' "${{ matrix.max_glibc }}" "$hub_ver" | sort -V | tail -n 1)" != "${{ matrix.max_glibc }}" ]; then
+            echo "ERROR: astermon GLIBC floor rose above GLIBC_${{ matrix.max_glibc }} (got ${hub_glibc})" >&2
+            exit 1
+          fi
           node_bin="target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node"
           if objdump -T "$node_bin" 2>/dev/null | grep -q 'GLIBC_'; then
             echo "ERROR: astermon-node must be static musl with zero GLIBC dependencies" >&2
@@ -227,34 +234,6 @@ jobs:
           test -f frontend/dist/index.html
           ./target/release/astermon version
           "target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node" --help >/dev/null
-
-      - name: Stage release assets
-        run: |
-          cp target/release/astermon "astermon-linux-${{ matrix.arch }}"
-          chmod 0755 "astermon-linux-${{ matrix.arch }}"
-          sha256sum "astermon-linux-${{ matrix.arch }}" > "astermon-linux-${{ matrix.arch }}.sha256"
-          ver=$(grep -m1 '^version = ' crates/astermon-node/Cargo.toml | sed -E 's/version = "(.*)"/\1/')
-          pkg="astermon-node-${ver}-linux-${{ matrix.arch }}"
-          mkdir -p "$pkg"
-          install -m 0755 "target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node" "$pkg/astermon-node"
-          install -m 0644 deploy/astermon-node.service "$pkg/astermon-node.service"
-          install -m 0644 deploy/policy.toml.example "$pkg/policy.toml.example"
-          install -m 0755 deploy/install-node.sh "$pkg/install-node.sh"
-          tar -czf "${pkg}.tar.gz" "$pkg"
-          rm -rf "$pkg"
-          sha256sum "${pkg}.tar.gz" > "${pkg}.tar.gz.sha256"
-
-      - name: Upload release asset
-        uses: actions/upload-artifact@v4
-        with:
-          name: astermon-linux-${{ matrix.arch }}
-          path: |
-            astermon-linux-${{ matrix.arch }}
-            astermon-linux-${{ matrix.arch }}.sha256
-            astermon-node-*-linux-${{ matrix.arch }}.tar.gz
-            astermon-node-*-linux-${{ matrix.arch }}.tar.gz.sha256
-          if-no-files-found: error
-          retention-days: 7
 
   # ---------------------------------------------------------------------------
   # Playwright browser E2E (mock LLM + real hub + real astermon-node)
