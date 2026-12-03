@@ -1092,12 +1092,16 @@ export class OpsAgentView {
       (argsObj?.nodeId as string) ||
       (outObj?.nodeId as string) ||
       "";
+    const dataObj =
+      outObj?.data && typeof outObj.data === "object"
+        ? (outObj.data as Record<string, unknown>)
+        : outObj;
     const availStatus =
-      outObj &&
-      (outObj.available === false ||
-        outObj.status === "not_installed" ||
-        outObj.status === "not_permitted")
-        ? String(outObj.status ?? "not_available")
+      dataObj &&
+      (dataObj.available === false ||
+        dataObj.status === "not_installed" ||
+        dataObj.status === "not_permitted")
+        ? String(dataObj.status ?? "not_available")
         : null;
     const statusLabel = availStatus ? "not available" : step.status === "completed" ? "ok" : step.status;
     const statusClass = availStatus ? "ops-pill--muted" : `ops-pill--${step.status}`;
@@ -1109,8 +1113,8 @@ export class OpsAgentView {
       h("span", { class: "ops-tool-name" }, toolName),
       nodeLabel ? h("span", { class: "ops-node-badge" }, this.nodeLabel(nodeLabel)) : null,
       h("span", { class: `ops-pill ${statusClass}` }, statusLabel),
-      availStatus && typeof outObj?.reason === "string"
-        ? h("span", { class: "ops-muted" }, outObj.reason)
+      availStatus && typeof dataObj?.reason === "string"
+        ? h("span", { class: "ops-muted" }, dataObj.reason)
         : null,
       h("span", { class: "ops-muted ops-tool-dur" }, formatStepDuration(step, prevTs)),
     );

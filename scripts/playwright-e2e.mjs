@@ -301,9 +301,11 @@ async function main() {
     // XSS payload neutralization
     await page.fill(".ops-composer-input", "XSS_PAYLOAD");
     await page.press(".ops-composer-input", "Enter");
-    await page.waitForFunction(() => document.querySelectorAll(".ops-bubble--assistant").length >= 2, {
-      timeout: 15000,
-    });
+    await page.waitForFunction(
+      () => document.querySelectorAll(".ops-bubble--assistant").length >= 2,
+      null,
+      { timeout: 15000 },
+    );
     const xssFlag = await page.evaluate(() => window.__xss);
     assert.equal(xssFlag, undefined, "XSS script must not execute");
     assert.equal(await page.locator(".ops-md script").count(), 0);
@@ -316,6 +318,7 @@ async function main() {
       () => Array.from(document.querySelectorAll(".ops-tool-summary")).some((el) =>
         (el.textContent || "").includes("not available"),
       ),
+      null,
       { timeout: 15000 },
     );
 
@@ -335,6 +338,7 @@ async function main() {
       () => Array.from(document.querySelectorAll(".ops-bubble--assistant")).some((el) =>
         (el.textContent || "").includes("Restarted nginx.service"),
       ),
+      null,
       { timeout: 15000 },
     );
 
@@ -365,6 +369,7 @@ async function main() {
     await openApp("agent");
     await page.waitForFunction(
       () => (document.body.innerText || "").includes("hub_restarted"),
+      null,
       { timeout: 15000 },
     );
 
