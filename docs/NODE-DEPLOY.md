@@ -75,20 +75,25 @@ In the hub's **Fleet** window, `<NODE_LABEL>` appears with status **Online**. To
 Mutations are blocked fail-closed until explicitly enabled in **both** places:
 
 - **On a remote node:** Edit `/etc/astermon-node/policy.toml` to add the mutating tool (for example `"service_reload"` or `"service_restart"`), list exact units in `allowed_units`, configure scoped `sudoers` if `sudo_systemctl = true` (see `/etc/sudoers.d/astermon-node`), set `NoNewPrivileges=no` if using `sudo`, and restart `astermon-node`:
+
   ```bash
   sudo systemctl restart astermon-node.service
   ```
+
 - **On the hub's `"This server"` local node:** Even if `policy.toml` allows a mutating tool, the hub enforces read-only mode until an admin enables mutations under **Control Panel > Components > Local Node ("This server")**. Protected Astermon control-plane units (`astermon`, `astermon-node`, `astermon-opencode-sidecar`, `astermon-backup`) are always rejected by node self-protection.
 
 ## 6. Revoking, Re-Enrolling, and Uninstalling
 
 - **Revoke:** Click **Revoke** next to `<NODE_ID>` in **Fleet**. The hub disconnects the session immediately and instructs `astermon-node` to wipe `identity.json` and `node.key` and exit cleanly.
 - **Re-enroll:** Create a new enrollment token in **Fleet** and run:
+
   ```bash
   sudo -u astermon-node /opt/astermon-node/astermon-node enroll --hub-url "<HUB_URL>" --token "<ENROLL_TOKEN>" --state-dir /var/lib/astermon-node
   sudo systemctl restart astermon-node.service
   ```
+
 - **Uninstall:**
+
   ```bash
   sudo systemctl disable --now astermon-node.service
   sudo rm -f /etc/systemd/system/astermon-node.service /etc/sudoers.d/astermon-node

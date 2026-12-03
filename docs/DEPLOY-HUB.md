@@ -18,6 +18,7 @@ This guide covers installing, securing, backing up, and upgrading the Astermon h
 
 > [!CAUTION]
 > **Security notes:**
+>
 > - Never expose the Astermon hub directly to the public internet without TLS and a reverse proxy. Set `public_url = "https://hub.example.com"` and `trusted_proxies` when behind nginx, Caddy, or Cloudflare Tunnel.
 > - Enrollment tokens, setup tokens, and `ASTERMON_LLM_API_KEY` are credentials. Never pass secrets in shell arguments that persist in history, never paste them into tickets, and store LLM keys only in `0600` `/etc/astermon/llm.env`.
 > - Review verified guarantees, negative controls, and non-verified host limitations in [docs/reports/FINAL-REPORT.md](reports/FINAL-REPORT.md).
@@ -134,14 +135,18 @@ Default hub bind is `0.0.0.0:8270` (`/etc/astermon/astermon.toml`).
 
 - **When exposing directly on a trusted LAN/VPN (`8270/tcp`):**
   - RHEL / AlmaLinux (`firewalld`):
+
     ```bash
     sudo firewall-cmd --permanent --add-port=8270/tcp
     sudo firewall-cmd --reload
     ```
+
   - Debian / Ubuntu (`ufw`):
+
     ```bash
     sudo ufw allow 8270/tcp
     ```
+
 - **When using a TLS reverse proxy on the same host (recommended):** Bind `bind = "127.0.0.1:8270"` in `/etc/astermon/astermon.toml` and allow `443/tcp` (and `80/tcp` for ACME) instead of `8270/tcp`.
 
 ## 8. Optional TLS Reverse Proxy (nginx)
@@ -188,17 +193,22 @@ sudo -u astermon astermon doctor
 
 - **Upgrade:** Re-run `sudo sh install.sh --version <VERSION>`. Existing `/etc/astermon`, `/var/lib/astermon`, and `/etc/astermon-node` state are preserved.
 - **Backup:** `astermon-backup.timer` creates daily backups; run a manual backup with:
+
   ```bash
   sudo systemctl start astermon-backup.service
   ```
+
 - **Restore:** Stop the hub, extract `<BACKUP_ARCHIVE>` into `/var/lib/astermon`, fix ownership, and start the hub:
+
   ```bash
   sudo systemctl stop astermon.service
   sudo tar -xzf <BACKUP_ARCHIVE> -C /var/lib/astermon
   sudo chown -R astermon:astermon /var/lib/astermon
   sudo systemctl start astermon.service
   ```
+
 - **Uninstall:** Download and run `uninstall.sh` from the release page (preserves data unless `--purge` is passed):
+
   ```bash
   curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/uninstall.sh"
   sudo sh uninstall.sh
