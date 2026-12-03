@@ -19,7 +19,7 @@ This guide covers installing, enrolling, configuring, and revoking the static `a
 
 - **Binary:** Static musl Linux binary (`x86_64` and `aarch64`, zero `GLIBC_` dependencies). Runs on any Linux host with `systemd` (AlmaLinux 8/9/10, Ubuntu 18.04+, Debian 10+).
 - **Inbound ports:** None. `astermon-node` never listens on any TCP/UDP port.
-- **Outbound requirement:** The node must be able to reach `<HUB_URL>` outbound over HTTPS (`443/tcp`) or HTTP (`8270/tcp`) for enrollment (`/api/ops/nodes/enroll`) and persistent WebSocket (`/api/ops/ws`).
+- **Outbound requirement:** The node must be able to reach `<HUB_URL>` outbound over HTTPS (`443/tcp`) or HTTP (`8270/tcp`) for enrollment and persistent WebSocket (`/api/ops/ws`).
 
 ## 2. Create an Enrollment Token on the Hub
 

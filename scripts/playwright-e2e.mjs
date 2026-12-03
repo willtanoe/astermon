@@ -367,22 +367,33 @@ async function main() {
     assert.equal(clipText, installCmdText, "Copy Install Command must copy full install text");
     assert.equal(page.url().includes(createdTok), false, "token must never appear in page URL");
 
-    // Consuming token once works, reusing it fails with a clear rejection message
-    const pubB64 = Buffer.from(crypto.randomBytes(32)).toString("base64");
-    const enroll1 = await fetch(`${baseUrl}/api/ops/nodes/enroll`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: createdTok, pubkeyB64: pubB64, agentVersion: "0.10.0" }),
-    });
-    assert.equal(enroll1.status, 200, "first enroll with token must succeed");
-    const enroll2 = await fetch(`${baseUrl}/api/ops/nodes/enroll`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: createdTok, pubkeyB64: pubB64, agentVersion: "0.10.0" }),
-    });
-    assert.ok(enroll2.status === 401 || enroll2.status === 403, "reused token must be rejected");
-    const errText = await enroll2.text();
-    assert.match(errText, /invalid|used|expired|unauthorized/i, "rejected token must return clear message");
+    // Consuming token once with astermon-node enroll works, reusing it fails with a clear rejection message
+    const pwTokFile = path.join(tmp, "pw-enr.tok");
+    fs.writeFileSync(pwTokFile, createdTok, { mode: 0o600 });
+    const pwState1 = path.join(tmp, "pw-state-1");
+    const pwState2 = path.join(tmp, "pw-state-2");
+    fs.mkdirSync(pwState1, { recursive: true });
+    fs.mkdirSync(pwState2, { recursive: true });
+    const runEnroll = (stateDir) =>
+      new Promise((resolve) => {
+        const p = spawn(NODE_BIN, [
+          "enroll",
+          "--hub-url",
+          baseUrl,
+          "--token-file",
+          pwTokFile,
+          "--state-dir",
+          stateDir,
+        ]);
+        let stderr = "";
+        p.stderr.on("data", (d) => (stderr += d.toString()));
+        p.on("exit", (code) => resolve({ code, stderr }));
+      });
+    const res1 = await runEnroll(pwState1);
+    assert.equal(res1.code, 0, `first enroll must succeed, got stderr: ${res1.stderr}`);
+    const res2 = await runEnroll(pwState2);
+    assert.notEqual(res2.code, 0, "reused token must be rejected");
+    assert.match(res2.stderr, /invalid|used|expired|unauthorized/i, "rejected token must print clear message");
 
     // Queued/running run recovery after hub restart
     const dbPath = path.join(dataDir, "astermon.db");

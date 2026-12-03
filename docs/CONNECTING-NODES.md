@@ -12,7 +12,7 @@ This document explains the enrollment, authentication, signed execution, clock-s
 
 ## 1. Connection & Execution Flow
 
-1. **Enrollment (once per node):** The operator creates a single-use `<ENROLL_TOKEN>` on the hub. `astermon-node enroll` generates a fresh Ed25519 keypair in `0600` `/var/lib/astermon-node/node.key`, sends its public key plus `<ENROLL_TOKEN>` to `POST <HUB_URL>/api/ops/nodes/enroll`, and stores `<NODE_ID>`, the hub's Ed25519 public key, and `<HUB_URL>` in `/var/lib/astermon-node/identity.json`. The hub marks the enrollment token as used (`used_at`) so it can never be reused.
+1. **Enrollment (once per node):** The operator creates a single-use `<ENROLL_TOKEN>` on the hub. `astermon-node enroll` generates a fresh Ed25519 keypair in `0600` `/var/lib/astermon-node/node.key`, connects over WebSocket to `<HUB_URL>/api/ops/ws`, sends its public key plus `<ENROLL_TOKEN>` in an `Enroll` frame, and stores `<NODE_ID>`, the hub's Ed25519 public key, and `<HUB_URL>` in `/var/lib/astermon-node/identity.json`. The hub marks the enrollment token as used (`used_at`) so it can never be reused.
 2. **Challenge-Response & Persistent Outbound WSS:** `astermon-node run` opens an outbound WebSocket to `/api/ops/ws` (`wss://` when `<HUB_URL>` is `https://`, `ws://` when `http://`). The hub sends a random `nonce` challenge; the node signs `(node_id, nonce, timestamp_ms)` with `node.key`; the hub verifies the signature against `node_keys` and brings the session online.
 3. **Signed Action Envelopes:** Every tool call is JCS-canonicalized, bound to an `action_hash`, assigned a unique nonce and short expiry window, and signed by the hub's Ed25519 key (`ops_hub.key`).
 
@@ -25,7 +25,7 @@ sequenceDiagram
     Op->>Hub: Create single-use ENROLL_TOKEN
     Hub-->>Op: enr_... (15m TTL)
     Node->>Node: Generate Ed25519 keypair (0600 node.key)
-    Node->>Hub: POST /api/ops/nodes/enroll (token + pubkey)
+    Node->>Hub: WSS /api/ops/ws Enroll (token + pubkey)
     Hub->>Hub: Hash & consume token, store node + pubkey
     Hub-->>Node: node_id + hub_pubkey (saved to identity.json)
 
