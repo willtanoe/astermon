@@ -579,7 +579,7 @@ async fn regression_run_timeout_kills_process_group_and_audits() {
     std::fs::write(
         &fake_oc,
         format!(
-            "#!/usr/bin/env bash\nif [ \"$1\" = \"--version\" ]; then\n  echo \"opencode 1.19.6\"\n  exit 0\nfi\nsleep 60 &\necho $! > \"{}\"\nwait\n",
+            "#!/usr/bin/env bash\nif [ \"$1\" = \"--version\" ]; then\n  echo \"opencode 2.4.3\"\n  exit 0\nfi\nsleep 60 &\necho $! > \"{}\"\nwait\n",
             pid_file.display()
         ),
     )
@@ -683,7 +683,7 @@ async fn regression_idle_watchdog_kills_stalled_sidecar_and_audits() {
     let fake_oc = dir.path().join("fake-opencode-idle");
     std::fs::write(
         &fake_oc,
-        "#!/usr/bin/env bash\nif [ \"$1\" = \"--version\" ]; then\n  echo \"opencode 1.19.6\"\n  exit 0\nfi\nprintf '{\"type\":\"step_start\",\"part\":{\"type\":\"step-start\"}}\\n'\nsleep 60\n",
+        "#!/usr/bin/env bash\nif [ \"$1\" = \"--version\" ]; then\n  echo \"opencode 2.4.3\"\n  exit 0\nfi\nprintf '{\"type\":\"step_start\",\"part\":{\"type\":\"step-start\"}}\\n'\nsleep 60\n",
     )
     .unwrap();
     #[cfg(unix)]
@@ -770,7 +770,7 @@ async fn regression_idle_watchdog_does_not_kill_pending_approval_or_slow_tool() 
     let fake_oc = dir.path().join("fake-opencode-slow");
     std::fs::write(
         &fake_oc,
-        "#!/usr/bin/env bash\nif [ \"$1\" = \"--version\" ]; then\n  echo \"opencode 1.19.6\"\n  exit 0\nfi\nprintf '{\"type\":\"step_start\",\"part\":{\"type\":\"step-start\"}}\\n'\nsleep 2.5\nprintf '{\"type\":\"text\",\"part\":{\"type\":\"text\",\"text\":\"Slow tool finished.\"}}\\n'\nprintf '{\"type\":\"step_finish\",\"part\":{\"reason\":\"stop\",\"tokens\":{\"total\":10}}}\\n'\n",
+        "#!/usr/bin/env bash\nif [ \"$1\" = \"--version\" ]; then\n  echo \"opencode 2.4.3\"\n  exit 0\nfi\nprintf '{\"type\":\"step_start\",\"part\":{\"type\":\"step-start\"}}\\n'\nsleep 2.5\nprintf '{\"type\":\"text\",\"part\":{\"type\":\"text\",\"text\":\"Slow tool finished.\"}}\\n'\nprintf '{\"type\":\"step_finish\",\"part\":{\"reason\":\"stop\",\"tokens\":{\"total\":10}}}\\n'\n",
     )
     .unwrap();
     #[cfg(unix)]
