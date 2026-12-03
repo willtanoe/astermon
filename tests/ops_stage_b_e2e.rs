@@ -1066,3 +1066,23 @@ async fn regression_sse_run_events_sets_no_buffer_headers_and_enforces_auth() {
         .unwrap();
     assert_eq!(resp_forbidden.status(), axum::http::StatusCode::FORBIDDEN);
 }
+
+#[test]
+fn regression_local_node_installer_token_dir_permissions_and_cleanup() {
+    let install_sh = std::fs::read_to_string("installer/install.sh").unwrap();
+    // Regression: $ASTERMON_TMP is mktemp -d (0700 root:root), so astermon-node
+    // cannot traverse it. The token file must live in /var/lib/astermon-node.
+    assert!(
+        !install_sh.contains("$ASTERMON_TMP/local-node.tok"),
+        "local-node token must not be written under root-only ASTERMON_TMP"
+    );
+    assert!(
+        install_sh.contains("/var/lib/astermon-node/.local-node.tok"),
+        "local-node token must live in astermon-node state dir"
+    );
+    assert!(
+        install_sh.contains("ASTERMON_LOCAL_TOK_FILE")
+            && install_sh.contains("rm -f -- \"$ASTERMON_LOCAL_TOK_FILE\""),
+        "astermon_cleanup trap must remove ASTERMON_LOCAL_TOK_FILE on every error path"
+    );
+}

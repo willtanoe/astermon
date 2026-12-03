@@ -52,6 +52,7 @@ ASTERMON_RELEASE_BASE_URL=${ASTERMON_RELEASE_BASE_URL:-$DEFAULT_RELEASE_BASE}
 ASTERMON_SUDO=${ASTERMON_SUDO:-}
 
 ASTERMON_TMP=""
+ASTERMON_LOCAL_TOK_FILE=""
 SUDO=""
 NOLOGIN=""
 PARSED_BOOL=""
@@ -131,6 +132,9 @@ ASTERMON_USAGE
 
 astermon_cleanup() {
     _rc=$?
+    if [ -n "${ASTERMON_LOCAL_TOK_FILE:-}" ] && [ -e "$ASTERMON_LOCAL_TOK_FILE" ]; then
+        rm -f -- "$ASTERMON_LOCAL_TOK_FILE"
+    fi
     if [ -n "$ASTERMON_TMP" ] && [ -d "$ASTERMON_TMP" ]; then
         case "$ASTERMON_TMP" in
             "${TMPDIR:-/tmp}"/astermon-install.*) rm -rf -- "$ASTERMON_TMP" ;;
@@ -1157,15 +1161,19 @@ ASTERMON_LOCAL_NODE_UNIT
 
     if [ ! -f /var/lib/astermon-node/identity.json ]; then
         _tok_file="/var/lib/astermon-node/.local-node.tok"
+        ASTERMON_LOCAL_TOK_FILE="$_tok_file"
         rm -f -- "$_tok_file"
         run "$BIN_PATH" --config "$CONFIG_FILE" local-node-token --out "$_tok_file"
+        _enroll_rc=0
         if [ -s "$_tok_file" ]; then
             chown astermon-node:astermon-node "$_tok_file"
             chmod 0600 "$_tok_file"
             su -s /bin/sh astermon-node -c \
-                "$_node_bin enroll --hub-url http://$BIND --token-file $_tok_file --state-dir /var/lib/astermon-node"
+                "$_node_bin enroll --hub-url http://$BIND --token-file $_tok_file --state-dir /var/lib/astermon-node" || _enroll_rc=$?
         fi
         rm -f -- "$_tok_file"
+        ASTERMON_LOCAL_TOK_FILE=""
+        [ "$_enroll_rc" -eq 0 ] || return "$_enroll_rc"
     fi
 
     run systemctl enable astermon-node.service
