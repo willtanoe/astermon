@@ -340,11 +340,7 @@ mod tests {
     #[tokio::test]
     async fn live_opencode_exposes_only_astermon_tools_mcp_when_present() {
         use axum::{
-            extract::State,
-            http::StatusCode,
-            response::IntoResponse,
-            routing::post,
-            Json, Router,
+            extract::State, http::StatusCode, response::IntoResponse, routing::post, Json, Router,
         };
         use std::sync::{Arc, Mutex};
 

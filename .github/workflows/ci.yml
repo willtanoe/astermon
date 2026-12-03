@@ -111,9 +111,26 @@ jobs:
   # ---------------------------------------------------------------------------
   rust:
     name: Rust lint and tests
+    needs: frontend
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+
+      - name: Download frontend assets
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Install pinned OpenCode 2.4.3 sidecar
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL -L "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-linux-x64.tar.gz" -o /tmp/opencode.tar.gz
+          tar -xzf /tmp/opencode.tar.gz -C "$HOME/.local/bin"
+          chmod 0755 "$HOME/.local/bin/opencode"
+          rm -f /tmp/opencode.tar.gz
+          echo "ASTERMON_OPENCODE_BIN=$HOME/.local/bin/opencode" >> "$GITHUB_ENV"
+          echo "ASTERMON_REQUIRE_OPENCODE=1" >> "$GITHUB_ENV"
 
       - name: Read pinned toolchain
         id: toolchain
@@ -347,17 +364,40 @@ jobs:
       - name: Frontend dependency audit
         run: npm --prefix frontend audit --audit-level=high
 
-      - name: cargo deny advisories & licenses
-        uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: taiki-e/install-action@v2
         with:
-          arguments: check advisories bans sources
+          tool: cargo-deny@0.22.2
+
+      - name: cargo deny advisories, licenses, bans & sources
+        run: cargo deny check advisories licenses bans sources
 
   ops-evals:
     name: Ops Agent safety & quality eval gate
+    needs: frontend
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.94.0
+
+      - name: Read pinned toolchain
+        id: toolchain
+        run: |
+          channel=$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)"/\1/p' rust-toolchain.toml)
+          test -n "$channel"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install "${{ steps.toolchain.outputs.channel }}" \
+            --profile minimal
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Download frontend assets
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
       - uses: actions/setup-node@v4
         with:
           node-version: "24"

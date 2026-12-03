@@ -1,0 +1,34 @@
+[graph]
+all-features = true
+
+[advisories]
+ignore = [
+    # sqlx-sqlite 0.9.0 constrains libsqlite3-sys to <0.38.0; patched >=0.39.0 is unusable until sqlx updates.
+    "RUSTSEC-2026-0459",
+]
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-1-Clause",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

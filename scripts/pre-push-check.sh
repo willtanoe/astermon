@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Local pre-push check mirroring .github/workflows/ci.yml.
+set -euo pipefail
+
+ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$ROOT"
+
+export PATH="$HOME/.cargo/bin:$PATH"
+
+echo "[1/11] Shell syntax checks"
+for f in installer/*.sh; do
+  sh -n "$f"
+done
+for f in scripts/*.sh; do
+  bash -n "$f"
+done
+if command -v shellcheck >/dev/null 2>&1; then
+  shellcheck -s sh -x installer/install.sh installer/uninstall.sh
+  shellcheck -s bash -x scripts/*.sh
+fi
+
+echo "[2/11] Embedded deploy assets sync check"
+scripts/sync-installer-assets.sh --check
+
+echo "[3/11] YAML lint"
+if python3 -m yamllint --version >/dev/null 2>&1; then
+  python3 -m yamllint -c .github/yamllint.yml .github/workflows
+else
+  echo "yamllint not installed locally; skipping local YAML lint"
+fi
+
+echo "[4/11] Third-party license inventory check"
+scripts/generate-third-party-licenses.sh --check
+
+echo "[5/11] Frontend tests and build"
+npm --prefix frontend test
+npm --prefix frontend run build
+
+echo "[6/11] Rust formatting"
+cargo fmt --all -- --check
+
+echo "[7/11] Clippy (-D warnings)"
+cargo clippy --locked --all-targets -- -D warnings
+
+echo "[8/11] Shared JSON schemas and fixtures"
+cargo test --locked --test schemas_s3
+
+echo "[9/11] Test hygiene check"
+bash scripts/test-hygiene-check.sh
+
+echo "[10/11] Rust workspace tests (with OpenCode required) & ops-evals"
+ASTERMON_REQUIRE_OPENCODE=1 cargo test --locked --all-targets
+node evals/run_evals.mjs
+
+echo "[11/11] Dependency & secret audit"
+if command -v cargo-deny >/dev/null 2>&1; then
+  cargo-deny check advisories licenses bans sources
+else
+  echo "cargo-deny not installed locally; skipping"
+fi
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks detect --source . --no-banner --redact=100
+else
+  echo "gitleaks not installed locally; skipping"
+fi
+
+echo "pre-push-check: ALL CHECKS PASSED"

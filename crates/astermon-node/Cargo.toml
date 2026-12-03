@@ -2,6 +2,7 @@
 name = "astermon-node"
 version = "0.10.0"
 edition = "2021"
+license = "MIT"
 description = "Outward-only, typed-tool node agent for Astermon"
 
 [[bin]]

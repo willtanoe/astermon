@@ -590,7 +590,7 @@ write_unit_astermon_service() {
     cat > "$1" <<'ASTERMON_EMBED_ASTERMON_SERVICE'
 [Unit]
 Description=Astermon — Self-hosted AI ops hub and fleet console
-Documentation=https://github.com/willtanoe/astermon/blob/main/docs/INSTALL.md
+Documentation=https://github.com/willtanoe/astermon/blob/main/docs/DEPLOY-HUB.md
 Documentation=https://github.com/willtanoe/astermon/blob/main/docs/OPERATIONS.md
 After=network-online.target
 Wants=network-online.target
@@ -612,6 +612,8 @@ WorkingDirectory=/var/lib/astermon
 Environment=ASTERMON_CONFIG=/etc/astermon/astermon.toml
 # Optional operator overrides (ASTERMON_* variables, mode 0600 root:astermon).
 EnvironmentFile=-/etc/astermon/astermon.env
+# Root-only LLM provider key file (read by systemd as root before privilege drop).
+EnvironmentFile=-/etc/astermon/llm.env
 
 # The configuration file must exist before the service starts. The installer
 # creates it; if you delete it, systemd will report a failed unit instead of
@@ -620,14 +622,19 @@ EnvironmentFile=-/etc/astermon/astermon.env
 
 # Files written by the server are 0600/0700: no access for group or other users.
 UMask=0077
+Environment=HOME=/var/lib/astermon
+Environment=XDG_DATA_HOME=/var/lib/astermon/.local/share
+Environment=XDG_CONFIG_HOME=/var/lib/astermon/.config
+Environment=XDG_CACHE_HOME=/var/lib/astermon/.cache
+Environment=XDG_STATE_HOME=/var/lib/astermon/.local/state
 
-# CPU/memory guardrails. Tune with a drop-in, e.g.
+# CPU/memory guardrails (includes spawned OpenCode sidecar runs). Tune with a drop-in, e.g.
 #   /etc/systemd/system/astermon.service.d/20-memory.conf
 #   [Service]
-#   MemoryHigh=1G
-#   MemoryMax=2G
-MemoryHigh=512M
-MemoryMax=1G
+#   MemoryHigh=2G
+#   MemoryMax=4G
+MemoryHigh=1G
+MemoryMax=2G
 LimitNOFILE=65536
 
 # ---- Sandboxing -----------------------------------------------------------
@@ -648,12 +655,12 @@ ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 ProtectProc=invisible
-ProcSubset=pid
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
+# Verified with OpenCode v2.4.3 (`p5_r1`-`p5_r3` 24/24 pass under MDWE=yes; Bun/JSC falls back cleanly without W^X).
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service

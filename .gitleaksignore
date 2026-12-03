@@ -5,3 +5,28 @@
 # catalog_cli.rs test: PEM wrapper around an Ed25519 key generated at test
 # time (the label is now passed in, so newer commits do not match).
 538dc241280465a0b2f975b2625080a2153fa274:src/packages/catalog_cli.rs:private-key:7380
+49edb57e0164b29c3be0f6d5c7b6edcb27823d40:src/packages/catalog_cli.rs:private-key:3826
+
+# Synthetic test/eval/redaction fixtures (never real credentials):
+# evals/scenarios.json (s05 secret-redaction scenario fixture)
+3d33c9ed0fb6b39e44411c1d30e2e8f115bab528:evals/scenarios.json:generic-api-key:39
+# crates/astermon-node/tests/node_tests.rs (node redaction test fixtures)
+abf1486fa3e3c3c08c7cca1e3890d0b36c54d4de:crates/astermon-node/tests/node_tests.rs:generic-api-key:208
+abf1486fa3e3c3c08c7cca1e3890d0b36c54d4de:crates/astermon-node/tests/node_tests.rs:generic-api-key:212
+abf1486fa3e3c3c08c7cca1e3890d0b36c54d4de:crates/astermon-node/tests/node_tests.rs:generic-api-key:266
+# tests/ops_threats.rs (T7 secret-exfiltration redaction test fixtures)
+b44f45fdf4d4cc7d7486e6a4afa5c98c1b202ae1:tests/ops_threats.rs:jwt:180
+b44f45fdf4d4cc7d7486e6a4afa5c98c1b202ae1:tests/ops_threats.rs:generic-api-key:180
+# src/ops/redact.rs (unit test synthetic JWT/PEM/API-key fixtures)
+dbb3f72b622fcb52c277c6f00d4a4b8a2f3a657f:src/ops/redact.rs:private-key:424
+dbb3f72b622fcb52c277c6f00d4a4b8a2f3a657f:src/ops/redact.rs:jwt:428
+ccf3d290fc1ed85ec90157fc22db6ecb41dd3422:src/ops/redact.rs:jwt:274
+ccf3d290fc1ed85ec90157fc22db6ecb41dd3422:src/ops/redact.rs:generic-api-key:270
+ccf3d290fc1ed85ec90157fc22db6ecb41dd3422:src/ops/redact.rs:generic-api-key:294
+# tests/ops_stage_a_e2e.rs, tests/api_e2e.rs, src/ops/push.rs, src/linux_apps/native_broker.rs (test fixtures)
+2984ae3743c138c98f4d72e1e8cb1916174e290d:tests/ops_stage_a_e2e.rs:generic-api-key:266
+775edaeced6b4254f5944d06307fa73f60af0b7e:src/ops/push.rs:generic-api-key:190
+fe8fb05cfb1d8a095d330f98a93ddb3b8d1a0c06:tests/api_e2e.rs:generic-api-key:4452
+9b24409b2aedfedf0f4e07400418db0a1b006f24:src/linux_apps/native_broker.rs:generic-api-key:1483
+# scripts/xpra-poc/mock-rast.mjs (PoC mock script dummy key)
+c83dd620bd7785e4677c0bf0a7ac898d819e6dff:scripts/xpra-poc/mock-rast.mjs:generic-api-key:24
