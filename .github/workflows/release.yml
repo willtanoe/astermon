@@ -5,9 +5,15 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      dry_run:
+        description: "Build, package, checksum, attest, and verify artifacts without creating a GitHub Release"
+        required: false
+        default: true
+        type: boolean
       version:
-        description: "Version to release, without the leading v (e.g. 0.1.0)"
-        required: true
+        description: "Version to release, without the leading v (defaults to Cargo.toml version)"
+        required: false
+        default: ""
         type: string
       prerelease:
         description: "Mark the release as a pre-release"
@@ -54,7 +60,11 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            raw="$INPUT_VERSION"
+            if [[ -n "$INPUT_VERSION" ]]; then
+              raw="$INPUT_VERSION"
+            else
+              raw=$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+            fi
           else
             raw="${GITHUB_REF_NAME}"
           fi
@@ -106,6 +116,8 @@ jobs:
             echo "| --- | --- |"
             echo "| \`astermon-linux-x86_64\` | Static frontend embedded; x86_64 Linux (glibc >= 2.35) |"
             echo "| \`astermon-linux-aarch64\` | Static frontend embedded; aarch64 Linux (glibc >= 2.39) |"
+            echo "| \`astermon-node-${version}-linux-x86_64.tar.gz\` | Static musl node agent tarball (x86_64, zero GLIBC deps) |"
+            echo "| \`astermon-node-${version}-linux-aarch64.tar.gz\` | Static musl node agent tarball (aarch64, zero GLIBC deps) |"
             echo "| \`SHA256SUMS\` | SHA-256 checksums for every asset |"
             echo "| \`install.sh\` | Installer (POSIX sh, pinned to this release) |"
             echo "| \`uninstall.sh\` | Uninstaller |"
@@ -134,6 +146,8 @@ jobs:
             echo '```bash'
             echo "gh attestation verify astermon-linux-x86_64 --repo willtanoe/astermon"
             echo "gh attestation verify astermon-linux-aarch64 --repo willtanoe/astermon"
+            echo "gh attestation verify astermon-node-${version}-linux-x86_64.tar.gz --repo willtanoe/astermon"
+            echo "gh attestation verify astermon-node-${version}-linux-aarch64.tar.gz --repo willtanoe/astermon"
             echo "gh attestation verify SHA256SUMS --repo willtanoe/astermon"
             echo '```'
             echo
@@ -398,12 +412,50 @@ jobs:
         with:
           subject-path: dist/SHA256SUMS
 
-      - name: Verify release assets
+      - name: Verify release assets, GLIBC floor, and static musl node tarballs
         run: |
           set -euo pipefail
           ls -l dist
           (cd dist && sha256sum --check --strict SHA256SUMS)
           scripts/verify-release.sh --dir dist --version "${{ needs.prepare.outputs.version }}"
+
+          check_hub_glibc() {
+            bin="$1"
+            max_ver="$2"
+            hub_glibc=$(objdump -T "$bin" | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' | sort -V | tail -n 1 || true)
+            hub_ver="${hub_glibc#GLIBC_}"
+            echo "$bin highest GLIBC symbol: ${hub_glibc:-none} (max: GLIBC_${max_ver})"
+            if [ -n "$hub_ver" ] && [ "$(printf '%s\n%s\n' "$max_ver" "$hub_ver" | sort -V | tail -n 1)" != "$max_ver" ]; then
+              echo "ERROR: $bin GLIBC floor rose above GLIBC_${max_ver} (got ${hub_glibc})" >&2
+              exit 1
+            fi
+          }
+          check_hub_glibc dist/astermon-linux-x86_64 "2.35"
+          check_hub_glibc dist/astermon-linux-aarch64 "2.39"
+
+          for arch in x86_64 aarch64; do
+            tb=$(ls dist/astermon-node-*-linux-${arch}.tar.gz)
+            ext=$(mktemp -d)
+            tar -xzf "$tb" -C "$ext"
+            nbin=$(find "$ext" -name astermon-node -type f | head -n 1)
+            test -n "$nbin"
+            echo "=== $tb: file & objdump check ==="
+            file "$nbin"
+            if objdump -T "$nbin" 2>/dev/null | grep -q 'GLIBC_'; then
+              echo "ERROR: $tb contains GLIBC_ symbols" >&2
+              exit 1
+            fi
+            echo "$tb: static astermon-node with zero GLIBC_ symbols"
+            rm -rf "$ext"
+          done
+
+      - name: Upload dry-run artifacts to workflow run
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Verify release provenance attestations
         # gh attestation verify needs a reasonably recent gh CLI; install a
@@ -444,6 +496,7 @@ jobs:
           echo "All release assets carry valid build-provenance attestations"
 
       - name: Publish release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
@@ -465,6 +518,7 @@ jobs:
             dist/astermon.toml.example
 
       - name: Verify published release assets
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -479,3 +533,95 @@ jobs:
             }
           done
           echo "Release $tag published with all expected assets"
+
+  # ---------------------------------------------------------------------------
+  # Verify deploy/install-node.sh against staged x86_64 artifacts (install +
+  # checksum failure path)
+  # ---------------------------------------------------------------------------
+  verify-install-node:
+    name: Verify install-node.sh (x86_64)
+    needs: [prepare, release]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: dist
+
+      - name: Test install-node.sh with SHA256SUMS and tampered tarball failure
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          hub_pid=""
+          cleanup() {
+            set +e
+            [ -n "$hub_pid" ] && kill "$hub_pid" 2>/dev/null || true
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+
+          mkdir -p "$work/hub-data"
+          cat > "$work/astermon.toml" <<EOF
+          bind = "127.0.0.1:18799"
+          data_dir = "$work/hub-data"
+          log_level = "warn"
+          EOF
+          chmod +x dist/astermon-linux-x86_64
+          ASTERMON_CONFIG="$work/astermon.toml" ./dist/astermon-linux-x86_64 serve >"$work/hub.log" 2>&1 &
+          hub_pid=$!
+          for _ in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:18799/healthz >/dev/null 2>&1 && break
+            sleep 0.25
+          done
+
+          printf '%s\n' 'DryRun-Smoke-Passw0rd-1!' | \
+            ASTERMON_CONFIG="$work/astermon.toml" ./dist/astermon-linux-x86_64 user create-admin dryadmin --password-stdin >/dev/null
+          curl -fsS -c "$work/ck" -H 'Content-Type: application/json' \
+            -d '{"username":"dryadmin","password":"DryRun-Smoke-Passw0rd-1!"}' \
+            http://127.0.0.1:18799/api/auth/login > "$work/login.json"
+          csrf=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["csrfToken"])' < "$work/login.json")
+          tok=$(curl -fsS -b "$work/ck" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+            -d '{"label":"ci-install-node"}' http://127.0.0.1:18799/api/ops/enrollment-tokens \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+
+          tb=$(ls dist/astermon-node-*-linux-x86_64.tar.gz)
+          tb_base=$(basename "$tb")
+          want_sha=$(grep -E "[[:space:]]\*?${tb_base}$" dist/SHA256SUMS | awk '{print $1; exit}')
+          test -n "$want_sha"
+
+          sudo bash deploy/install-node.sh \
+            --hub-url http://127.0.0.1:18799 \
+            --tarball "$tb" \
+            --sha256 "$want_sha" \
+            --token "$tok" \
+            --skip-service \
+            --user "$(id -un)" \
+            --install-dir "$work/opt" \
+            --config-dir "$work/etc" \
+            --state-dir "$work/var" \
+            --unit-dir "$work/unit"
+          "$work/opt/astermon-node" --version
+
+          # Failure path: tampered tarball must abort and leave nothing installed
+          cp "$tb" "$work/tampered.tar.gz"
+          printf 'x' >> "$work/tampered.tar.gz"
+          if sudo bash deploy/install-node.sh \
+            --hub-url http://127.0.0.1:18799 \
+            --tarball "$work/tampered.tar.gz" \
+            --sha256 "$want_sha" \
+            --token "$tok" \
+            --skip-service \
+            --user "$(id -un)" \
+            --install-dir "$work/bad-opt" \
+            --config-dir "$work/bad-etc" \
+            --state-dir "$work/bad-var" \
+            --unit-dir "$work/bad-unit"; then
+            echo "ERROR: install-node.sh must fail on tampered tarball" >&2
+            exit 1
+          fi
+          test ! -e "$work/bad-opt"
+          test ! -e "$work/bad-etc"
+          echo "install-node.sh verified on x86_64 tarball + tampered failure path"
