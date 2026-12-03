@@ -81,3 +81,8 @@ When installed with `installer/install.sh` (`--with-local-node`, enabled by defa
 - Deploy node agents using [docs/NODE-DEPLOY.md](NODE-DEPLOY.md).
 - Configure alert thresholds, budgets, and security hardening in Control Panel.
 - Review [docs/OPS-RUNBOOK.md](OPS-RUNBOOK.md) for backup, restore, and audit anchor verification.
+
+## 8. Supported Platforms
+
+- **Hub (`astermon`):** Dynamically linked Linux binary (`x86_64` and `aarch64`). CI enforces a GLIBC symbol floor of `GLIBC_2.35` on `x86_64` (Ubuntu 22.04) and `GLIBC_2.39` on `aarch64` (Ubuntu 24.04 ARM). On `x86_64`, use Ubuntu 22.04+ or AlmaLinux 10 (not AlmaLinux 9, which ships glibc 2.34). Supporting older glibc hosts for the hub would require building in an older-glibc container or statically linking `astermon` (including `libsqlite3-sys`) against musl.
+- **Node agent (`astermon-node`):** Static musl Linux binary (`x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`) with zero GLIBC dependencies — runs on any Linux distribution with `systemd`.

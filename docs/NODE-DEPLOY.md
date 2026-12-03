@@ -74,3 +74,8 @@ Revoking a node in the hub's **Fleet** window immediately disconnects the sessio
 ## 6. Why the Hub Does Not Inspect Itself
 
 The Astermon hub never runs `systemctl`, `journalctl`, `ss`, or firewall commands in-process. Instead, the hub's own host is inspected through a dedicated local `astermon-node` (`This server (<hostname>)`, provisioned automatically by `--with-local-node`), preserving trust-root separation, the hub's `NoNewPrivileges=yes` sandbox, read-only default policy, and node-enforced self-protection against modifying `astermon.service`, `astermon-node.service`, or `astermon-opencode-sidecar.service`.
+
+## 7. Supported Platforms
+
+- **Node agent (`astermon-node`):** Statically linked Linux binary (`x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`) with zero `GLIBC_*` symbol dependencies; runs on any Linux distribution with `systemd` (including older distributions such as AlmaLinux 8/9, Debian 10+, Ubuntu 18.04+). `deploy/install-node.sh` verifies the tarball SHA-256 checksum (`--sha256`, `.sha256`, or `SHA256SUMS`) before extracting or modifying the system.
+- **Hub (`astermon`):** Dynamically linked Linux binary requiring `GLIBC_2.35+` on `x86_64` (Ubuntu 22.04+, AlmaLinux 10+; not AlmaLinux 9) and `GLIBC_2.39+` on `aarch64` (Ubuntu 24.04 ARM), enforced by CI. Supporting older glibc hosts for the hub would require building in an older-glibc container or statically linking `astermon` (including `libsqlite3-sys`) against musl.

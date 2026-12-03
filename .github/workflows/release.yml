@@ -217,8 +217,14 @@ jobs:
         run: |
           rustup toolchain install "${{ steps.toolchain.outputs.channel }}" \
             --profile minimal
+          rustup target add "${{ matrix.arch }}-unknown-linux-musl"
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: Install musl-tools for static node build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
 
       - name: Download frontend assets
         uses: actions/download-artifact@v4
@@ -226,9 +232,17 @@ jobs:
           name: frontend-dist
           path: frontend/dist
 
-      - name: Build release binary
+      - name: Build release binaries (hub + static musl node)
         # AI Agent is an App Center package built in Enricko/rast-packages.
-        run: cargo build --release --locked --bin astermon
+        run: |
+          cargo build --release --locked -p astermon
+          cargo build --release --locked --target "${{ matrix.arch }}-unknown-linux-musl" -p astermon-node
+          node_bin="target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node"
+          if objdump -T "$node_bin" 2>/dev/null | grep -q 'GLIBC_'; then
+            echo "ERROR: astermon-node must be static musl with zero GLIBC dependencies" >&2
+            exit 1
+          fi
+          "$node_bin" --version >/dev/null
 
       - name: Verify binary version
         run: |
@@ -293,11 +307,24 @@ jobs:
           chmod 0755 "$asset"
           sha256sum "$asset" > "$asset.sha256"
           cat "$asset.sha256"
+          ver=$(grep -m1 '^version = ' crates/astermon-node/Cargo.toml | sed -E 's/version = "(.*)"/\1/')
+          pkg="astermon-node-${ver}-linux-${{ matrix.arch }}"
+          mkdir -p "$pkg"
+          install -m 0755 "target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node" "$pkg/astermon-node"
+          install -m 0644 deploy/astermon-node.service "$pkg/astermon-node.service"
+          install -m 0644 deploy/policy.toml.example "$pkg/policy.toml.example"
+          install -m 0755 deploy/install-node.sh "$pkg/install-node.sh"
+          tar -czf "${pkg}.tar.gz" "$pkg"
+          rm -rf "$pkg"
+          sha256sum "${pkg}.tar.gz" > "${pkg}.tar.gz.sha256"
+          cat "${pkg}.tar.gz.sha256"
 
       - name: Attest build provenance (native ${{ matrix.arch }})
         uses: actions/attest-build-provenance@v2
         with:
-          subject-path: astermon-linux-${{ matrix.arch }}
+          subject-path: |
+            astermon-linux-${{ matrix.arch }}
+            astermon-node-*-linux-${{ matrix.arch }}.tar.gz
 
       - name: Upload release asset
         uses: actions/upload-artifact@v4
@@ -306,6 +333,8 @@ jobs:
           path: |
             astermon-linux-${{ matrix.arch }}
             astermon-linux-${{ matrix.arch }}.sha256
+            astermon-node-*-linux-${{ matrix.arch }}.tar.gz
+            astermon-node-*-linux-${{ matrix.arch }}.tar.gz.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -357,6 +386,7 @@ jobs:
           chmod 0755 dist/install.sh dist/uninstall.sh
 
           (cd dist && sha256sum astermon-linux-x86_64 astermon-linux-aarch64 \
+            astermon-node-*-linux-x86_64.tar.gz astermon-node-*-linux-aarch64.tar.gz \
             install.sh uninstall.sh astermon.toml.example > SHA256SUMS)
 
           test -x dist/install.sh
@@ -395,7 +425,7 @@ jobs:
             verifier="${gh_dir}/bin/gh"
           fi
           "$verifier" --version
-          for file in dist/astermon-linux-x86_64 dist/astermon-linux-aarch64 dist/SHA256SUMS; do
+          for file in dist/astermon-linux-x86_64 dist/astermon-linux-aarch64 dist/astermon-node-*-linux-x86_64.tar.gz dist/astermon-node-*-linux-aarch64.tar.gz dist/SHA256SUMS; do
             echo "verifying build provenance: $file"
             verified=no
             for attempt in 1 2 3 4 5; do
@@ -427,6 +457,8 @@ jobs:
           files: |
             dist/astermon-linux-x86_64
             dist/astermon-linux-aarch64
+            dist/astermon-node-*-linux-x86_64.tar.gz
+            dist/astermon-node-*-linux-aarch64.tar.gz
             dist/SHA256SUMS
             dist/install.sh
             dist/uninstall.sh

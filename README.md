@@ -71,3 +71,8 @@ npm --prefix frontend run build
 - Screenshot inventory: [docs/images/README.md](docs/images/README.md)
 - Third-party licenses: [docs/THIRD-PARTY-LICENSES.md](docs/THIRD-PARTY-LICENSES.md)
 - License: MIT ([LICENSE](LICENSE)) — Based on RAST by Enricko Putra Hartono (MIT).
+
+## Supported Platforms
+
+- **Node agent (`astermon-node`):** Statically linked Linux binary (`x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`) with zero GLIBC dependencies — runs on any Linux host with `systemd` (including older distributions such as AlmaLinux 8/9, Debian 10+, Ubuntu 18.04+).
+- **Hub (`astermon`):** Dynamically linked Linux binary (`x86_64` and `aarch64`). CI enforces a GLIBC symbol floor of `GLIBC_2.35` or newer on `x86_64` (built on Ubuntu 22.04) and `GLIBC_2.39` or newer on `aarch64` (built on Ubuntu 24.04 ARM). For example, `x86_64` supports Ubuntu 22.04+ and AlmaLinux 10, not AlmaLinux 9 (glibc 2.34). Supporting older glibc hosts for the hub would require building `astermon` in an older-glibc container (e.g. AlmaLinux 8/9) or statically linking `astermon` (including `libsqlite3-sys`) with musl.

@@ -5,6 +5,8 @@ HUB_URL=""
 TOKEN="${ASTERMON_ENROLL_TOKEN:-}"
 TOKEN_FILE=""
 TARBALL=""
+EXPECTED_SHA256=""
+SKIP_CHECKSUM=0
 SKIP_SERVICE=0
 NODE_USER="astermon-node"
 INSTALL_DIR="/opt/astermon-node"
@@ -15,7 +17,7 @@ SERVICE_NAME="astermon-node"
 
 usage() {
   cat <<'EOF'
-Usage: install-node.sh --hub-url <URL> --tarball <PATH> [--token <TOKEN> | --token-file <PATH>] [--skip-service]
+Usage: install-node.sh --hub-url <URL> --tarball <PATH> [--token <TOKEN> | --token-file <PATH>] [--sha256 <HEX>] [--skip-checksum] [--skip-service]
                        [--user <USER>] [--install-dir <DIR>] [--config-dir <DIR>] [--state-dir <DIR>]
                        [--unit-dir <DIR>] [--service-name <NAME>]
 
@@ -42,6 +44,14 @@ while [[ $# -gt 0 ]]; do
     --tarball)
       TARBALL="${2:?missing value for --tarball}"
       shift 2
+      ;;
+    --sha256)
+      EXPECTED_SHA256="${2:?missing value for --sha256}"
+      shift 2
+      ;;
+    --skip-checksum)
+      SKIP_CHECKSUM=1
+      shift
       ;;
     --skip-service)
       SKIP_SERVICE=1
@@ -83,11 +93,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ $EUID -ne 0 ]]; then
-  echo "install-node.sh must run as root" >&2
-  exit 1
-fi
-
 if [[ -z "$HUB_URL" || -z "$TARBALL" ]]; then
   echo "--hub-url and --tarball are required" >&2
   usage >&2
@@ -102,6 +107,32 @@ fi
 if [[ -z "$TOKEN" && -z "$TOKEN_FILE" ]]; then
   echo "Provide --token, --token-file, or ASTERMON_ENROLL_TOKEN" >&2
   exit 2
+fi
+
+if [[ "$SKIP_CHECKSUM" -eq 0 ]]; then
+  ACTUAL_SHA256="$(sha256sum "$TARBALL" | awk '{print tolower($1)}')"
+  TARBALL_BASE="$(basename -- "$TARBALL")"
+  TARBALL_DIR="$(dirname -- "$TARBALL")"
+  if [[ -n "$EXPECTED_SHA256" ]]; then
+    WANT_SHA256="$(printf '%s' "$EXPECTED_SHA256" | tr '[:upper:]' '[:lower:]')"
+  elif [[ -f "${TARBALL}.sha256" ]]; then
+    WANT_SHA256="$(awk '{print tolower($1); exit}' "${TARBALL}.sha256")"
+  elif [[ -f "${TARBALL_DIR}/SHA256SUMS" ]] && grep -Eq "[[:space:]]\*?${TARBALL_BASE//./\\.}$" "${TARBALL_DIR}/SHA256SUMS"; then
+    WANT_SHA256="$(grep -E "[[:space:]]\*?${TARBALL_BASE//./\\.}$" "${TARBALL_DIR}/SHA256SUMS" | awk '{print tolower($1); exit}')"
+  else
+    echo "Checksum verification failed: missing ${TARBALL}.sha256 or SHA256SUMS (or pass --sha256 <HEX>)" >&2
+    exit 1
+  fi
+  if [[ -z "$WANT_SHA256" || "$ACTUAL_SHA256" != "$WANT_SHA256" ]]; then
+    echo "Checksum verification failed for $TARBALL (expected ${WANT_SHA256:-empty}, got $ACTUAL_SHA256)" >&2
+    exit 1
+  fi
+  echo "Verified SHA-256 checksum for $TARBALL_BASE"
+fi
+
+if [[ $EUID -ne 0 ]]; then
+  echo "install-node.sh must run as root" >&2
+  exit 1
 fi
 
 if ! id -u "$NODE_USER" >/dev/null 2>&1; then

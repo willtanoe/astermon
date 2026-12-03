@@ -1086,3 +1086,61 @@ fn regression_local_node_installer_token_dir_permissions_and_cleanup() {
         "astermon_cleanup trap must remove ASTERMON_LOCAL_TOK_FILE on every error path"
     );
 }
+
+#[test]
+fn regression_install_node_verifies_checksum_and_aborts_on_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let tarball = dir.path().join("astermon-node-test.tar.gz");
+    std::fs::write(&tarball, b"not-a-real-tarball").unwrap();
+    let sha_file = dir.path().join("astermon-node-test.tar.gz.sha256");
+    std::fs::write(
+        &sha_file,
+        "0000000000000000000000000000000000000000000000000000000000000000  astermon-node-test.tar.gz\n",
+    )
+    .unwrap();
+
+    let install_dir = dir.path().join("opt");
+    let config_dir = dir.path().join("etc");
+    let state_dir = dir.path().join("var");
+    let unit_dir = dir.path().join("unit");
+
+    let out = std::process::Command::new("bash")
+        .arg("deploy/install-node.sh")
+        .args(["--hub-url", "http://127.0.0.1:8270"])
+        .args(["--tarball", tarball.to_str().unwrap()])
+        .args(["--token", "enr_dummy"])
+        .args(["--install-dir", install_dir.to_str().unwrap()])
+        .args(["--config-dir", config_dir.to_str().unwrap()])
+        .args(["--state-dir", state_dir.to_str().unwrap()])
+        .args(["--unit-dir", unit_dir.to_str().unwrap()])
+        .output()
+        .unwrap();
+
+    assert!(!out.status.success(), "tampered checksum must abort");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("Checksum verification failed"),
+        "expected checksum failure message, got: {stderr}"
+    );
+    assert!(!install_dir.exists(), "must leave nothing installed");
+    assert!(!config_dir.exists(), "must leave no config installed");
+    assert!(!state_dir.exists(), "must leave no state dir created");
+    assert!(!unit_dir.exists(), "must leave no systemd unit installed");
+
+    // Also verify missing checksum fails closed
+    std::fs::remove_file(&sha_file).unwrap();
+    let out_missing = std::process::Command::new("bash")
+        .arg("deploy/install-node.sh")
+        .args(["--hub-url", "http://127.0.0.1:8270"])
+        .args(["--tarball", tarball.to_str().unwrap()])
+        .args(["--token", "enr_dummy"])
+        .args(["--install-dir", install_dir.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!out_missing.status.success(), "missing checksum must abort");
+    assert!(
+        String::from_utf8_lossy(&out_missing.stderr).contains("Checksum verification failed"),
+        "expected fail-closed checksum error"
+    );
+    assert!(!install_dir.exists());
+}
