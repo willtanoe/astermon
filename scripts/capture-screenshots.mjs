@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Captures clean 1440x900 demo screenshots into docs/images/ using Playwright Chromium.
-// Uses only synthetic demo data (demo account, web-01 / db-01 / edge-01) and fails if
+// Uses only synthetic demo data (demo account, web-01 / db-01 / edge-01 / web-02) and fails if
 // any screenshot is missing, empty, or contains secret patterns or private IPs.
 
 import assert from "node:assert/strict";

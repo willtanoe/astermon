@@ -17,18 +17,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  screenshots:
-    name: Capture and update docs/images screenshots
+  capture:
+    name: Capture and optimize screenshots (read-only)
     if: github.event_name != 'pull_request' && !github.event.repository.fork && github.repository == 'willtanoe/astermon'
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -49,7 +49,7 @@ jobs:
         run: |
           rustup toolchain install "${{ steps.toolchain.outputs.channel }}" --profile minimal
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Build hub binary
         run: cargo build --locked -p astermon
@@ -61,15 +61,15 @@ jobs:
           npm install --no-save playwright
           npx playwright install --with-deps chromium
 
-      - name: Capture screenshots into docs/images
+      - name: Capture screenshots into staging directory
         env:
-          ASTERMON_SCREENSHOT_DIR: docs/images
+          ASTERMON_SCREENSHOT_DIR: /tmp/astermon-docs-images
         run: node scripts/capture-screenshots.mjs
 
       - name: Optimize PNGs and verify dimensions and sizes
         run: |
-          pngquant --force --ext .png --quality=60-90 --speed 1 docs/images/*.png || true
-          for f in docs/images/*.png; do
+          pngquant --force --ext .png --quality=60-90 --speed 1 /tmp/astermon-docs-images/*.png || true
+          for f in /tmp/astermon-docs-images/*.png; do
             if [ "$(wc -c < "$f")" -ge 307200 ]; then
               pngquant --force --ext .png --quality=30-75 --speed 1 "$f" || true
             fi
@@ -77,7 +77,7 @@ jobs:
               pngquant --force --ext .png 128 "$f" || true
             fi
           done
-          optipng -o2 docs/images/*.png
+          optipng -o2 /tmp/astermon-docs-images/*.png
           python3 - <<'PY'
           import os, struct, sys
 
@@ -93,7 +93,7 @@ jobs:
           max_bytes = 307200  # 300 KB
           errors = []
           for name in expected:
-              path = os.path.join("docs", "images", name)
+              path = os.path.join("/tmp/astermon-docs-images", name)
               if not os.path.isfile(path):
                   errors.append(f"missing {path}")
                   continue
@@ -115,13 +115,83 @@ jobs:
               sys.exit(1)
           PY
 
+      - name: Upload verified screenshots artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: screenshots-docs-images
+          path: /tmp/astermon-docs-images/*.png
+          if-no-files-found: error
+          retention-days: 7
+
+  commit:
+    name: Commit verified screenshots to docs/images
+    needs: capture
+    if: github.event_name != 'pull_request' && !github.event.repository.fork && github.repository == 'willtanoe/astermon'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Download verified screenshots artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: screenshots-docs-images
+          path: /tmp/screenshots-verify
+
+      - name: Verify exact 7 PNGs (names, signatures, 1440x900, < 300 KB)
+        run: |
+          python3 - <<'PY'
+          import os, shutil, struct, sys
+
+          staging = "/tmp/screenshots-verify"
+          expected = sorted([
+              "desktop.png",
+              "agent-chat.png",
+              "approvals.png",
+              "fleet-status.png",
+              "ops-audit.png",
+              "resource-monitor.png",
+              "security-panel.png",
+          ])
+          actual = sorted(os.listdir(staging))
+          if actual != expected:
+              print(f"ERROR: artifact file set mismatch: expected {expected}, got {actual}", file=sys.stderr)
+              sys.exit(1)
+
+          max_bytes = 307200  # 300 KB
+          os.makedirs("docs/images", exist_ok=True)
+          for name in expected:
+              src = os.path.join(staging, name)
+              if os.path.islink(src) or not os.path.isfile(src):
+                  print(f"ERROR: {src} is not a regular file", file=sys.stderr)
+                  sys.exit(1)
+              size = os.path.getsize(src)
+              with open(src, "rb") as f:
+                  header = f.read(24)
+              if header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
+                  print(f"ERROR: {src} invalid PNG signature", file=sys.stderr)
+                  sys.exit(1)
+              w, h = struct.unpack(">II", header[16:24])
+              if (w, h) != (1440, 900):
+                  print(f"ERROR: {src} expected 1440x900, got {w}x{h}", file=sys.stderr)
+                  sys.exit(1)
+              if size >= max_bytes:
+                  print(f"ERROR: {src} size {size} >= {max_bytes}", file=sys.stderr)
+                  sys.exit(1)
+              print(f"verified {name}: {w}x{h}, {size} bytes")
+              shutil.copyfile(src, os.path.join("docs", "images", name))
+          PY
+
       - name: Commit and push updated screenshots if changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/images/*.png
           if git diff --cached --quiet -- docs/images/*.png; then
-            echo "No screenshot changes to commit."
+            echo "No screenshot byte changes to commit."
             exit 0
           fi
           git commit -m "docs: update screenshots [skip ci]" -- docs/images/*.png
