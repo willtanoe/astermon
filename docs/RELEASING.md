@@ -88,3 +88,19 @@ gh attestation verify SHA256SUMS --repo willtanoe/astermon
    ```
 
    For OpenCode sidecar rollback details, see [OPS-RUNBOOK.md](OPS-RUNBOOK.md).
+
+## 6. CI Trust Model
+
+All GitHub Actions workflows default to `permissions: contents: read`, pin third-party actions to full 40-character commit SHAs, and isolate privileged tokens from jobs that run package managers or repository scripts:
+
+- **CI (`ci.yml`):** Every job runs with `contents: read` (plus `pull-requests: read` on `security` for gitleaks). No CI job can push commits, create releases, or mint provenance attestations.
+- **Screenshots (`screenshots.yml`):** Split into `capture` (`contents: read`, `persist-credentials: false`, runs `npm`, `cargo`, Playwright, and `pngquant`) and `commit` (`contents: write`, runs no `npm`/`cargo`/repository scripts, validates exact 7 PNG filenames/signatures/`1440x900`/`< 300 KB`, and commits only `docs/images/*.png` on `main` pushes).
+- **Release (`release.yml`):** `prepare`, `frontend`, `build`, `assemble`, and `verify-install-node` all run with `contents: read` only. Only `release` holds `contents: write`, `id-token: write`, and `attestations: write`, runs no repository code or `actions/checkout`, re-verifies `SHA256SUMS`, and only attests and publishes on `refs/tags/v*` pushes (`workflow_dispatch` with `dry_run=true` is an attest-less rehearsal).
+
+Recommended GitHub repository security settings:
+
+- **Workflow permissions:** Read repository contents and packages permissions (`contents: read` default).
+- **Fork pull requests:** Require approval for all outside collaborators before running workflows.
+- **Secret scanning:** Enable secret scanning and push protection.
+- **Dependabot:** Enable Dependabot alerts and security updates (complementing `.github/dependabot.yml` for `github-actions`, `cargo`, and `npm`).
+- **Tag protection:** Protect `v*` tags so only maintainers/release automation can create or delete release tags.

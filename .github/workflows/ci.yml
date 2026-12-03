@@ -70,6 +70,9 @@ jobs:
       - name: YAML lint
         run: python3 -m yamllint -c .github/yamllint.yml .github/workflows
 
+      - name: Workflow SHA pins and permissions check
+        run: python3 scripts/check-workflow-pins.py
+
       - name: Third-party license inventory is up to date
         run: scripts/generate-third-party-licenses.sh --check
 

@@ -22,12 +22,13 @@ fi
 echo "[2/11] Embedded deploy assets sync check"
 scripts/sync-installer-assets.sh --check
 
-echo "[3/11] YAML lint"
+echo "[3/11] YAML lint & workflow SHA pin check"
 if python3 -m yamllint --version >/dev/null 2>&1; then
   python3 -m yamllint -c .github/yamllint.yml .github/workflows
 else
   echo "yamllint not installed locally; skipping local YAML lint"
 fi
+python3 scripts/check-workflow-pins.py
 
 echo "[4/12] Third-party license inventory check"
 scripts/generate-third-party-licenses.sh --check
