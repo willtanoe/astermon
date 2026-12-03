@@ -351,7 +351,7 @@ async function main() {
     await openApp("fleet");
     await page.waitForSelector(".ops-fleet-app input", { timeout: 10000 });
     await page.fill(".ops-fleet-app input", "pw-node-01");
-    await page.click('.ops-fleet-app button:has-text("Create Token")');
+    await page.click('.ops-fleet-app button:has-text("Create Enrollment Token")');
     await page.waitForSelector(".ops-fleet-app .ops-install-cmd", { timeout: 10000 });
     const tokenBoxText = await page.locator(".ops-fleet-app .ops-banner").innerText();
     assert.match(tokenBoxText, /expires in/i, "token expiry must be shown");

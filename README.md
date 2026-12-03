@@ -53,7 +53,7 @@ Setup token (valid for 60 minutes, single use):
 Open http://192.0.2.10:8270 and paste it into the first-run setup form.
 ```
 
-3. **Add a remote Linux node:** Open **Fleet**, enter a label, click **Create Token**, copy the install command, and run it on the target node after verifying the release checksum:
+3. **Add a remote Linux node:** Open **Fleet**, enter a label, click **Create Enrollment Token**, copy the install command, and run it on the target node:
 
 ```bash
 sudo bash install-node.sh --hub-url <HUB_URL> --tarball <NODE_TARBALL> --sha256 <TARBALL_SHA256> --token <ENROLL_TOKEN>
