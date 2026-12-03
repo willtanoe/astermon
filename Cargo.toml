@@ -61,7 +61,7 @@ astermon-proto = { path = "crates/astermon-proto" }
 astermon-node = { path = "crates/astermon-node" }
 tempfile = "3"
 http-body-util = "0.1"
-tokio-tungstenite = "0.29.0"
+tokio-tungstenite = "0.30.0"
 
 [profile.release]
 opt-level = "z"
