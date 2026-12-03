@@ -39,6 +39,7 @@ RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
+MemoryDenyWriteExecute=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
 SystemCallFilter=@system-service

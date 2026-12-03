@@ -70,9 +70,8 @@ RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-# Required by the OpenCode v2.4.3 sidecar child process (`opencode run`, Bun/JavaScriptCore JIT)
-# which astermon spawns inside the hub cgroup when executing agent runs.
-MemoryDenyWriteExecute=no
+# Verified with OpenCode v2.4.3 (`p5_r1`-`p5_r3` 24/24 pass under MDWE=yes; Bun/JSC falls back cleanly without W^X).
+MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @mount @swap @reboot @obsolete @raw-io @cpu-emulation
