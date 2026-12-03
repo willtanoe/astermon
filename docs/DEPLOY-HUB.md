@@ -103,6 +103,12 @@ Open http://192.0.2.10:8270 and paste it into the first-run setup form.
 
 Open `<HUB_URL>` in your browser, paste `<SETUP_TOKEN>`, create the first administrator account, and sign in. Confirm `"This server (<hostname>)"` appears online with the `local` badge in **Fleet** and as the default scope in **Ops Agent**.
 
+![Astermon Web Desktop](images/desktop.png)
+
+You can also inspect runtime hardening checks (CSRF, HTTPS cookies, audit chain, IP allowlist, and LLM gateway key status) in **Control Panel > Security**:
+
+![Astermon Control Panel Security](images/security-panel.png)
+
 ## 5. Configure the LLM Gateway and Price Table
 
 The hub routes all OpenCode sidecar LLM calls through its local proxy so upstream keys never enter the sidecar environment. Create or edit `/etc/astermon/llm.env` with mode `0600` owned by `root:astermon` (or configure it live in **Control Panel > Model Settings**):

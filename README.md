@@ -18,7 +18,35 @@ The hub (`astermon`) runs inside a hardened `systemd` sandbox, serves the web de
 
 ## Screenshots
 
-The 7 `1440x900` UI screenshots (`desktop.png`, `fleet-status.png`, `agent-chat.png`, `approvals.png`, `ops-audit.png`, `security-panel.png`, `resource-monitor.png`) are captured, secret-scanned, and uploaded as the `screenshots` workflow artifact by CI on every `main` push. See [docs/images/README.md](docs/images/README.md).
+All 7 `1440x900` screenshots below are generated automatically from synthetic demo data (`web-01`, `db-01`, `edge-01`) by [screenshots.yml](.github/workflows/screenshots.yml) and verified on every push by CI. See [docs/images/README.md](docs/images/README.md).
+
+**Web Desktop**
+
+![Astermon Web Desktop](docs/images/desktop.png)
+
+**Ops Agent Chat & Inline Approvals**
+
+![Astermon Ops Agent Chat](docs/images/agent-chat.png)
+
+**Approvals Queue**
+
+![Astermon Approvals Queue](docs/images/approvals.png)
+
+**Fleet Status & Node Enrollment**
+
+![Astermon Fleet Status](docs/images/fleet-status.png)
+
+**Hash-Chained Ops Audit**
+
+![Astermon Ops Audit](docs/images/ops-audit.png)
+
+**Control Panel Security & Hardening**
+
+![Astermon Control Panel Security](docs/images/security-panel.png)
+
+**Resource Monitor**
+
+![Astermon Resource Monitor](docs/images/resource-monitor.png)
 
 ## 5-Minute Quick Start
 

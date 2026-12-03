@@ -41,6 +41,12 @@ sequenceDiagram
     Node-->>Hub: Redacted ActionResultPayload
 ```
 
+In the web UI, mutating actions pause in **Ops Agent** with an inline approval card and appear in parity inside the **Approvals** queue until an authorized operator approves or rejects them:
+
+![Astermon Ops Agent Chat](images/agent-chat.png)
+
+![Astermon Approvals Queue](images/approvals.png)
+
 ## 2. What the Hub Signs vs What the Node Verifies
 
 - **Hub signs (`ops_hub.key`):** `action_id`, `node_id`, `tool`, `tool_version`, JCS-canonicalized `args`, `action_hash` (SHA-256 of canonical action), `expires_at`, and single-use `nonce`.

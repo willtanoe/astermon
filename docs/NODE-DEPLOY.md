@@ -28,6 +28,8 @@ This guide covers installing, enrolling, configuring, and revoking the static `a
 3. Enter `<NODE_LABEL>` (for example `node-01.example.com`) and click **Create Enrollment Token**.
 4. For release builds, click **Copy Install Command** for a ready-to-paste command (detects `x86_64`/`aarch64`, downloads the matching tarball and `SHA256SUMS`, verifies the checksum, and pipes the token via `--token-stdin`). For dev builds or offline nodes, copy `<ENROLL_TOKEN>` and follow Section 3 below.
 
+![Astermon Fleet Enrollment](images/fleet-status.png)
+
 ## 3. Download and Install on the Target Node
 
 ### Option A: Target Node Has Internet Access
