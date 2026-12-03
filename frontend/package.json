@@ -20,7 +20,7 @@
     "canonicalize": "^5.1.0",
     "esbuild": "0.28.2",
     "jsdom": "^31.0.1",
-    "typescript": "^5.9.0",
+    "typescript": "^7.0.2",
     "vite": "^7.1.0"
   },
   "dependencies": {
