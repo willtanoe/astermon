@@ -6,7 +6,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -131,7 +130,12 @@ db.commit()`,
     await page.fill('input[type="password"]', "Demo-Password-123!");
     await page.click('button[type="submit"]');
     await page.waitForSelector(".taskbar", { timeout: 10000 });
+    await page.waitForFunction(() => Boolean(window.astermon?.openApp), { timeout: 10000 });
     await page.waitForTimeout(400);
+
+    const openApp = async (appId) => {
+      await page.evaluate((id) => window.astermon.openApp(id), appId);
+    };
 
     const shot = async (filename) => {
       const text = await page.locator("body").innerText();
@@ -144,31 +148,31 @@ db.commit()`,
 
     await shot("desktop.png");
 
-    await page.click('[data-app="agent"]');
+    await openApp("agent");
     await page.waitForSelector(".ops-agent-app .ops-inline-approval", { timeout: 10000 });
     await page.waitForTimeout(300);
     await shot("agent-chat.png");
 
-    await page.click('[data-app="approvals"]');
+    await openApp("approvals");
     await page.waitForSelector(".ops-approvals-app .ops-card", { timeout: 10000 });
     await page.waitForTimeout(300);
     await shot("approvals.png");
 
-    await page.click('[data-app="fleet"]');
+    await openApp("fleet");
     await page.waitForSelector(".ops-fleet-app", { timeout: 10000 });
     await page.waitForTimeout(300);
     await shot("fleet-status.png");
 
-    await page.click('[data-app="audit"]');
+    await openApp("audit");
     await page.waitForSelector(".ops-audit-app", { timeout: 10000 });
     await page.waitForTimeout(300);
     await shot("ops-audit.png");
 
-    await page.click('[data-app="monitor"]');
+    await openApp("monitor");
     await page.waitForTimeout(500);
     await shot("resource-monitor.png");
 
-    await page.click('[data-app="controlpanel"]');
+    await openApp("controlpanel");
     await page.waitForTimeout(400);
     const secTab = page.locator('button:has-text("Security")').first();
     if (await secTab.count()) await secTab.click();

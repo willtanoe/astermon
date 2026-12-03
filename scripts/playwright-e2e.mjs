@@ -261,14 +261,19 @@ async function main() {
     await page.fill('input[type="password"]', "Pw-Test-Password-123!");
     await page.click('button[type="submit"]');
     await page.waitForSelector(".taskbar", { timeout: 10000 });
+    await page.waitForFunction(() => Boolean(window.astermon?.openApp), { timeout: 10000 });
     const navAfterLogin = navigations;
 
+    const openApp = async (appId) => {
+      await page.evaluate((id) => window.astermon.openApp(id), appId);
+    };
+
     // Open Ops Agent
-    await page.click('[data-app="agent"]');
+    await openApp("agent");
     await page.waitForSelector(".ops-agent-app", { timeout: 10000 });
 
     // Verify single-instance: opening Ops Agent again keeps 1 window & 1 taskbar entry
-    await page.click('[data-app="agent"]');
+    await openApp("agent");
     const agentWindows = await page.locator(".ops-agent-app").count();
     assert.equal(agentWindows, 1, "Ops Agent must be single-instance");
 
@@ -310,10 +315,11 @@ async function main() {
     await page.waitForSelector(".ops-inline-approval", { timeout: 15000 });
 
     // Open Approvals window & verify same pending item appears
-    await page.click('[data-app="approvals"]');
+    await openApp("approvals");
     await page.waitForSelector(".ops-approvals-app .ops-card", { timeout: 10000 });
 
-    // Click Approve on inline card
+    // Bring Ops Agent back to front and click Approve on inline card
+    await openApp("agent");
     await page.locator(".ops-inline-approval button:has-text('Approve')").click();
     await page.waitForFunction(
       () => Array.from(document.querySelectorAll(".ops-bubble--assistant")).some((el) =>
@@ -323,7 +329,7 @@ async function main() {
     );
 
     // Verify Ops Audit window shows audit rows
-    await page.click('[data-app="audit"]');
+    await openApp("audit");
     await page.waitForSelector(".ops-audit-app table tbody tr", { timeout: 10000 });
 
     // Queued/running run recovery after hub restart
@@ -339,7 +345,8 @@ async function main() {
     await waitForHealth(baseUrl);
     await page.reload({ waitUntil: "networkidle" });
     await page.waitForSelector(".taskbar", { timeout: 10000 });
-    await page.click('[data-app="agent"]');
+    await page.waitForFunction(() => Boolean(window.astermon?.openApp), { timeout: 10000 });
+    await openApp("agent");
     await page.waitForFunction(
       () => (document.body.innerText || "").includes("hub_restarted"),
       { timeout: 15000 },
