@@ -39,7 +39,7 @@ All list endpoints accept `page` and `perPage` (bounded server-side).
 | GET | `/healthz` | liveness for proxies (`ok`) |
 | GET | `/api/bootstrap` | `{product, description, version, setupRequired, setupTokenRequired, registrationEnabled, maxUploadBytes, sessionTtlHours, serverTime}` |
 | GET | `/api/setup/status` | `{setupRequired, tokenRequired, version}` |
-| POST | `/api/setup` | `{token?, username, password, displayName?}` — creates the first admin, one-shot, disabled once an admin exists |
+| POST | `/api/setup` | `{token?, username, password, displayName?}` - creates the first admin, one-shot, disabled once an admin exists |
 | POST | `/api/auth/login` | `{username, password}` → `{user, csrfToken, expiresAt}` |
 
 `user` object (everywhere):
@@ -242,7 +242,7 @@ differences: the start message may carry `"session":"<id>"` to reattach to an
 open shell (its recent output is sent first); `ready` is
 `{"type":"ready","session":{…},"created":bool}`; a shell opened in another
 window sends `{"type":"detached"}` to this one; and closing the WebSocket only
-detaches — the shell keeps running. A new shell is audited as `terminal.open`
+detaches - the shell keeps running. A new shell is audited as `terminal.open`
 (detail `root` or `sandbox`). A new sandbox shell is refused while the image
 is not built yet or the home folder is over its quota.
 
@@ -300,7 +300,7 @@ Mail subsystem (removed in Astermon).
 
 Container inventory (names/ids/resources) is returned only to administrators
 and accounts allowed to use Applications; other accounts receive
-`containers: []` with `containersRestricted: true` — in REST responses and in
+`containers: []` with `containersRestricted: true` - in REST responses and in
 live `monitor` events, re-evaluated per sample. Disks exclude overlay,
 container-runtime and virtual filesystems for everyone.
 

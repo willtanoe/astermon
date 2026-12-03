@@ -1,88 +1,214 @@
-# Astermon Hub Deployment Guide
+# Deploying the Astermon Hub
 
-This guide covers deploying the Astermon Hub (`astermon`) and optional OpenCode sidecar on a Linux host with `systemd`.
+This guide covers installing, securing, backing up, and upgrading the Astermon hub on Linux.
 
-## 1. Build from Source
+## Placeholders Used in This Guide
+
+| Placeholder | What it is | Where to get it | Example |
+| --- | --- | --- | --- |
+| `<VERSION>` | Release version without `v` | [GitHub Releases](https://github.com/willtanoe/astermon/releases) | `0.10.0` |
+| `<ARCH>` | Hub CPU architecture (`x86_64` or `aarch64`) | Output of `uname -m` on the hub host | `x86_64` |
+| `<HUB_URL>` | Public or LAN URL used to reach the hub | Reverse proxy domain or `http://<HUB_IP>:8270` | `https://hub.example.com` |
+| `<HUB_IP>` | IP address of the hub host | Host network interface (`ip -4 addr`) | `192.0.2.10` |
+| `<SETUP_TOKEN>` | Single-use 60-minute first-run setup token | Printed by `sudo -u astermon astermon setup-token` | `astermon_setup_...` |
+| `<LLM_BASE_URL>` | OpenAI-compatible gateway base URL | Your LLM provider or gateway | `https://api.example.com/v1` |
+| `<LLM_MODEL>` | Model identifier sent by the proxy | Your LLM provider catalog | `deepseek-v4.1-flash` |
+| `<LLM_API_KEY>` | Upstream LLM provider API key | Your LLM provider dashboard (never commit or log) | `sk-example-secret` |
+| `<BACKUP_ARCHIVE>` | Path to a hub backup archive | `/var/lib/astermon/backups/` | `astermon-backup.tar.gz` |
+
+> [!CAUTION]
+> **Security notes:**
+> - Never expose the Astermon hub directly to the public internet without TLS and a reverse proxy. Set `public_url = "https://hub.example.com"` and `trusted_proxies` when behind nginx, Caddy, or Cloudflare Tunnel.
+> - Enrollment tokens, setup tokens, and `ASTERMON_LLM_API_KEY` are credentials. Never pass secrets in shell arguments that persist in history, never paste them into tickets, and store LLM keys only in `0600` `/etc/astermon/llm.env`.
+> - Review verified guarantees, negative controls, and non-verified host limitations in [docs/reports/FINAL-REPORT.md](reports/FINAL-REPORT.md).
+
+## 1. Requirements
+
+- **OS:** Linux with `systemd` (`x86_64` with `GLIBC_2.35+` such as Ubuntu 22.04+ or AlmaLinux 10; `aarch64` with `GLIBC_2.39+` such as Ubuntu 24.04 ARM). Note: AlmaLinux 9 ships glibc 2.34 and is not supported for the hub binary.
+- **CPU / RAM:** 2+ vCPU and 2+ GB RAM recommended (covers the hub plus the OpenCode `2.4.3` sidecar).
+- **Network:** Port `8270/tcp` (or `443/tcp` via reverse proxy) reachable by operators and managed nodes.
+
+## 2. Download and Verify the Release
+
+Download the hub binary, checksums, and installer from the release page, then verify SHA-256 and GitHub Sigstore build provenance:
 
 ```bash
-npm --prefix frontend ci
-npm --prefix frontend run build
-cargo build --release --locked -p astermon
+curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/astermon-linux-<ARCH>"
+curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/SHA256SUMS"
+curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/install.sh"
+sha256sum --check --ignore-missing --strict SHA256SUMS
 ```
 
-Install the binary:
+Example output:
 
-```bash
-sudo install -m 0755 target/release/astermon /usr/local/bin/astermon
+```text
+astermon-linux-x86_64: OK
 ```
 
-## 2. Create Service Account & Directories
+Verify the build provenance attestation with `gh` (2.49+):
 
 ```bash
-sudo useradd --system --home-dir /var/lib/astermon --shell /usr/sbin/nologin astermon
-sudo install -d -o astermon -g astermon -m 0750 /var/lib/astermon
-sudo install -d -o root -g astermon -m 0750 /etc/astermon
+gh attestation verify "astermon-linux-<ARCH>" --repo willtanoe/astermon
+gh attestation verify SHA256SUMS --repo willtanoe/astermon
 ```
 
-## 3. Configure the Hub
+## 3. Install the Hub and Local Node
 
-Copy `deploy/astermon.toml.example` to `/etc/astermon/astermon.toml` and edit:
-
-- `bind`: e.g. `127.0.0.1:8270` behind a TLS reverse proxy, or `0.0.0.0:8270` with TLS.
-- `public_url`: your `https://<hub-host>` URL.
-- `data_dir`: `/var/lib/astermon`.
-- `secure_cookies`: `true` (default when `public_url` is HTTPS).
-
-## 4. Configure the LLM Gateway (`/etc/astermon/llm.env`)
-
-Create `/etc/astermon/llm.env` with `0600` permissions (owned by `astermon:astermon` if editable from Control Panel > Settings):
+Run the installer as `root`. By default (`--with-local-node`), it installs `astermon.service`, `astermon-opencode-sidecar.service` (OpenCode `2.4.3`), `astermon-backup.timer`, and also provisions the hub's own host as `"This server (<hostname>)"` (`astermon-node.service`) in read-only mode with a single-use unprinted token stored in `0600` `/var/lib/astermon-node/.local-node.tok` (removed automatically on exit or error).
 
 ```bash
-cat <<'EOF' | sudo tee /etc/astermon/llm.env >/dev/null
-ASTERMON_LLM_BASE_URL=https://api.deepseek.com/v1
-ASTERMON_LLM_MODEL=deepseek-chat
-ASTERMON_LLM_API_KEY=<your-api-key>
-EOF
-sudo chown astermon:astermon /etc/astermon/llm.env
-sudo chmod 0600 /etc/astermon/llm.env
+sudo sh install.sh --version <VERSION>
 ```
 
-> **Note:** OpenCode sidecar egress is intentionally open so the hub LLM proxy or hosted OpenCode models can reach the configured provider. Tool outputs are secret-redacted before leaving the hub, and operators must ensure their chosen model provider meets their data-handling policy.
-
-## 5. Install Systemd Units
+To skip provisioning the local node on the hub host:
 
 ```bash
-sudo install -m 0644 deploy/astermon.service /etc/systemd/system/astermon.service
-sudo install -m 0644 deploy/astermon-opencode-sidecar.service /etc/systemd/system/astermon-opencode-sidecar.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now astermon
+sudo sh install.sh --version <VERSION> --no-local-node
 ```
 
-Verify health:
+Verify that all units are active and `/healthz` answers `ok`:
 
 ```bash
+systemctl is-active astermon.service astermon-opencode-sidecar.service astermon-node.service
 curl -fsS http://127.0.0.1:8270/healthz
 ```
 
-Generate a one-time setup token and create the initial admin account (then open `https://<hub-host>` in a browser):
+Example output:
 
-```bash
-sudo -u astermon ASTERMON_CONFIG=/etc/astermon/astermon.toml /usr/local/bin/astermon setup-token
+```text
+active
+active
+active
+ok
 ```
 
-## 6. Why the Hub Does Not Inspect Itself
+## 4. First Admin Setup
 
-The hub (`astermon.service`) runs inside a strict systemd sandbox (`NoNewPrivileges=yes`, `ProtectSystem=strict`, empty `CapabilityBoundingSet`, `MemoryDenyWriteExecute=yes`) and **never** executes host inspection or remediation tools in-process. Keeping trust roots separated ensures a hub HTTP/UI bug cannot directly execute host commands.
+Generate a single-use setup token (valid for 60 minutes) without printing any database secrets:
 
-When installed with `installer/install.sh` (`--with-local-node`, enabled by default), the hub provisions a separate local `astermon-node` (`This server (<hostname>)`) with a read-only default `policy.toml`, scoped sudoers, a single-use unprinted enrollment token, and hard self-protection blocking mutations on `astermon`, `astermon-node`, and `astermon-opencode-sidecar`. Mutating tools on the local node remain disabled unless explicitly enabled in **Control Panel > Components**.
+```bash
+sudo -u astermon astermon setup-token
+```
 
-## 7. Next Steps
+Example output:
 
-- Deploy node agents using [docs/NODE-DEPLOY.md](NODE-DEPLOY.md).
-- Configure alert thresholds, budgets, and security hardening in Control Panel.
-- Review [docs/OPS-RUNBOOK.md](OPS-RUNBOOK.md) for backup, restore, and audit anchor verification.
+```text
+Setup token (valid for 60 minutes, single use):
 
-## 8. Supported Platforms
+  astermon_setup_<hex>
 
-- **Hub (`astermon`):** Dynamically linked Linux binary (`x86_64` and `aarch64`). CI enforces a GLIBC symbol floor of `GLIBC_2.35` on `x86_64` (Ubuntu 22.04) and `GLIBC_2.39` on `aarch64` (Ubuntu 24.04 ARM). On `x86_64`, use Ubuntu 22.04+ or AlmaLinux 10 (not AlmaLinux 9, which ships glibc 2.34). Supporting older glibc hosts for the hub would require building in an older-glibc container or statically linking `astermon` (including `libsqlite3-sys`) against musl.
-- **Node agent (`astermon-node`):** Static musl Linux binary (`x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`) with zero GLIBC dependencies — runs on any Linux distribution with `systemd`.
+Open http://192.0.2.10:8270 and paste it into the first-run setup form.
+```
+
+Open `<HUB_URL>` in your browser, paste `<SETUP_TOKEN>`, create the first administrator account, and sign in. Confirm `"This server (<hostname>)"` appears online with the `local` badge in **Fleet** and as the default scope in **Ops Agent**.
+
+## 5. Configure the LLM Gateway and Price Table
+
+The hub routes all OpenCode sidecar LLM calls through its local proxy so upstream keys never enter the sidecar environment. Create or edit `/etc/astermon/llm.env` with mode `0600` owned by `root:astermon` (or configure it live in **Control Panel > Model Settings**):
+
+```bash
+sudo install -m 0600 -o root -g astermon /dev/null /etc/astermon/llm.env
+sudo tee /etc/astermon/llm.env >/dev/null <<'EOF'
+ASTERMON_LLM_BASE_URL=<LLM_BASE_URL>
+ASTERMON_LLM_MODEL=<LLM_MODEL>
+ASTERMON_LLM_API_KEY=<LLM_API_KEY>
+EOF
+```
+
+Optional: set per-1M token pricing in `/etc/astermon/env` so usage meters and daily budgets compute USD costs:
+
+```bash
+sudo tee -a /etc/astermon/env >/dev/null <<'EOF'
+ASTERMON_MODEL_PRICES_JSON={"deepseek-v4.1-flash":{"input_per_1m":0.14,"output_per_1m":0.28}}
+EOF
+sudo systemctl restart astermon.service
+```
+
+## 6. OpenCode Sidecar
+
+`astermon-opencode-sidecar.service` pins OpenCode to `v2.4.3` and launches `opencode run` with default-deny built-in tools (`"*" = false`), only the hub's `astermon-tools` MCP server allowed, and isolated per-run `HOME` / `XDG_*` directories under `/var/lib/astermon/ops_runs/`.
+
+## 7. Bind Address, Ports, and Firewall
+
+Default hub bind is `0.0.0.0:8270` (`/etc/astermon/astermon.toml`).
+
+- **When exposing directly on a trusted LAN/VPN (`8270/tcp`):**
+  - RHEL / AlmaLinux (`firewalld`):
+    ```bash
+    sudo firewall-cmd --permanent --add-port=8270/tcp
+    sudo firewall-cmd --reload
+    ```
+  - Debian / Ubuntu (`ufw`):
+    ```bash
+    sudo ufw allow 8270/tcp
+    ```
+- **When using a TLS reverse proxy on the same host (recommended):** Bind `bind = "127.0.0.1:8270"` in `/etc/astermon/astermon.toml` and allow `443/tcp` (and `80/tcp` for ACME) instead of `8270/tcp`.
+
+## 8. Optional TLS Reverse Proxy (nginx)
+
+WebSocket connections (`/api/ops/ws`) and SSE streams (`/api/ops/runs/{id}/events`) require HTTP/1.1 upgrade headers and disabled proxy buffering:
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name hub.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/hub.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/hub.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8270;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+    }
+}
+```
+
+Set `public_url` and `trusted_proxies` in `/etc/astermon/astermon.toml`, then restart:
+
+```toml
+bind = "127.0.0.1:8270"
+public_url = "https://hub.example.com"
+trusted_proxies = ["127.0.0.1/32", "::1/128"]
+```
+
+```bash
+sudo systemctl restart astermon.service
+sudo -u astermon astermon doctor
+```
+
+## 9. Upgrade, Backup, Restore, and Uninstall
+
+- **Upgrade:** Re-run `sudo sh install.sh --version <VERSION>`. Existing `/etc/astermon`, `/var/lib/astermon`, and `/etc/astermon-node` state are preserved.
+- **Backup:** `astermon-backup.timer` creates daily backups; run a manual backup with:
+  ```bash
+  sudo systemctl start astermon-backup.service
+  ```
+- **Restore:** Stop the hub, extract `<BACKUP_ARCHIVE>` into `/var/lib/astermon`, fix ownership, and start the hub:
+  ```bash
+  sudo systemctl stop astermon.service
+  sudo tar -xzf <BACKUP_ARCHIVE> -C /var/lib/astermon
+  sudo chown -R astermon:astermon /var/lib/astermon
+  sudo systemctl start astermon.service
+  ```
+- **Uninstall:** Download and run `uninstall.sh` from the release page (preserves data unless `--purge` is passed):
+  ```bash
+  curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/uninstall.sh"
+  sudo sh uninstall.sh
+  ```
+
+## 10. Why the Hub Does Not Inspect Itself
+
+The hub (`astermon.service`) runs inside a strict systemd sandbox (`NoNewPrivileges=yes`, `ProtectSystem=strict`, empty `CapabilityBoundingSet`, `MemoryDenyWriteExecute=yes`) and **never** executes host inspection or remediation tools in-process. Keeping trust roots separated ensures a hub HTTP/UI bug cannot directly execute host commands. Local host tools run exclusively through `astermon-node.service` with read-only defaults and hard self-protection against modifying `astermon`, `astermon-node`, `astermon-opencode-sidecar`, or `astermon-backup`.
+
+## 11. Supported Platforms
+
+- **Hub (`astermon`):** Dynamic Linux binary (`x86_64` requires `GLIBC_2.35+` such as Ubuntu 22.04+ or AlmaLinux 10, not AlmaLinux 9; `aarch64` requires `GLIBC_2.39+` such as Ubuntu 24.04 ARM), enforced by CI. Supporting older glibc hosts for the hub would require building in an older-glibc container or statically linking `astermon` (including `libsqlite3-sys`) with musl.
+- **Node agent (`astermon-node`):** Static musl Linux binary (`x86_64` and `aarch64`, zero `GLIBC_` dependencies); runs on any Linux distribution with `systemd`.

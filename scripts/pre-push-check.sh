@@ -32,8 +32,11 @@ fi
 echo "[4/12] Third-party license inventory check"
 scripts/generate-third-party-licenses.sh --check
 
-echo "[5/12] Docs link check"
+echo "[5/12] Docs link, anchor, and markdown check"
 python3 scripts/check-docs-links.py
+if command -v markdownlint-cli2 >/dev/null 2>&1; then
+  markdownlint-cli2
+fi
 
 echo "[5/11] Frontend tests and build"
 npm --prefix frontend test

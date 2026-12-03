@@ -151,10 +151,19 @@ class FleetView {
       return;
     }
     this.tokenBox.classList.remove("hidden");
+    const hubUrl = typeof window !== "undefined" && window.location?.origin ? window.location.origin : "<HUB_URL>";
+    const installCmd = `sudo bash install-node.sh --hub-url ${hubUrl} --tarball <NODE_TARBALL> --sha256 <TARBALL_SHA256> --token ${tok.token}`;
     const copyBtn = h("button", { type: "button", class: "btn btn-sm" }, "Copy Token");
     copyBtn.addEventListener("click", () => {
       void navigator.clipboard?.writeText(tok.token).then(
         () => this.ctx.toast.success("Enrollment token copied"),
+        () => this.ctx.toast.error("Copy failed"),
+      );
+    });
+    const copyCmdBtn = h("button", { type: "button", class: "btn btn-sm btn-primary" }, "Copy Install Command");
+    copyCmdBtn.addEventListener("click", () => {
+      void navigator.clipboard?.writeText(installCmd).then(
+        () => this.ctx.toast.success("Install command copied"),
         () => this.ctx.toast.error("Copy failed"),
       );
     });
@@ -166,7 +175,9 @@ class FleetView {
     this.tokenBox.append(
       h("strong", {}, `Single-use token for ${tok.label} (expires in ${formatCountdown(tok.expiresAt)}): `),
       h("code", { class: "ops-code" }, tok.token),
-      h("div", { class: "ops-actions" }, copyBtn, dismissBtn),
+      h("div", { class: "ops-muted" }, "Run on the target node after verifying the release tarball checksum:"),
+      h("pre", { class: "ops-code" }, installCmd),
+      h("div", { class: "ops-actions" }, copyCmdBtn, copyBtn, dismissBtn),
     );
   }
 

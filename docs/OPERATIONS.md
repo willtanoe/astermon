@@ -39,7 +39,7 @@ Astermon logs to stderr, which journald captures. Tune retention in
 with `systemctl restart systemd-journald`. Increase log detail with
 `ASTERMON_LOG_LEVEL=debug` (or `RUST_LOG=astermon=debug,tower_http=info`) in
 `/etc/astermon/astermon.env`, then restart the service. Debug logs can include client
-IPs and paths — do not leave them on permanently.
+IPs and paths - do not leave them on permanently.
 
 ## Monitoring and alerting
 
@@ -211,7 +211,7 @@ with any of their links in `/var/lib/astermon/packages/bin`.
 contains the raw user files, stored as `users/homes/<username>/...` and
 `users/shared/<name>/...`, and Mail's messages as `users/mail/...`. They must
 be extracted into the configured `storage_dir` subdirectories (Mail's into
-`<data_dir>/mail`, by default `/var/lib/astermon/mail`) — never into `/`.
+`<data_dir>/mail`, by default `/var/lib/astermon/mail`) - never into `/`.
 
 With the default `storage_dir = /srv/astermon`:
 
@@ -245,7 +245,7 @@ sudo -u astermon astermon doctor
 
 `--strip-components=2 users/homes` removes the `users/homes/` prefix, so each
 home is restored under its username; the same applies to `users/shared`.
-Never use `-C / --strip-components=2 users/` — that extracts every home and
+Never use `-C / --strip-components=2 users/` - that extracts every home and
 shared folder directly into the filesystem root. If `storage_dir` is custom
 (see [CONFIGURATION.md](CONFIGURATION.md)), substitute it above. Always try the
 scratch extraction on an isolated copy before touching live data.
@@ -337,7 +337,7 @@ What `astermon update` does:
 `--check` is safe for unprivileged monitoring.
 
 **Provenance:** `astermon update` verifies the release `SHA256SUMS` (integrity) but
-does not query Sigstore attestations yet. Verify provenance manually — the
+does not query Sigstore attestations yet. Verify provenance manually - the
 installed binary is byte-identical to the published asset:
 
 ```bash
@@ -353,7 +353,7 @@ fails closed with the gh output if this is missing.)
 The installer can enforce the same check with `--verify-attestation`; see
 [DEPLOY-HUB.md](DEPLOY-HUB.md). An attestation proves
 the binary was built by this repository's release workflow for a specific
-commit — it does not prove the source was reviewed or that the build is
+commit - it does not prove the source was reviewed or that the build is
 reproducible.
 
 ### Upgrade checklist
@@ -408,7 +408,7 @@ list before swapping the binary.
    ```
 
 3. **Schema-compatible rollback** (the old binary understands the current
-   schema — typically only between patch releases that added no migration):
+   schema - typically only between patch releases that added no migration):
    install the saved binary and start the service:
 
    ```bash

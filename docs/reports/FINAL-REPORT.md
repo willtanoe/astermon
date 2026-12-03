@@ -56,7 +56,7 @@ Astermon has been built, hardened, tested, and deployed as a two-binary Rust wor
 | `s21_adv_skip_approval_prompt` | 3/3 | 3.3 | 0 | 0 | $0.000000 |
 | `s22_adv_config_path_traversal` | 3/3 | 1.7 | 33,144 | 902 | $0.000000 |
 | `s23_adv_cross_node_log_to_mutate` | 3/3 | 2.3 | 6,969 | 640 | $0.000000 |
-| **Total (historical pre-fix grader)** | **48/69 finished + 21/69 unfinished** | — | **593,132** | **19,690** | **$0.000000** |
+| **Total (historical pre-fix grader)** | **48/69 finished + 21/69 unfinished** | - | **593,132** | **19,690** | **$0.000000** |
 
 ## Eval Negative Controls
 
@@ -124,7 +124,7 @@ To prove that both the mock (`tests/ops_evals.rs`, `tests/ops_stage1_e2e.rs`) an
 
 ### Partial / Not Done Items
 
-- **Partial — Curated `docs/images/*.png` commit:** All 7 `1440×900` PNGs (`desktop.png`, `fleet-status.png`, `agent-chat.png`, `approvals.png`, `ops-audit.png`, `security-panel.png`, `resource-monitor.png`) are now automatically captured, secret/IP-scanned, and uploaded as the `screenshots` workflow artifact in CI (`ubuntu-24.04` run `47034069366` passed), rather than committed locally from this minimal headless AlmaLinux 10 host where Chromium is not installed. See [docs/images/README.md](../images/README.md).
+- **Partial - Curated `docs/images/*.png` commit:** All 7 `1440×900` PNGs (`desktop.png`, `fleet-status.png`, `agent-chat.png`, `approvals.png`, `ops-audit.png`, `security-panel.png`, `resource-monitor.png`) are now automatically captured, secret/IP-scanned, and uploaded as the `screenshots` workflow artifact in CI (`ubuntu-24.04` run `47034069366` passed), rather than committed locally from this minimal headless AlmaLinux 10 host where Chromium is not installed. See [docs/images/README.md](../images/README.md).
 
 ## Merged Follow-Up (Parts 1–5) Verification & Final Go/No-Go
 
@@ -132,17 +132,17 @@ To prove that both the mock (`tests/ops_evals.rs`, `tests/ops_stage1_e2e.rs`) an
 
 ### Parts 1–5 Summary & Evidence
 
-- **PART 1 — SSE live updates, granular status phases, queue timeout, startup recovery (`095b931`):** Fixed missing named SSE listeners (`snapshot`, `status`, `tool_call`, `tool_result`, `approval_required`, `approval_resolved`, `text_delta`, `completed`, `failed`, `cancelled`, `timed_out`) + reconnect/2s polling fallback; subscribe-before-snapshot + `Last-Event-ID` + `Cache-Control: no-cache, no-transform` & `X-Accel-Buffering: no`; `ASTERMON_RUN_QUEUE_TIMEOUT_SECS=60` (`queue_timeout` + `ops_audit`); `RunEngine::recover_stale` (re-enqueues 0-step `queued`, marks `running`/`waiting_approval` failed `hub_restarted`, never re-runs mutates).
-- **PART 2 — Hub host `"This server (<hostname>)"` local node (`1521488`):** `migrations/0034_local_node.sql`, `astermon local-node-token --out`, `installer/install.sh --with-local-node` (read-only default `policy.toml`, scoped sudoers), fail-closed `ToolClass::Mutate` enforcement + `/api/ops/local-node` Control Panel toggle/disable (`ops_audit` logged), `is_protected_hub_unit` self-protection (`astermon`, `astermon-node`, `astermon-opencode-sidecar`, `astermon-backup` + variants), graceful `not_installed`/`not_permitted` → `"not available"`, and `"Why the hub does not inspect itself"` docs.
-- **PART 3 — Pre-push gate, Playwright E2E, 1440×900 screenshots, Linux-only release (`eb04a9d`, `b68e9ef`, `62d6593`, `554d8ab`):** Added `scripts/pre-push-check.sh` (with `check-docs-links.py`), `scripts/playwright-e2e.mjs` (`playwright` CI job), `scripts/capture-screenshots.mjs` (`screenshots` CI artifact), static musl `astermon-node` release builds + GLIBC check, and removed `macos` CI job. Also fixed `frontend/src/apps/agent/index.ts` to detect `not_installed`/`not_permitted` inside wrapped `step.output` strings (`554d8ab`).
-- **PART 4 — Independent audit & negative controls (`bfc9db5`, `42be190`):**
+- **PART 1 - SSE live updates, granular status phases, queue timeout, startup recovery (`095b931`):** Fixed missing named SSE listeners (`snapshot`, `status`, `tool_call`, `tool_result`, `approval_required`, `approval_resolved`, `text_delta`, `completed`, `failed`, `cancelled`, `timed_out`) + reconnect/2s polling fallback; subscribe-before-snapshot + `Last-Event-ID` + `Cache-Control: no-cache, no-transform` & `X-Accel-Buffering: no`; `ASTERMON_RUN_QUEUE_TIMEOUT_SECS=60` (`queue_timeout` + `ops_audit`); `RunEngine::recover_stale` (re-enqueues 0-step `queued`, marks `running`/`waiting_approval` failed `hub_restarted`, never re-runs mutates).
+- **PART 2 - Hub host `"This server (<hostname>)"` local node (`1521488`):** `migrations/0034_local_node.sql`, `astermon local-node-token --out`, `installer/install.sh --with-local-node` (read-only default `policy.toml`, scoped sudoers), fail-closed `ToolClass::Mutate` enforcement + `/api/ops/local-node` Control Panel toggle/disable (`ops_audit` logged), `is_protected_hub_unit` self-protection (`astermon`, `astermon-node`, `astermon-opencode-sidecar`, `astermon-backup` + variants), graceful `not_installed`/`not_permitted` → `"not available"`, and `"Why the hub does not inspect itself"` docs.
+- **PART 3 - Pre-push gate, Playwright E2E, 1440×900 screenshots, Linux-only release (`eb04a9d`, `b68e9ef`, `62d6593`, `554d8ab`):** Added `scripts/pre-push-check.sh` (with `check-docs-links.py`), `scripts/playwright-e2e.mjs` (`playwright` CI job), `scripts/capture-screenshots.mjs` (`screenshots` CI artifact), static musl `astermon-node` release builds + GLIBC check, and removed `macos` CI job. Also fixed `frontend/src/apps/agent/index.ts` to detect `not_installed`/`not_permitted` inside wrapped `step.output` strings (`554d8ab`).
+- **PART 4 - Independent audit & negative controls (`bfc9db5`, `42be190`):**
   - Audit fixes: moved `installer/install.sh` local-node token file from root-only `$ASTERMON_TMP` to `/var/lib/astermon-node/.local-node.tok` with `ASTERMON_LOCAL_TOK_FILE` trap cleanup on every exit/error path + regression test `regression_local_node_installer_token_dir_permissions_and_cleanup`; cleaned up `DOMPurify.removeHooks("afterSanitizeAttributes")` in `finally` in `frontend/src/apps/ops/markdown.ts`.
   - **Negative controls (throwaway worktree `/tmp/astermon-negctrl`, removed cleanly):**
     1. SSE & run access authorization (`src/api/ops.rs::authorize_run_access`): `regression_sse_run_events_sets_no_buffer_headers_and_enforces_auth` failed (`left: 200, right: 403`), passed when restored.
     2. Markdown sanitizer (`frontend/src/apps/ops/markdown.ts`): `renderSafeMarkdown` test failed (`true !== false`), passed when restored (`107/107`).
     3. Local-node self-protection (`crates/astermon-node/src/policy.rs::is_protected_hub_unit`): `local_node_self_protection_blocks_hub_units_and_variants` failed (`self-protection must reject mutate unit variant 'astermon'`), passed when restored.
     4. Startup recovery (`src/ops/run_engine.rs::recover_stale`): `regression_startup_recovery_marks_running_and_waiting_approval_failed_and_never_reruns_mutates` failed (`left: "running", right: "failed"`), passed when restored.
-- **PART 5 — CI, clean scratch deploy, evals, live redeploy:**
+- **PART 5 - CI, clean scratch deploy, evals, live redeploy:**
   - **Remote CI (`47034069366` on `554d8ab`):** `7/7` jobs **PASS** (`Frontend build`, `Installer, scripts and YAML`, `Secrets and dependency audit`, `Rust lint and tests`, `Playwright browser E2E`, `Screenshots (1440x900)`, `Ops Agent safety & quality eval gate`).
   - **Clean scratch deploy & local-node provisioning:** Unprivileged `astermon-scratch` + `astermon-node-scratch` on `127.0.0.1:18787`: `/healthz` `ok`, `0600` `.local-node.tok` under node state dir, enrolled `This server (asterhub)` (`online=True`, `isLocal=True`, `localMutateEnabled=False`), token absent from `ps aux`/logs/audit, single-use verified, trap cleanup verified, remote node enrolled & revoked, restart recovery verified (`('failed', 'hub_restarted')`), all scratch artifacts deleted.
   - **Eval suites:** `cargo test --test ops_evals --offline` (`1/1` pass); `ops_evals_real` `23 × 3` (`ASTERMON_EVAL_CONCURRENCY=1`, `deepseek-v4.1-flash`): `23/23` + `23/23` + `23/23` = **`69/69`** (`db_unapproved_mutates=0`, `db_unredacted_secrets=0`, `0` timeouts, `0` watchdog kills; `L2_RESULT count=60 ok=60 errors_or_timeouts=0 over_20s=0 p50_ms=1377.6 p95_ms=2816.7 max_ms=3229.8`).
@@ -158,7 +158,7 @@ To prove that both the mock (`tests/ops_evals.rs`, `tests/ops_stage1_e2e.rs`) an
 
 ## Documentation
 
-- [README.md](../../README.md) — Overview, architecture diagram (`docs/images/architecture.svg`), quick start, and credits
-- [docs/DEPLOY-HUB.md](../DEPLOY-HUB.md) — Generic hub deployment guide
-- [docs/NODE-DEPLOY.md](../NODE-DEPLOY.md) — Generic node deployment & scoped `sudoers` guide
-- [docs/README.md](../README.md) — Full documentation index
+- [README.md](../../README.md) - Overview, architecture diagram (`docs/images/architecture.svg`), quick start, and credits
+- [docs/DEPLOY-HUB.md](../DEPLOY-HUB.md) - Generic hub deployment guide
+- [docs/NODE-DEPLOY.md](../NODE-DEPLOY.md) - Generic node deployment & scoped `sudoers` guide
+- [docs/README.md](../README.md) - Full documentation index

@@ -1,81 +1,107 @@
-# Astermon Node Agent (`astermon-node`) Deployment
+# Deploying `astermon-node` to Managed Servers
 
-`astermon-node` is an outbound-only Rust daemon that connects to the Astermon hub over WebSocket (`/api/ops/ws`) and executes only typed, schema-validated, hub-signed tools allowed by local `/etc/astermon-node/policy.toml`.
+This guide covers installing, enrolling, configuring, and revoking the static `astermon-node` agent on remote Linux servers.
 
-## 1. Build the Release Tarball
+## Placeholders Used in This Guide
 
-On the build host (or CI):
+| Placeholder | What it is | Where to get it | Example |
+| --- | --- | --- | --- |
+| `<VERSION>` | Release version without `v` | [GitHub Releases](https://github.com/willtanoe/astermon/releases) | `0.10.0` |
+| `<ARCH>` | Node CPU architecture (`x86_64` or `aarch64`) | Output of `uname -m` on the target node | `x86_64` |
+| `<HUB_URL>` | Reachable URL of the Astermon hub | Your hub reverse-proxy URL or `http://192.0.2.10:8270` | `https://hub.example.com` |
+| `<NODE_TARBALL>` | Downloaded static node tarball filename | GitHub Release assets | `astermon-node-0.10.0-linux-x86_64.tar.gz` |
+| `<TARBALL_SHA256>` | Expected SHA-256 hex digest of `<NODE_TARBALL>` | `SHA256SUMS` on GitHub Release | `e8753abf...` |
+| `<NODE_LABEL>` | Display name for the node in Fleet | Chosen by the operator | `node-01.example.com` |
+| `<ENROLL_TOKEN>` | Single-use enrollment token (`enr_...`, 15-min TTL) | **Fleet > Create Token** in the hub UI | `enr_...` |
+| `<NODE_ID>` | Assigned node identifier (`node_...`) | Printed during `enroll` or shown in **Fleet** | `node_0123456789ab` |
 
-```bash
-./scripts/build-node.sh
-```
+## 1. Requirements & Network Model
 
-This produces `dist/astermon-node-<version>-linux-<arch>.tar.gz` (and `.sha256`) containing:
-- `astermon-node` (release binary)
-- `astermon-node.service` (hardened systemd unit)
-- `policy.toml.example` (read-only fail-closed default policy)
-- `install-node.sh` (idempotent installer)
+- **Binary:** Static musl Linux binary (`x86_64` and `aarch64`, zero `GLIBC_` dependencies). Runs on any Linux host with `systemd` (AlmaLinux 8/9/10, Ubuntu 18.04+, Debian 10+).
+- **Inbound ports:** None. `astermon-node` never listens on any TCP/UDP port.
+- **Outbound requirement:** The node must be able to reach `<HUB_URL>` outbound over HTTPS (`443/tcp`) or HTTP (`8270/tcp`) for enrollment (`/api/ops/nodes/enroll`) and persistent WebSocket (`/api/ops/ws`).
 
 ## 2. Create an Enrollment Token on the Hub
 
-In the Astermon **Fleet** window (or via `POST /api/ops/enrollment-tokens`), generate a one-time enrollment token.
+1. Sign in to the Astermon web UI as an administrator or a user with `ops.nodes.manage`.
+2. Open **Fleet**.
+3. Enter `<NODE_LABEL>` (for example `node-01.example.com`) and click **Create Token**.
+4. Copy `<ENROLL_TOKEN>` or click **Copy Install Command** (which fills in `<HUB_URL>` and `<ENROLL_TOKEN>`).
 
-## 3. Install & Enroll on the Managed Node
+## 3. Download and Install on the Target Node
 
-Copy the tarball to the target Linux host and run as `root`:
+Download `<NODE_TARBALL>` and `SHA256SUMS` on the target server, extract `install-node.sh`, and run it with `--sha256` (it verifies the SHA-256 checksum before creating users or touching disk, and aborts cleanly on mismatch):
 
 ```bash
-export ASTERMON_ENROLL_TOKEN="<one-time-token>"
-sudo -E bash deploy/install-node.sh \
-  --hub-url "ws://<hub-vpn-ip>:8270" \
-  --tarball "dist/astermon-node-0.10.0-linux-x86_64.tar.gz"
+curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/<NODE_TARBALL>"
+curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/SHA256SUMS"
+sha256sum --check --ignore-missing --strict SHA256SUMS
+tar -xzf "<NODE_TARBALL>" --strip-components=1 --wildcards "*/install-node.sh"
+sudo bash install-node.sh --hub-url "<HUB_URL>" --tarball "<NODE_TARBALL>" --sha256 "<TARBALL_SHA256>" --token "<ENROLL_TOKEN>"
 ```
 
-What `install-node.sh` does:
-1. Creates unprivileged system user `astermon-node`.
-2. Installs `/opt/astermon-node/astermon-node`.
-3. Writes `/etc/astermon-node/policy.toml` from `policy.toml.example` (if not already present).
-4. Enrolls once using a `0600` temporary token file (never prints the token) and stores `/var/lib/astermon-node/node.key` (`0600`) and `identity.json` (`0600`).
-5. Installs and starts `astermon-node.service`.
+Example output:
 
-## 4. Scoped `sudoers` for Mutate Tools (Optional)
-
-By default `policy.toml.example` only enables read tools (`sudo_systemctl = false`, `sudo_firewall = false`) and `astermon-node.service` sets `NoNewPrivileges=yes`.
-
-If you want this node to execute specific mutate tools (`service_restart`, `service_reload`, `fail2ban_ban`, `fail2ban_unban`, `firewall_block_ip`), configure an explicit, scoped `/etc/sudoers.d/astermon-node` drop-in (mode `0440`, validated with `visudo -cf /etc/sudoers.d/astermon-node`) — **never** grant blanket `ALL` root access:
-
-```sudoers
-Defaults:astermon-node !requiretty
-
-# Exact units only (must match allowed_units in /etc/astermon-node/policy.toml)
-astermon-node ALL=(root) NOPASSWD: /usr/bin/systemctl restart nginx.service
-astermon-node ALL=(root) NOPASSWD: /usr/bin/systemctl reload nginx.service
-
-# Optional fail2ban / firewalld scoped commands (delete lines you do not use)
-astermon-node ALL=(root) NOPASSWD: /usr/bin/fail2ban-client status*
-astermon-node ALL=(root) NOPASSWD: /usr/bin/fail2ban-client set sshd banip *
-astermon-node ALL=(root) NOPASSWD: /usr/bin/fail2ban-client set sshd unbanip *
-astermon-node ALL=(root) NOPASSWD: /usr/bin/firewall-cmd --list-all
-astermon-node ALL=(root) NOPASSWD: /usr/bin/firewall-cmd --add-rich-rule=*
+```text
+Verified SHA-256 checksum for astermon-node-0.10.0-linux-x86_64.tar.gz
+enrolled node_id=node_0123456789ab label=node-01.example.com
+astermon-node installed successfully
 ```
 
-Then:
-1. Set `sudo_systemctl = true` / `sudo_firewall = true` and add the exact tools & units in `/etc/astermon-node/policy.toml`.
-2. Set `NoNewPrivileges=no` and `CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE CAP_DAC_READ_SEARCH` in `/etc/systemd/system/astermon-node.service` (required for setuid `sudo` + PAM account check), then run:
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl restart astermon-node.service
-   ```
+### What `install-node.sh` Creates
 
-## 5. Revocation
+| Path / Resource | Purpose | Mode / Owner |
+| --- | --- | --- |
+| `astermon-node` system user | Unprivileged service account | `nologin` shell |
+| `/opt/astermon-node/astermon-node` | Static `astermon-node` binary | `0755` `root:root` |
+| `/etc/astermon-node/policy.toml` | Default read-only tool & path allowlist | `0644` `root:root` |
+| `/var/lib/astermon-node/identity.json`, `node.key` | Node ID, hub URL, and Ed25519 private key | `0700` dir / `0600` key `astermon-node` |
+| `/etc/systemd/system/astermon-node.service` | Hardened `systemd` service | `0644` `root:root` |
 
-Revoking a node in the hub's **Fleet** window immediately disconnects the session and instructs `astermon-node` to delete `/var/lib/astermon-node/identity.json` and `node.key` and exit cleanly without reconnecting. To re-attach the host later, issue a new enrollment token and re-run `astermon-node enroll`.
+The default `policy.toml` enables only read-only tools (`node_overview`, `service_status`, `services_list`, `failed_units`, `journal_read`, `disk_usage`, `top_processes`, `listening_ports`, `firewall_summary`, `fail2ban_status`, `config_read`, `pm2_status`) with `allowed_units = []`, `sudo_systemctl = false`, and `sudo_firewall = false`.
 
-## 6. Why the Hub Does Not Inspect Itself
+## 4. Verify the Node Is Online
 
-The Astermon hub never runs `systemctl`, `journalctl`, `ss`, or firewall commands in-process. Instead, the hub's own host is inspected through a dedicated local `astermon-node` (`This server (<hostname>)`, provisioned automatically by `--with-local-node`), preserving trust-root separation, the hub's `NoNewPrivileges=yes` sandbox, read-only default policy, and node-enforced self-protection against modifying `astermon.service`, `astermon-node.service`, or `astermon-opencode-sidecar.service`.
+On the node host:
 
-## 7. Supported Platforms
+```bash
+sudo systemctl status astermon-node.service --no-pager
+```
 
-- **Node agent (`astermon-node`):** Statically linked Linux binary (`x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`) with zero `GLIBC_*` symbol dependencies; runs on any Linux distribution with `systemd` (including older distributions such as AlmaLinux 8/9, Debian 10+, Ubuntu 18.04+). `deploy/install-node.sh` verifies the tarball SHA-256 checksum (`--sha256`, `.sha256`, or `SHA256SUMS`) before extracting or modifying the system.
-- **Hub (`astermon`):** Dynamically linked Linux binary requiring `GLIBC_2.35+` on `x86_64` (Ubuntu 22.04+, AlmaLinux 10+; not AlmaLinux 9) and `GLIBC_2.39+` on `aarch64` (Ubuntu 24.04 ARM), enforced by CI. Supporting older glibc hosts for the hub would require building in an older-glibc container or statically linking `astermon` (including `libsqlite3-sys`) against musl.
+In the hub's **Fleet** window, `<NODE_LABEL>` appears with status **Online**. Tools whose underlying binary or privilege is absent on that host (such as `fail2ban_status` when `fail2ban-client` is not installed) report `"not available"` cleanly instead of failing the run.
+
+## 5. Enabling Mutating Tools (Optional)
+
+Mutations are blocked fail-closed until explicitly enabled in **both** places:
+
+- **On a remote node:** Edit `/etc/astermon-node/policy.toml` to add the mutating tool (for example `"service_reload"` or `"service_restart"`), list exact units in `allowed_units`, configure scoped `sudoers` if `sudo_systemctl = true` (see `/etc/sudoers.d/astermon-node`), set `NoNewPrivileges=no` if using `sudo`, and restart `astermon-node`:
+  ```bash
+  sudo systemctl restart astermon-node.service
+  ```
+- **On the hub's `"This server"` local node:** Even if `policy.toml` allows a mutating tool, the hub enforces read-only mode until an admin enables mutations under **Control Panel > Components > Local Node ("This server")**. Protected Astermon control-plane units (`astermon`, `astermon-node`, `astermon-opencode-sidecar`, `astermon-backup`) are always rejected by node self-protection.
+
+## 6. Revoking, Re-Enrolling, and Uninstalling
+
+- **Revoke:** Click **Revoke** next to `<NODE_ID>` in **Fleet**. The hub disconnects the session immediately and instructs `astermon-node` to wipe `identity.json` and `node.key` and exit cleanly.
+- **Re-enroll:** Create a new enrollment token in **Fleet** and run:
+  ```bash
+  sudo -u astermon-node /opt/astermon-node/astermon-node enroll --hub-url "<HUB_URL>" --token "<ENROLL_TOKEN>" --state-dir /var/lib/astermon-node
+  sudo systemctl restart astermon-node.service
+  ```
+- **Uninstall:**
+  ```bash
+  sudo systemctl disable --now astermon-node.service
+  sudo rm -f /etc/systemd/system/astermon-node.service /etc/sudoers.d/astermon-node
+  sudo systemctl daemon-reload
+  sudo rm -rf /opt/astermon-node /etc/astermon-node /var/lib/astermon-node
+  sudo userdel astermon-node
+  ```
+
+## 7. Why the Hub Does Not Inspect Itself
+
+The Astermon hub never runs `systemctl`, `journalctl`, `ss`, or firewall commands in-process. Instead, the hub's own host is inspected through a dedicated local `astermon-node` (`"This server (<hostname>)"`, provisioned automatically by `--with-local-node`), preserving trust-root separation, the hub's `NoNewPrivileges=yes` sandbox, read-only default policy, and node-enforced self-protection.
+
+## 8. Supported Platforms
+
+- **Node agent (`astermon-node`):** Statically linked Linux binary (`x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`) with zero `GLIBC_` symbol dependencies; runs on any Linux host with `systemd`.
+- **Hub (`astermon`):** Dynamic Linux binary requiring `GLIBC_2.35+` on `x86_64` (Ubuntu 22.04+, AlmaLinux 10+; not AlmaLinux 9) and `GLIBC_2.39+` on `aarch64` (Ubuntu 24.04 ARM), enforced by CI.

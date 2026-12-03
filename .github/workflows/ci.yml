@@ -71,6 +71,15 @@ jobs:
       - name: Third-party license inventory is up to date
         run: scripts/generate-third-party-licenses.sh --check
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Docs links, anchors, and markdown lint
+        run: |
+          python3 scripts/check-docs-links.py
+          npx --yes markdownlint-cli2
+
   # ---------------------------------------------------------------------------
   # Frontend: Node.js + npm, built once and shared with the binary jobs
   # ---------------------------------------------------------------------------

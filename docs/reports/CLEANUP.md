@@ -16,7 +16,7 @@ Date: 2026-12-02
 | `target/release` | `2.1G` | `2.1G` | Preserved untouched |
 | `spikes/s1` | `412M` | `44K` | Deleted `spikes/s1/node_modules`; CI installs `opencode-ai@1.19.6` on demand |
 | `~/.local` | `324M` | `324M` | Inspected (`bin` `273M`, `share/opencode` `51M`, `share/opentui` `1.4M`, `state` `28K`); no stale caches deleted |
-| System & npm caches | — | — | Ran `npm cache clean --force` (39 files removed), `dnf clean all`, `journalctl --vacuum-size=200M` (0B archived freed) |
+| System & npm caches | - | - | Ran `npm cache clean --force` (39 files removed), `dnf clean all`, `journalctl --vacuum-size=200M` (0B archived freed) |
 
 ## Dependency & Dead-Code Audit
 

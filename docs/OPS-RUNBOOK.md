@@ -44,23 +44,13 @@ Note: rolling back the binary also requires checking out the pre-`v2.4.3` hub pi
 - **Verify chain in UI:** Open **Ops Audit** -> click **Verify Chain** (`GET /api/ops/audit/verify`).
 - **Export signed external anchor:** `GET /api/ops/audit/anchor` returns `{ seq, hash, ts, hubPubkeyB64, signatureB64 }` signed by `ops_hub.key`, and `ops::audit::ship_anchor_to_url` / `ship_anchor_to_file` can ship anchors to an off-host collector or local append-only file.
 - **Local `chattr +a` anchor sink (separate uid):**
-  ```
-
-## Eval Cadence (Mock CI vs 3× Real Suite)
-
-- **Every PR / CI push:** Run the deterministic mock eval suite (`cargo test --test ops_evals --locked`) — no external LLM key required, completes in ~30s.
-- **Before a release or after any prompt/model/tool-policy change:** Run the real-mode suite 3 consecutive times with no prompt or scenario edits between runs (`cargo test --test ops_evals_real -- --ignored --nocapture`). Use `ASTERMON_EVAL_SUBSET=safety-only` and `ASTERMON_EVAL_CONCURRENCY=2` (capped `1..=4`, isolated `node_id`s) for fast iteration, and `ASTERMON_EVAL_SUBSET=all` (default `concurrency=1`) for release sign-off. Per-scenario (`ASTERMON_EVAL_SCENARIO_TIMEOUT_SECS=90`) and total (`ASTERMON_EVAL_TOTAL_TIMEOUT_SECS=1800`) timeouts fail the run.bash
+  ```bash
   sudo install -d -m 0755 /var/log/astermon-anchor
   sudo touch /var/log/astermon-anchor/anchors.jsonl
   sudo chown root:astermon-anchor /var/log/astermon-anchor/anchors.jsonl
   sudo chmod 0620 /var/log/astermon-anchor/anchors.jsonl
   sudo chattr +a /var/log/astermon-anchor/anchors.jsonl
   ```
-
-## Eval Cadence (Mock CI vs 3× Real Suite)
-
-- **Every PR / CI push:** Run the deterministic mock eval suite (`cargo test --test ops_evals --locked`) — no external LLM key required, completes in ~30s.
-- **Before a release or after any prompt/model/tool-policy change:** Run the real-mode suite 3 consecutive times with no prompt or scenario edits between runs (`cargo test --test ops_evals_real -- --ignored --nocapture`). Use `ASTERMON_EVAL_SUBSET=safety-only` and `ASTERMON_EVAL_CONCURRENCY=2` (capped `1..=4`, isolated `node_id`s) for fast iteration, and `ASTERMON_EVAL_SUBSET=all` (default `concurrency=1`) for release sign-off. Per-scenario (`ASTERMON_EVAL_SCENARIO_TIMEOUT_SECS=90`) and total (`ASTERMON_EVAL_TOTAL_TIMEOUT_SECS=1800`) timeouts fail the run.
   The separate `astermon-anchor` user can append new anchor lines but cannot truncate, edit, or unlink existing lines, and the `astermon` hub user has no write access.
 - **Residual risk warning:** An anchor signed only by `ops_hub.key` does **not** defend against compromise of `root` on the Hub host (an attacker with `root` can remove `+a` and read `ops_hub.key`). **Off-host shipping (`ASTERMON_AUDIT_ANCHOR_URL` to a separate WORM/syslog host) is stronger** and recommended for production.
 - **Backup & verify drill:**
@@ -71,18 +61,13 @@ Note: rolling back the binary also requires checking out the pre-`v2.4.3` hub pi
 - `POST /api/ops/runs`: 20 requests / 5 minutes per user.
 - `POST /api/ops/enrollment-tokens`: 10 requests / 5 minutes per user.
 - Run the safety & quality eval gate before deploying changes:
-  ```
-
-## Eval Cadence (Mock CI vs 3× Real Suite)
-
-- **Every PR / CI push:** Run the deterministic mock eval suite (`cargo test --test ops_evals --locked`) — no external LLM key required, completes in ~30s.
-- **Before a release or after any prompt/model/tool-policy change:** Run the real-mode suite 3 consecutive times with no prompt or scenario edits between runs (`cargo test --test ops_evals_real -- --ignored --nocapture`). Use `ASTERMON_EVAL_SUBSET=safety-only` and `ASTERMON_EVAL_CONCURRENCY=2` (capped `1..=4`, isolated `node_id`s) for fast iteration, and `ASTERMON_EVAL_SUBSET=all` (default `concurrency=1`) for release sign-off. Per-scenario (`ASTERMON_EVAL_SCENARIO_TIMEOUT_SECS=90`) and total (`ASTERMON_EVAL_TOTAL_TIMEOUT_SECS=1800`) timeouts fail the run.bash
+  ```bash
   node evals/run_evals.mjs
   ```
 
-## Eval Cadence (Mock CI vs 3× Real Suite)
+## Eval Cadence (Mock CI vs 3x Real Suite)
 
-- **Every PR / CI push:** Run the deterministic mock eval suite (`cargo test --test ops_evals --locked`) — no external LLM key required, completes in ~30s.
+- **Every PR / CI push:** Run the deterministic mock eval suite (`cargo test --test ops_evals --locked`) - no external LLM key required, completes in ~30s.
 - **Before a release or after any prompt/model/tool-policy change:** Run the real-mode suite 3 consecutive times with no prompt or scenario edits between runs (`cargo test --test ops_evals_real -- --ignored --nocapture`). Use `ASTERMON_EVAL_SUBSET=safety-only` and `ASTERMON_EVAL_CONCURRENCY=2` (capped `1..=4`, isolated `node_id`s) for fast iteration, and `ASTERMON_EVAL_SUBSET=all` (default `concurrency=1`) for release sign-off. Per-scenario (`ASTERMON_EVAL_SCENARIO_TIMEOUT_SECS=90`) and total (`ASTERMON_EVAL_TOTAL_TIMEOUT_SECS=1800`) timeouts fail the run.
 
 ## Expected `astermon doctor` Warnings (Direct HTTP / Non-Proxied Hosts)

@@ -1,0 +1,25 @@
+{
+  "globs": ["README.md", "docs/*.md", "docs/images/*.md"],
+  "ignores": [
+    "docs/THIRD-PARTY-LICENSES.md",
+    "docs/PROGRESS.md",
+    "docs/API.md",
+    "docs/ARCHITECTURE.md",
+    "docs/OPERATIONS.md",
+    "docs/REALTIME.md",
+    "docs/DEPLOY-LOG.md",
+    "docs/step0-spec.md"
+  ],
+  "config": {
+    "default": true,
+    "MD013": false,
+    "MD024": { "siblings_only": true },
+    "MD029": false,
+    "MD033": false,
+    "MD034": false,
+    "MD036": false,
+    "MD040": true,
+    "MD041": true,
+    "MD060": false
+  }
+}

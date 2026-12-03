@@ -1,78 +1,88 @@
 # Astermon
 
-**Self-hosted fleet operations hub and AI ops agent** with a web desktop UI, outbound-only Rust node agents, Ed25519-signed tool execution, inline one-click approvals, and a hash-chained audit ledger — shipped as two small native binaries (`astermon` + `astermon-node`).
+Astermon is a self-hosted Linux operations hub and web desktop with an AI Ops Agent that inspects and remediates servers through signed, allowlisted tools and one-click human approvals.
 
-Based on [RAST](https://github.com/enrickoputra/rast) by Enricko Putra Hartono (MIT).
+## Architecture
+
+The hub (`astermon`) runs inside a hardened `systemd` sandbox, serves the web desktop and SSE event stream, and executes an unprivileged OpenCode `2.4.3` sidecar (`astermon-opencode-sidecar`) whose only tools come from the hub's local MCP server. Managed hosts run a static `astermon-node` agent that connects outbound over WebSocket (`WSS` or `WS`) with Ed25519 keys, enforces a local `policy.toml` allowlist, and never opens inbound ports.
 
 ![Astermon Architecture](docs/images/architecture.svg)
 
-## Key Capabilities
+## Features
 
-- **Single-chat Scoped Ops Agent** — Run read-only diagnostics or propose remediations across a single node, a selected group, or all authorized nodes with persistent conversation history and live SSE streaming.
-- **Inline One-Click Approvals** — Mutating tools pause for explicit human approval inside the chat stream (and in the **Approvals** queue) with node name, tool, readable args, risk level, 10-minute expiry countdown, and `action_hash` binding. Models and MCP tokens can never approve.
-- **Outbound-Only Rust Node Agent (`astermon-node`)** — Connects outbound over WSS with Ed25519 challenge-response auth (no inbound ports, no static tokens), verifies hub signatures/nonces/`action_hash`, enforces fail-closed `policy.toml` allowlists, and executes typed `execve` tools without a shell.
-- **Fleet Status & Proactive Alerts** — Live fleet summary table with auto-refresh, per-node status panel (host overview, filesystems, services, top processes, listening ports, optional PM2 with graceful absence), and threshold alerts (disk, memory, failed units, load, offline) with in-app bell and optional webhooks.
-- **Governance & Security Hardening** — Per-run and per-day token/cost budgets, live LLM gateway settings (`0600` `llm.env`), hash-chained `ops_audit` with hourly verification, session idle timeout, max sessions per user, login lockout, and CIDR IP allowlist with anti-lockout protection.
+- **Single-chat scoped Ops Agent:** One persistent chat window with a node scope selector (`All authorized nodes` or a specific node), live SSE phase updates, inline one-click `Approve` / `Reject` cards, and a daily token/cost usage meter.
+- **First-class local hub node:** Installs and enrolls `"This server (<hostname>)"` automatically (`--with-local-node`) in read-only mode with hard self-protection against modifying Astermon units.
+- **Fleet & Node Status:** Live online/offline node list, `"This server"` local badge, structured per-node status (load, memory, disk, grouped systemd units, failed units, PM2), and single-use enrollment token generator with copy-pastable install command.
+- **Approvals & Hash-Chained Audit:** Dedicated **Approvals** queue in parity with inline chat cards, `action_hash`-bound Ed25519 envelopes, and tamper-evident **Ops Audit** log with `/api/ops/audit/verify`.
+- **Governance & Control Panel:** Threshold **Alerts**, per-run and per-day **Usage & Budgets**, live **Model Settings** persisted to `0600` `/etc/astermon/llm.env`, **Security** panel, and local-node mutation toggle under **Control Panel > Components**.
 
-## Quick Start (Local Development)
+## Screenshots
 
-**Platform support:** Astermon Hub (`astermon`) and Node Agent (`astermon-node`) target **Linux servers only** (`x86_64` and `aarch64`, with `astermon-node` shipped as a static musl binary for wide distro compatibility). macOS is supported only as a web browser client and for running the optional `npm --prefix frontend run screenshots` script.
+The 7 `1440x900` UI screenshots (`desktop.png`, `fleet-status.png`, `agent-chat.png`, `approvals.png`, `ops-audit.png`, `security-panel.png`, `resource-monitor.png`) are captured, secret-scanned, and uploaded as the `screenshots` workflow artifact by CI on every `main` push. See [docs/images/README.md](docs/images/README.md).
 
-**Prerequisites:** Rust toolchain, Node.js (20+), and SQLite (bundled via `sqlx`).
+## 5-Minute Quick Start
 
-```bash
-# 1. Build frontend assets
-npm --prefix frontend ci
-npm --prefix frontend run build
+| Placeholder | What it is | Where to get it | Example |
+| --- | --- | --- | --- |
+| `<VERSION>` | Release version without `v` | [Releases](https://github.com/willtanoe/astermon/releases) (`tag` minus `v`) | `0.10.0` |
+| `<SETUP_TOKEN>` | Single-use 60-minute first-run setup token | Printed by `astermon setup-token` | `astermon_setup_...` |
+| `<HUB_URL>` | Reachable hub base URL | Your hub host IP or reverse-proxy URL | `http://192.0.2.10:8270` |
+| `<NODE_TARBALL>` | Downloaded static node tarball | GitHub Release assets | `astermon-node-0.10.0-linux-x86_64.tar.gz` |
+| `<TARBALL_SHA256>` | Expected SHA-256 of `<NODE_TARBALL>` | `SHA256SUMS` on GitHub Release | `e8753abf...` |
+| `<ENROLL_TOKEN>` | Single-use node enrollment token | **Fleet > Create Token** in the web UI | `enr_...` |
 
-# 2. Run the hub locally (creates ./data/ and prints setup instructions)
-./scripts/run-local.sh
-```
-
-To build the standalone node agent tarball (`astermon-node`, systemd unit, `policy.toml.example`):
-
-```bash
-./scripts/build-node.sh
-```
-
-## Production Deployment
-
-- **Hub deployment:** [docs/DEPLOY-HUB.md](docs/DEPLOY-HUB.md)
-- **Node agent deployment & scoped sudoers:** [docs/NODE-DEPLOY.md](docs/NODE-DEPLOY.md)
-- **Configuration reference:** [docs/CONFIGURATION.md](docs/CONFIGURATION.md) (`ASTERMON_LLM_*`, `model_prices`, approval policy flags)
-- **Ops runbook & security spec:** [docs/OPS-RUNBOOK.md](docs/OPS-RUNBOOK.md), [docs/step0-spec.md](docs/step0-spec.md)
-
-> **OpenCode sidecar egress:** Sidecar egress is intentionally open so bundled hosted models (`opencode/glm-5.3-flash-free`) or a configured LLM gateway (`ASTERMON_LLM_*`) can be reached. Tool outputs are secret-redacted on both node and hub before reaching the model.
-
-## Security Model
-
-1. **Zero inbound ports on nodes:** `astermon-node` dials outbound WSS to `/api/ops/ws` and authenticates via Ed25519 challenge-response.
-2. **Signed envelopes & fail-closed policy:** Every action is JCS-canonicalized, SHA-256 `action_hash` bound, and Ed25519 signed by the hub; nodes verify signature, `node_id`, expiry, nonce replay, local `policy.toml`, local tool class table, and JSON Schema before `execve`.
-3. **Untrusted tool output & secret redaction:** Tool output is size-capped, secret-redacted on both node and hub, and wrapped as untrusted data before reaching the model.
-4. **Model-cannot-approve:** Approval decisions require a human browser session + CSRF token and reject MCP/non-interactive credentials.
-5. **Why the hub does not inspect itself:** The hub (`astermon.service`) runs with `NoNewPrivileges=yes`, `ProtectSystem=strict`, `CapabilityBoundingSet=`, and `MemoryDenyWriteExecute=yes` and never executes host tools in-process. Inspecting the hub host uses a separate local `astermon-node` (`This server (<hostname>)`, read-only by default, with self-protection blocking mutations on `astermon`, `astermon-node`, and `astermon-opencode-sidecar`) so trust roots and systemd sandboxes stay separated.
-
-## Verification
+1. **Install the hub on your Linux server** (automatically provisions `"This server"` local node in read-only mode):
 
 ```bash
-cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --locked
-npm --prefix frontend test
-npm --prefix frontend run build
-./scripts/generate-third-party-licenses.sh --check
+curl -fsSL https://github.com/willtanoe/astermon/releases/download/v<VERSION>/install.sh | sudo sh
 ```
 
-## Documentation & Credits
+2. **Generate the first-admin setup token** and complete `/api/setup` in your browser at `<HUB_URL>`:
 
-- Full documentation index: [docs/README.md](docs/README.md)
-- Release & eval report: [docs/reports/FINAL-REPORT.md](docs/reports/FINAL-REPORT.md)
-- Disk cleanup & dependency audit: [docs/reports/CLEANUP.md](docs/reports/CLEANUP.md)
-- Screenshot inventory: [docs/images/README.md](docs/images/README.md)
-- Third-party licenses: [docs/THIRD-PARTY-LICENSES.md](docs/THIRD-PARTY-LICENSES.md)
-- License: MIT ([LICENSE](LICENSE)) — Based on RAST by Enricko Putra Hartono (MIT).
+```bash
+sudo -u astermon astermon setup-token
+```
+
+Example output:
+
+```text
+Setup token (valid for 60 minutes, single use):
+
+  astermon_setup_<hex>
+
+Open http://192.0.2.10:8270 and paste it into the first-run setup form.
+```
+
+3. **Add a remote Linux node:** Open **Fleet**, enter a label, click **Create Token**, copy the install command, and run it on the target node after verifying the release checksum:
+
+```bash
+sudo bash install-node.sh --hub-url <HUB_URL> --tarball <NODE_TARBALL> --sha256 <TARBALL_SHA256> --token <ENROLL_TOKEN>
+```
+
+Example output:
+
+```text
+Verified SHA-256 checksum for astermon-node-0.10.0-linux-x86_64.tar.gz
+enrolled node_id=node_0123456789ab label=node-01.example.com
+astermon-node installed successfully
+```
+
+Full walkthroughs: [docs/DEPLOY-HUB.md](docs/DEPLOY-HUB.md) and [docs/NODE-DEPLOY.md](docs/NODE-DEPLOY.md).
 
 ## Supported Platforms
 
-- **Node agent (`astermon-node`):** Statically linked Linux binary (`x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`) with zero GLIBC dependencies — runs on any Linux host with `systemd` (including older distributions such as AlmaLinux 8/9, Debian 10+, Ubuntu 18.04+).
-- **Hub (`astermon`):** Dynamically linked Linux binary (`x86_64` and `aarch64`). CI enforces a GLIBC symbol floor of `GLIBC_2.35` or newer on `x86_64` (built on Ubuntu 22.04) and `GLIBC_2.39` or newer on `aarch64` (built on Ubuntu 24.04 ARM). For example, `x86_64` supports Ubuntu 22.04+ and AlmaLinux 10, not AlmaLinux 9 (glibc 2.34). Supporting older glibc hosts for the hub would require building `astermon` in an older-glibc container (e.g. AlmaLinux 8/9) or statically linking `astermon` (including `libsqlite3-sys`) with musl.
+- **Node agent (`astermon-node`):** Static musl Linux binary (`x86_64` and `aarch64`, zero `GLIBC_` dependencies); runs on any Linux host with `systemd` (AlmaLinux 8/9/10, Ubuntu 18.04+, Debian 10+).
+- **Hub (`astermon`):** Dynamic Linux binary (`x86_64` requires `GLIBC_2.35+` such as Ubuntu 22.04+ or AlmaLinux 10, not AlmaLinux 9; `aarch64` requires `GLIBC_2.39+` such as Ubuntu 24.04 ARM).
+
+## Documentation & Credits
+
+- [docs/DEPLOY-HUB.md](docs/DEPLOY-HUB.md) - Hub installation, firewall, TLS reverse proxy, LLM gateway, backup, and restore
+- [docs/NODE-DEPLOY.md](docs/NODE-DEPLOY.md) - Remote node installation, read-only policy, mutations, and revocation
+- [docs/CONNECTING-NODES.md](docs/CONNECTING-NODES.md) - Enrollment, Ed25519 challenge-response, WSS lifecycle, and clock sync
+- [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) - Symptom-to-fix guide and `journalctl` log commands
+- [docs/CONFIGURATION.md](docs/CONFIGURATION.md) - Complete TOML keys and `ASTERMON_*` environment reference
+- [docs/RELEASING.md](docs/RELEASING.md) - Release dry-run, tagging, checksums, and provenance verification
+- [docs/README.md](docs/README.md) - Full documentation index
+- [docs/reports/FINAL-REPORT.md](docs/reports/FINAL-REPORT.md) - Verification report and Go/No-Go summary
+- [docs/THIRD-PARTY-LICENSES.md](docs/THIRD-PARTY-LICENSES.md) - Third-party license inventory
+- License: MIT ([LICENSE](LICENSE)) - Based on RAST by Enricko Putra Hartono (MIT)

@@ -31,7 +31,7 @@ resource limits apply. For configuration keys see
 
 ## Runtime topology
 
-```
+```text
                     Internet / LAN
                           │
                   TLS termination
@@ -168,7 +168,7 @@ keeps it inactive in that case.
 * **Upload** is streamed: the request body is copied to the destination file
   while quota is reserved transactionally in `storage_usage`; the limit is
   `ASTERMON_MAX_UPLOAD_BYTES` (and, for proxied deployments, the proxy's body
-  limit — see [DEPLOY-HUB.md](DEPLOY-HUB.md)). Disconnects roll the reservation back.
+  limit - see [DEPLOY-HUB.md](DEPLOY-HUB.md)). Disconnects roll the reservation back.
 * **Download** streams with `Range` support; the server never buffers whole
   files in memory.
 * **Preview** is restricted by MIME type and served with `Content-Disposition:
@@ -285,7 +285,7 @@ only).
 
 ## Storage layout
 
-```
+```text
 /usr/local/bin/astermon                  binary (0755 root:root)
 /usr/local/lib/astermon/astermon-<version>   previous binaries kept by the installer (rollback)
 /etc/astermon/astermon.toml                  configuration (0640 root:astermon)
@@ -320,7 +320,7 @@ only).
 `data_dir` must live on a local filesystem with working SQLite locking; network
 filesystems (NFS/SMB) are not supported. `storage_dir` should preferably be a
 separate volume. Losing `secret.key` invalidates sessions and makes encrypted
-application secrets unrecoverable — it is included in `config`-scope backups.
+application secrets unrecoverable - it is included in `config`-scope backups.
 
 ## Database schema
 
@@ -355,7 +355,7 @@ release notes (see [OPERATIONS.md](OPERATIONS.md#updates)).
 | Proxy ↔ Astermon | Forwarding headers trusted only from `trusted_proxies` CIDRs |
 | Astermon ↔ worker | Unix socket, mode 0660, group `astermon`, optional peer-uid allowlist (`ASTERMON_WORKER_ALLOWED_UID`, installer sets it), JSON-lines protocol, action whitelist, strict argument validation, timeouts; terminal sessions switch the connection to bounded binary frames |
 | Browser ↔ terminal | WebSocket, admin only, same-origin `Origin` required, CSRF token in the first message, session re-checked every minute, terminal policy checked by the API and again by the worker, every session audited |
-| Worker ↔ Docker | Worker is in the `docker` group — practically root-equivalent; it runs no shell and only whitelisted operations |
+| Worker ↔ Docker | Worker is in the `docker` group - practically root-equivalent; it runs no shell and only whitelisted operations |
 | Astermon ↔ filesystem | Per-user roots resolved and canonicalised under `storage_dir`; traversal and symlink escapes rejected on every operation |
 | Astermon ↔ data dir | Contains the SQLite DB and master key; 0750 `astermon:astermon`, master key 0600 |
 | Astermon ↔ package sources | Official catalog accepted only with a valid Ed25519 signature from a trusted key and a sequence not lower than the last accepted one; artifacts downloaded over HTTPS from the catalog's allowed hosts (redirects re-checked), size and SHA-256 verified before extraction; extraction refuses absolute paths, `..`, devices and links leaving the version directory; extension records over 64 KiB and archives that would leave less than 512 MiB free are refused. Declared version checks execute the package's own files as the `astermon` user, without a shell, in a sandbox: own process group (killed on timeout and after exit; `setsid`/`setpgid` denied), seccomp (no sockets, io_uring or ptrace), Landlock (read/execute only in the package and system library directories, write only to a scratch home, TCP denied), no core dumps, 64 MiB file limit, output to files. GitHub imports are third-party code: Landlock is mandatory for them, they are pinned to the inspected release and digests, bound to one repository and publisher (re-checked at install time and in the same transaction that records the install), and can never take an official package id or command name. Expired catalogs drive no installs |

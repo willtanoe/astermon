@@ -28,7 +28,7 @@ Config file resolution:
 
 Environment variables that are set but empty are ignored (treated as unset).
 Unknown TOML keys are rejected at startup (`deny_unknown_fields`), so a typo
-never goes silently unnoticed — the service will fail with the parse error in
+never goes silently unnoticed - the service will fail with the parse error in
 `journalctl -u astermon.service`.
 
 Validate a configuration at any time without starting the server:
@@ -76,7 +76,7 @@ accept `1`/`true`/`yes`/`on` and `0`/`false`/`no`/`off` (case-insensitive).
 
 | Variable | Equivalent TOML key | Notes |
 | --- | --- | --- |
-| `ASTERMON_CONFIG` | — | Path to the TOML file (see resolution above) |
+| `ASTERMON_CONFIG` | - | Path to the TOML file (see resolution above) |
 | `ASTERMON_BIND` | `bind` | Listen address |
 | `ASTERMON_PUBLIC_URL` | `public_url` | Canonical URL, e.g. `https://desktop.example.com` |
 | `ASTERMON_DATA_DIR` | `data_dir` | Database, secrets, backups, apps |
@@ -124,7 +124,7 @@ Additional variables that are **not** configuration-file keys:
 * **`bind`** should stay on `127.0.0.1` when a reverse proxy is in use. Binding
   to `0.0.0.0` is possible but exposes plain HTTP; `astermon doctor` warns when the
   bind address is network-reachable and no proxies are configured.
-* **`data_dir` vs `storage_dir`** — data is metadata/DB/keys; storage is user
+* **`data_dir` vs `storage_dir`** - data is metadata/DB/keys; storage is user
   content (potentially large). They may be the same filesystem, but keep
   `storage_dir` outside `data_dir` so that backups of the data directory do not
   accidentally include user files.
@@ -161,7 +161,7 @@ public_url = "https://files.example.com"
 data_dir = "/var/lib/astermon"
 storage_dir = "/mnt/data/astermon"
 trusted_proxies = ["127.0.0.1/32"]
-max_upload_bytes = 2147483648   # 2 GiB — keep the proxy limit at or above this
+max_upload_bytes = 2147483648   # 2 GiB - keep the proxy limit at or above this
 default_quota_bytes = 10737418240
 ```
 
@@ -197,7 +197,7 @@ ASTERMON_MAX_UPLOAD_BYTES=10737418240
 ```
 
 Environment variables have higher precedence than the TOML file, which is handy
-for secrets-free deployment automation. Do not put secrets in this file — Astermon
+for secrets-free deployment automation. Do not put secrets in this file - Astermon
 has no configuration-time secrets beyond the generated `secret.key`.
 
 ### AI Agent plan sign-in clients
@@ -287,8 +287,17 @@ touching the configuration file (useful for troubleshooting).
 | `require_reauth_for_high_risk` | `false` | Optional hub config flag requiring password re-authentication for high-risk approvals |
 | `require_second_approver_for_high_risk` | `false` | Optional hub config flag requiring a second distinct approver for high-risk approvals |
 | `model_prices` / `ASTERMON_MODEL_PRICES_JSON` | Built-in table (`deepseek-v4.1-flash`, `deepseek-chat`, `deepseek-reasoner`, `opencode/glm-5.3-flash-free`) | Per-model `{ inputPerMillion, outputPerMillion }` USD pricing. Models without an entry show `"price unknown"` and are blocked when a cost budget (`> 0`) is configured. Sources (checked 2026-12-02): `deepseek-chat` ($0.27/$1.10) & `deepseek-reasoner` ($0.55/$2.19) from DeepSeek API pricing (`api-docs.deepseek.com/quick_start/pricing`); `opencode/glm-5.3-flash-free` ($0.00/$0.00) from OpenCode v2.4.3 free tier; `deepseek-v4.1-flash` ($0.14/$0.28) is an **estimate, verify against your gateway**. |
-| `ASTERMON_LLM_BASE_URL` | — | OpenAI-compatible gateway base URL (set in `/etc/astermon/llm.env` or Control Panel > Settings) |
+| `ASTERMON_LLM_BASE_URL` | `(unset)` | OpenAI-compatible gateway base URL (set in `/etc/astermon/llm.env` or Control Panel > Model Settings) |
 | `ASTERMON_LLM_MODEL` | `opencode/glm-5.3-flash-free` | Default model ID for new agent runs |
-| `ASTERMON_LLM_API_KEY` | — | Gateway API key (stored `0600` in `/etc/astermon/llm.env`, never returned in API responses) |
+| `ASTERMON_LLM_API_KEY` | `(unset)` | Gateway API key (stored `0600` in `/etc/astermon/llm.env`, never returned in API responses) |
+| `ASTERMON_LLM_ENV_PATH` | `/etc/astermon/llm.env` | Path where live Model Settings updates are persisted (`0600`) |
+| `ASTERMON_RUN_CONCURRENCY` | `3` | Maximum concurrent Ops Agent runs (`1..=16`) |
+| `ASTERMON_RUN_QUEUE_TIMEOUT_SECS` | `60` | Maximum seconds a queued run waits for a concurrency slot before failing (`queue_timeout`) |
+| `ASTERMON_RUN_TIMEOUT_SECS` | `120` | Active-time timeout per run in seconds (pauses while `waiting_approval`) |
+| `ASTERMON_SIDECAR_IDLE_SECS` | `30` | Sidecar idle watchdog timeout in seconds (pauses during in-flight LLM/MCP calls and pending approvals) |
+| `ASTERMON_SIDECAR_FINAL_TURN_GRACE_MS` | `1500` | Grace window in ms after `step_finish` (`reason="stop"`) before killing a lingering child process |
+| `ASTERMON_OPENCODE_BIN` | `opencode` | Path to the pinned OpenCode `2.4.3` binary |
+| `ASTERMON_SETUP_TOKEN_REQUIRED` | `true` | Require single-use `astermon setup-token` for first-run `/api/setup` |
+| `ASTERMON_AUDIT_ANCHOR_URL` | `(unset)` | Optional external HTTP collector URL for signed `ops_audit` anchors |
 
 See also [DEPLOY-HUB.md](DEPLOY-HUB.md) and [OPERATIONS.md](OPERATIONS.md).
