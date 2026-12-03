@@ -426,3 +426,111 @@ fn astermon_node_has_no_hub_axum_or_sqlx_dependencies() {
         }
     }
 }
+
+#[tokio::test]
+async fn local_node_self_protection_blocks_hub_units_and_variants() {
+    let policy = Policy::from_toml_str(
+        r#"
+allowed_tools = ["service_restart", "service_reload"]
+allowed_units = [
+  "nginx.service",
+  "astermon.service",
+  "astermon-node.service",
+  "astermon-opencode-sidecar.service",
+]
+"#,
+    )
+    .unwrap();
+
+    assert!(policy.allows_mutate_unit("nginx.service"));
+
+    for blocked in [
+        "astermon",
+        "astermon.service",
+        "ASTERMON.SERVICE",
+        "astermon@1.service",
+        "astermon-node",
+        "astermon-node.service",
+        "astermon-opencode-sidecar",
+        "astermon-opencode-sidecar.service",
+        "astermon-backup.timer",
+        "/etc/systemd/system/astermon.service",
+        "--now astermon",
+        "nginx.service --now",
+    ] {
+        assert!(
+            !policy.allows_mutate_unit(blocked),
+            "self-protection must reject mutate unit variant '{blocked}'"
+        );
+    }
+
+    let hub_sk = SigningKey::from_bytes(&[7u8; 32]);
+    let hub_vk = hub_sk.verifying_key();
+    let mut nonces = NonceCache::new();
+    let now = 1_700_000_000_000i64;
+    let env = sign_env(
+        &hub_sk,
+        "act-self-prot",
+        "node-local",
+        "service_restart",
+        json!({"unit": "astermon.service"}),
+        Some("appr-sp"),
+        "n-sp-1",
+        now,
+        now + 60_000,
+    );
+    let res = verify_and_execute(&env, &hub_vk, "node-local", &policy, &mut nonces, now, &[]).await;
+    assert!(!res.ok);
+    assert!(
+        res.error
+            .as_deref()
+            .unwrap_or("")
+            .contains("not in policy.toml allowed_units"),
+        "unexpected error: {:?}",
+        res.error
+    );
+}
+
+#[tokio::test]
+async fn fail2ban_and_firewall_graceful_absence_when_missing() {
+    let policy = Policy::from_toml_str(
+        r#"
+allowed_tools = ["fail2ban_status", "firewall_summary"]
+sudo_firewall = false
+"#,
+    )
+    .unwrap();
+    let hub_sk = SigningKey::from_bytes(&[7u8; 32]);
+    let hub_vk = hub_sk.verifying_key();
+    let mut nonces = NonceCache::new();
+    let now = 1_700_000_000_000i64;
+
+    // On minimal CI/container hosts without fail2ban-client, fail2ban_status returns ok=true with status=not_installed or not_permitted (or real status if installed).
+    let env_f2b = sign_env(
+        &hub_sk,
+        "act-f2b",
+        "node-1",
+        "fail2ban_status",
+        json!({}),
+        None,
+        "n-f2b-1",
+        now,
+        now + 60_000,
+    );
+    let res_f2b =
+        verify_and_execute(&env_f2b, &hub_vk, "node-1", &policy, &mut nonces, now, &[]).await;
+    assert!(
+        res_f2b.ok,
+        "fail2ban_status must degrade gracefully: {:?}",
+        res_f2b.error
+    );
+    if let Some(data) = res_f2b.data {
+        if data.get("available") == Some(&json!(false)) {
+            let st = data.get("status").and_then(|v| v.as_str()).unwrap_or("");
+            assert!(
+                st == "not_installed" || st == "not_permitted",
+                "unexpected status: {st}"
+            );
+        }
+    }
+}

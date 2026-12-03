@@ -211,6 +211,7 @@ class FleetView {
           "div",
           { class: "ops-card-head" },
           h("strong", {}, node.label),
+          node.isLocal ? h("span", { class: "ops-pill" }, "local") : null,
           h("span", { class: "ops-muted" }, node.id),
           h("span", { class: `ops-pill ops-pill--${stateLabel}` }, stateLabel),
         ),

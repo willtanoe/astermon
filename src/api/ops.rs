@@ -40,6 +40,12 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/ops/enrollment-tokens", post(create_enrollment_token))
         .route("/api/ops/nodes", get(list_nodes))
+        .route("/api/ops/local-node", get(get_local_node))
+        .route(
+            "/api/ops/local-node/settings",
+            axum::routing::put(put_local_node_settings),
+        )
+        .route("/api/ops/local-node/disable", post(disable_local_node))
         .route("/api/ops/nodes/{id}/status", get(get_node_status))
         .route("/api/ops/fleet/status", get(get_fleet_status))
         .route("/api/ops/nodes/{id}/revoke", post(revoke_node))
@@ -136,6 +142,117 @@ async fn revoke_node(
         .disconnect_and_revoke(&id, "node revoked by operator")
         .await;
     Ok(Json(json!({ "ok": true, "nodeId": id })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalNodeSettingsRequest {
+    mutate_enabled: bool,
+}
+
+async fn get_local_node(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    if !user.is_admin() && !has_any_ops_permission(&state.db, &user, OpsPerm::NodesManage).await? {
+        return Err(AppError::Forbidden("missing ops.nodes.manage permission"));
+    }
+    let online_ids = state.node_registry.online_node_ids().await;
+    let items = nodes::list_nodes_for_user(&state.db, &user, &online_ids).await?;
+    let local = items
+        .into_iter()
+        .find(|n| n.is_local && n.status != "revoked");
+    let local_mutate_enabled = local.as_ref().is_some_and(|n| n.local_mutate_enabled);
+    Ok(Json(json!({
+        "node": local,
+        "localMutateEnabled": local_mutate_enabled,
+    })))
+}
+
+async fn put_local_node_settings(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<LocalNodeSettingsRequest>,
+) -> AppResult<Json<Value>> {
+    if !user.is_admin() {
+        return Err(AppError::Forbidden("admin required"));
+    }
+    let val = if req.mutate_enabled { 1i64 } else { 0i64 };
+    let res = sqlx::query(
+        "UPDATE nodes SET local_mutate_enabled = ? WHERE is_local = 1 AND status != 'revoked'",
+    )
+    .bind(val)
+    .execute(&state.db)
+    .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("no active local node found"));
+    }
+    let node_id: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM nodes WHERE is_local = 1 AND status != 'revoked' LIMIT 1",
+    )
+    .fetch_optional(&state.db)
+    .await?;
+    let _ = audit::append_audit(
+        &state.db,
+        audit::NewAuditEntry {
+            user_id: Some(user.id),
+            run_id: None,
+            node_id: node_id.as_deref(),
+            tool: None,
+            action_hash: None,
+            approval_id: None,
+            event_type: "local_node_mutate_toggle",
+            status: if req.mutate_enabled {
+                "enabled"
+            } else {
+                "disabled"
+            },
+            summary: if req.mutate_enabled {
+                "local node mutations enabled by admin"
+            } else {
+                "local node set to read-only by admin"
+            },
+        },
+    )
+    .await;
+    Ok(Json(
+        json!({ "ok": true, "localMutateEnabled": req.mutate_enabled }),
+    ))
+}
+
+async fn disable_local_node(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> AppResult<Json<Value>> {
+    if !user.is_admin() {
+        return Err(AppError::Forbidden("admin required"));
+    }
+    let node_id: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM nodes WHERE is_local = 1 AND status != 'revoked' LIMIT 1",
+    )
+    .fetch_optional(&state.db)
+    .await?;
+    let Some(nid) = node_id else {
+        return Err(AppError::NotFound("no active local node found"));
+    };
+    nodes::revoke_node(&state.db, &nid).await?;
+    state
+        .node_registry
+        .disconnect_and_revoke(&nid, "local node disabled by admin")
+        .await;
+    let _ = audit::append_audit(
+        &state.db,
+        audit::NewAuditEntry {
+            user_id: Some(user.id),
+            run_id: None,
+            node_id: Some(&nid),
+            tool: None,
+            action_hash: None,
+            approval_id: None,
+            event_type: "local_node_disabled",
+            status: "revoked",
+            summary: "local node disabled by admin",
+        },
+    )
+    .await;
+    Ok(Json(json!({ "ok": true, "nodeId": nid })))
 }
 
 #[derive(Debug, Deserialize)]

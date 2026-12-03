@@ -61,6 +61,13 @@ enum Command {
     },
     /// Generate a one-shot setup token for the web setup page
     SetupToken,
+    /// Write a single-use local-node enrollment token to a 0600 file (never prints the token).
+    #[command(hide = true)]
+    LocalNodeToken {
+        /// Output file path (created/overwritten with mode 0600)
+        #[arg(long, value_name = "PATH")]
+        out: PathBuf,
+    },
     /// Check for or install a new release
     Update {
         /// Target version, e.g. 1.2.3 (default: latest)
@@ -188,6 +195,52 @@ async fn run(
                             .clone()
                             .unwrap_or_else(|| format!("http://{}", cfg.bind))
                     );
+                    Ok(ExitCode::SUCCESS)
+                }
+                Command::LocalNodeToken { out } => {
+                    use std::io::Write;
+                    let pool = db::init(&cfg).await?;
+                    let existing: Option<String> = sqlx::query_scalar(
+                        "SELECT id FROM nodes WHERE is_local = 1 AND status != 'revoked' LIMIT 1",
+                    )
+                    .fetch_optional(&pool)
+                    .await
+                    .map_err(|e| format!("database error: {e}"))?;
+                    if existing.is_some() {
+                        return Ok(ExitCode::SUCCESS);
+                    }
+                    let admin_id: Option<i64> =
+                        sqlx::query_scalar("SELECT id FROM users ORDER BY id ASC LIMIT 1")
+                            .fetch_optional(&pool)
+                            .await
+                            .map_err(|e| format!("database error: {e}"))?;
+                    let created =
+                        astermon::ops::nodes::create_local_enrollment_token(&pool, admin_id)
+                            .await
+                            .map_err(|e| format!("failed to issue local node token: {e}"))?;
+                    if let Some(parent) = out.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    #[cfg(unix)]
+                    let mut file = {
+                        use std::os::unix::fs::OpenOptionsExt;
+                        std::fs::OpenOptions::new()
+                            .create(true)
+                            .write(true)
+                            .truncate(true)
+                            .mode(0o600)
+                            .open(&out)
+                            .map_err(|e| format!("cannot write {}: {e}", out.display()))?
+                    };
+                    #[cfg(not(unix))]
+                    let mut file = std::fs::OpenOptions::new()
+                        .create(true)
+                        .write(true)
+                        .truncate(true)
+                        .open(&out)
+                        .map_err(|e| format!("cannot write {}: {e}", out.display()))?;
+                    file.write_all(created.token.as_bytes())
+                        .map_err(|e| format!("cannot write {}: {e}", out.display()))?;
                     Ok(ExitCode::SUCCESS)
                 }
                 Command::Update { version, check } => {

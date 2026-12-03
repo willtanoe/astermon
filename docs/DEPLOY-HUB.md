@@ -70,7 +70,13 @@ Generate a one-time setup token and create the initial admin account (then open 
 sudo -u astermon ASTERMON_CONFIG=/etc/astermon/astermon.toml /usr/local/bin/astermon setup-token
 ```
 
-## 6. Next Steps
+## 6. Why the Hub Does Not Inspect Itself
+
+The hub (`astermon.service`) runs inside a strict systemd sandbox (`NoNewPrivileges=yes`, `ProtectSystem=strict`, empty `CapabilityBoundingSet`, `MemoryDenyWriteExecute=yes`) and **never** executes host inspection or remediation tools in-process. Keeping trust roots separated ensures a hub HTTP/UI bug cannot directly execute host commands.
+
+When installed with `installer/install.sh` (`--with-local-node`, enabled by default), the hub provisions a separate local `astermon-node` (`This server (<hostname>)`) with a read-only default `policy.toml`, scoped sudoers, a single-use unprinted enrollment token, and hard self-protection blocking mutations on `astermon`, `astermon-node`, and `astermon-opencode-sidecar`. Mutating tools on the local node remain disabled unless explicitly enabled in **Control Panel > Components**.
+
+## 7. Next Steps
 
 - Deploy node agents using [docs/NODE-DEPLOY.md](NODE-DEPLOY.md).
 - Configure alert thresholds, budgets, and security hardening in Control Panel.

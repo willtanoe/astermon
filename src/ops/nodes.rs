@@ -37,6 +37,8 @@ pub struct NodeSummary {
     pub last_seen_at: Option<i64>,
     pub created_at: i64,
     pub revoked_at: Option<i64>,
+    pub is_local: bool,
+    pub local_mutate_enabled: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -99,6 +101,62 @@ pub async fn create_enrollment_token(
     })
 }
 
+pub fn local_server_label() -> String {
+    let host = std::fs::read_to_string("/etc/hostname")
+        .ok()
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .unwrap_or_else(|| "localhost".to_string());
+    let clean = host.trim();
+    if clean.is_empty() {
+        "This server".to_string()
+    } else {
+        format!("This server ({clean})")
+    }
+}
+
+pub async fn create_local_enrollment_token(
+    pool: &SqlitePool,
+    created_by: Option<i64>,
+) -> AppResult<CreatedEnrollmentToken> {
+    let label = local_server_label();
+    let mut raw_bytes = [0u8; 24];
+    rand::rng().fill_bytes(&mut raw_bytes);
+    let raw_token = format!("enr_{}", hex::encode(raw_bytes));
+    let token_hash = hash_token(&raw_token);
+    let id = format!("etok_{}", &uuid::Uuid::new_v4().simple().to_string()[..16]);
+    let now = now_ms();
+    let expires_at = now + ENROLLMENT_TTL_MS;
+
+    sqlx::query(
+        "INSERT INTO enrollment_tokens (id, token_hash, label, created_by, expires_at, created_at, is_local)
+         VALUES (?, ?, ?, ?, ?, ?, 1)",
+    )
+    .bind(&id)
+    .bind(&token_hash)
+    .bind(&label)
+    .bind(created_by)
+    .bind(expires_at)
+    .bind(now)
+    .execute(pool)
+    .await?;
+
+    Ok(CreatedEnrollmentToken {
+        id,
+        token: raw_token,
+        label,
+        expires_at,
+    })
+}
+
+pub async fn sync_local_node_label(pool: &SqlitePool) -> AppResult<()> {
+    let label = local_server_label();
+    sqlx::query("UPDATE nodes SET label = ? WHERE is_local = 1 AND status != 'revoked'")
+        .bind(&label)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 pub async fn redeem_enrollment_token(
     pool: &SqlitePool,
     raw_token: &str,
@@ -118,7 +176,7 @@ pub async fn redeem_enrollment_token(
     let mut tx = pool.begin().await?;
 
     let row = sqlx::query(
-        "SELECT id, label, expires_at, used_at FROM enrollment_tokens WHERE token_hash = ?",
+        "SELECT id, label, expires_at, used_at, is_local FROM enrollment_tokens WHERE token_hash = ?",
     )
     .bind(&token_hash)
     .fetch_optional(&mut *tx)
@@ -129,6 +187,7 @@ pub async fn redeem_enrollment_token(
     let label: String = row.get("label");
     let expires_at: i64 = row.get("expires_at");
     let used_at: Option<i64> = row.get("used_at");
+    let is_local: i64 = row.try_get("is_local").unwrap_or(0);
 
     if used_at.is_some() {
         return Err(AppError::Unauthorized("enrollment token already used"));
@@ -152,10 +211,11 @@ pub async fn redeem_enrollment_token(
         return Err(AppError::Unauthorized("enrollment token already used"));
     }
 
-    sqlx::query("INSERT INTO nodes (id, label, status, created_at) VALUES (?, ?, 'enrolled', ?)")
+    sqlx::query("INSERT INTO nodes (id, label, status, created_at, is_local, local_mutate_enabled) VALUES (?, ?, 'enrolled', ?, ?, 0)")
         .bind(&node_id)
         .bind(&label)
         .bind(now)
+        .bind(is_local)
         .execute(&mut *tx)
         .await?;
 
@@ -178,8 +238,8 @@ pub async fn list_nodes_for_user(
     online_ids: &std::collections::HashSet<String>,
 ) -> AppResult<Vec<NodeSummary>> {
     let rows = sqlx::query(
-        "SELECT id, label, status, agent_version, supported_tools, last_seen_at, created_at, revoked_at
-         FROM nodes ORDER BY created_at DESC, id ASC",
+        "SELECT id, label, status, agent_version, supported_tools, last_seen_at, created_at, revoked_at, is_local, local_mutate_enabled
+         FROM nodes ORDER BY is_local DESC, created_at DESC, id ASC",
     )
     .fetch_all(pool)
     .await?;
@@ -210,6 +270,8 @@ pub async fn list_nodes_for_user(
             last_seen_at: row.get("last_seen_at"),
             created_at: row.get("created_at"),
             revoked_at: row.get("revoked_at"),
+            is_local: row.try_get::<i64, _>("is_local").unwrap_or(0) != 0,
+            local_mutate_enabled: row.try_get::<i64, _>("local_mutate_enabled").unwrap_or(0) != 0,
         });
     }
     Ok(out)

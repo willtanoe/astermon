@@ -12,6 +12,8 @@ export interface OpsNode {
   lastSeenAt: number | null;
   createdAt: number;
   revokedAt: number | null;
+  isLocal?: boolean;
+  localMutateEnabled?: boolean;
 }
 
 export interface CreatedEnrollmentToken {
@@ -393,4 +395,21 @@ export interface OpsUsageReport {
 export async function fetchOpsUsage(api: ApiClient): Promise<OpsUsageReport> {
   const res = await api.get<{ usage: OpsUsageReport }>("/api/ops/usage");
   return res.usage;
+}
+
+export interface LocalNodeStatus {
+  node: OpsNode | null;
+  localMutateEnabled: boolean;
+}
+
+export async function getLocalNodeStatus(api: ApiClient): Promise<LocalNodeStatus> {
+  return api.get<LocalNodeStatus>("/api/ops/local-node");
+}
+
+export async function setLocalNodeMutate(api: ApiClient, mutateEnabled: boolean): Promise<void> {
+  await api.put("/api/ops/local-node/settings", { mutateEnabled });
+}
+
+export async function disableLocalNode(api: ApiClient): Promise<void> {
+  await api.post("/api/ops/local-node/disable", {});
 }

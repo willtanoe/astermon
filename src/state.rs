@@ -104,6 +104,7 @@ impl AppState {
             run_engine,
         };
         state.run_engine.recover_stale(&state).await?;
+        let _ = crate::ops::nodes::sync_local_node_label(&state.db).await;
         Ok(state)
     }
 

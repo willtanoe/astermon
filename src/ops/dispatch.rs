@@ -71,6 +71,20 @@ pub async fn dispatch_action(
     validate_tool_args(tool, &args)?;
     require_node_permission(ctx.db, ctx.user, node_id, OpsPerm::Run).await?;
     ensure_node_not_revoked(ctx.db, node_id).await?;
+    if spec.class == ToolClass::Mutate {
+        let local_row: Option<(i64, i64)> =
+            sqlx::query_as("SELECT is_local, local_mutate_enabled FROM nodes WHERE id = ?")
+                .bind(node_id)
+                .fetch_optional(ctx.db)
+                .await?;
+        if let Some((is_local, local_mutate_enabled)) = local_row {
+            if is_local != 0 && local_mutate_enabled == 0 {
+                return Err(AppError::Forbidden(
+                    "local node is read-only; enable local node mutations in Control Panel to allow mutating tools",
+                ));
+            }
+        }
+    }
 
     let action_hash = compute_action_hash(node_id, tool, TOOL_VERSION, &args);
 

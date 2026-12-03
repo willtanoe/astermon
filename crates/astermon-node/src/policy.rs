@@ -239,6 +239,9 @@ impl Policy {
     }
 
     pub fn allows_mutate_unit(&self, unit: &str) -> bool {
+        if is_protected_hub_unit(unit) {
+            return false;
+        }
         if self.allowed_units.contains(unit) {
             return true;
         }
@@ -280,4 +283,34 @@ impl Policy {
     pub fn max_output_bytes(&self) -> usize {
         self.max_output_bytes
     }
+}
+
+/// Returns `true` if `unit` targets any protected Astermon control-plane unit
+/// (`astermon`, `astermon-node`, `astermon-opencode-sidecar`, `astermon-backup`),
+/// normalizing paths, case, `@` template suffixes, and unit type suffixes.
+pub fn is_protected_hub_unit(unit: &str) -> bool {
+    let trimmed = unit.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('-')
+        || trimmed.contains('/')
+        || trimmed.contains("..")
+        || trimmed.chars().any(|c| c.is_whitespace())
+    {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let base = lower.rsplit('/').next().unwrap_or(&lower);
+    let no_ext = base
+        .strip_suffix(".service")
+        .or_else(|| base.strip_suffix(".socket"))
+        .or_else(|| base.strip_suffix(".timer"))
+        .or_else(|| base.strip_suffix(".target"))
+        .or_else(|| base.strip_suffix(".slice"))
+        .or_else(|| base.strip_suffix(".scope"))
+        .unwrap_or(base);
+    let stem = no_ext.split('@').next().unwrap_or(no_ext);
+    matches!(
+        stem,
+        "astermon" | "astermon-node" | "astermon-opencode-sidecar" | "astermon-backup"
+    )
 }

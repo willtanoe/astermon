@@ -70,3 +70,7 @@ Then:
 ## 5. Revocation
 
 Revoking a node in the hub's **Fleet** window immediately disconnects the session and instructs `astermon-node` to delete `/var/lib/astermon-node/identity.json` and `node.key` and exit cleanly without reconnecting. To re-attach the host later, issue a new enrollment token and re-run `astermon-node enroll`.
+
+## 6. Why the Hub Does Not Inspect Itself
+
+The Astermon hub never runs `systemctl`, `journalctl`, `ss`, or firewall commands in-process. Instead, the hub's own host is inspected through a dedicated local `astermon-node` (`This server (<hostname>)`, provisioned automatically by `--with-local-node`), preserving trust-root separation, the hub's `NoNewPrivileges=yes` sandbox, read-only default policy, and node-enforced self-protection against modifying `astermon.service`, `astermon-node.service`, or `astermon-opencode-sidecar.service`.

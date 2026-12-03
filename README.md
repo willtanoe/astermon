@@ -48,6 +48,7 @@ To build the standalone node agent tarball (`astermon-node`, systemd unit, `poli
 2. **Signed envelopes & fail-closed policy:** Every action is JCS-canonicalized, SHA-256 `action_hash` bound, and Ed25519 signed by the hub; nodes verify signature, `node_id`, expiry, nonce replay, local `policy.toml`, local tool class table, and JSON Schema before `execve`.
 3. **Untrusted tool output & secret redaction:** Tool output is size-capped, secret-redacted on both node and hub, and wrapped as untrusted data before reaching the model.
 4. **Model-cannot-approve:** Approval decisions require a human browser session + CSRF token and reject MCP/non-interactive credentials.
+5. **Why the hub does not inspect itself:** The hub (`astermon.service`) runs with `NoNewPrivileges=yes`, `ProtectSystem=strict`, `CapabilityBoundingSet=`, and `MemoryDenyWriteExecute=yes` and never executes host tools in-process. Inspecting the hub host uses a separate local `astermon-node` (`This server (<hostname>)`, read-only by default, with self-protection blocking mutations on `astermon`, `astermon-node`, and `astermon-opencode-sidecar`) so trust roots and systemd sandboxes stay separated.
 
 ## Verification
 

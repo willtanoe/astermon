@@ -42,6 +42,7 @@ ASTERMON_PUBLIC_URL=${ASTERMON_PUBLIC_URL:-}
 ASTERMON_DATA_DIR=${ASTERMON_DATA_DIR:-$DEFAULT_DATA_DIR}
 ASTERMON_TRUSTED_PROXIES=${ASTERMON_TRUSTED_PROXIES:-}
 ASTERMON_NO_START=${ASTERMON_NO_START:-0}
+WITH_LOCAL_NODE=${ASTERMON_WITH_LOCAL_NODE:-1}
 ASTERMON_DRY_RUN=${ASTERMON_DRY_RUN:-0}
 ASTERMON_REQUIRE_SIGNATURE=${ASTERMON_REQUIRE_SIGNATURE:-}
 ASTERMON_VERIFY_ATTESTATION=${ASTERMON_VERIFY_ATTESTATION:-}
@@ -89,6 +90,8 @@ Options:
   --data-dir DIR         Data/database directory (default /var/lib/astermon).
   --trusted-proxies LIST Comma-separated proxy CIDRs, e.g. 127.0.0.1/32,::1/128.
   --no-start             Install files only; do not enable or start services.
+  --with-local-node      Provision & enroll the local host as "This server" (default).
+  --without-local-node   Skip provisioning the local astermon-node service.
   --dry-run              Detect, download and verify, but change nothing.
   --verify-attestation   Also verify the binary's GitHub build-provenance
                          attestation with `gh attestation verify` (fail closed;
@@ -188,6 +191,8 @@ while [ "$#" -gt 0 ]; do
         --no-start) ASTERMON_NO_START=1 ;;
         --dry-run) ASTERMON_DRY_RUN=1 ;;
         --verify-attestation) ASTERMON_VERIFY_ATTESTATION=1 ;;
+        --with-local-node) WITH_LOCAL_NODE=1 ;;
+        --without-local-node) WITH_LOCAL_NODE=0 ;;
         *) die "unknown option: $1 (run with --help for usage)" ;;
     esac
     shift
@@ -1070,6 +1075,107 @@ fi
 
 run systemctl daemon-reload
 
+provision_local_node() {
+    _node_bin=""
+    if [ -x /usr/local/bin/astermon-node ]; then
+        _node_bin=/usr/local/bin/astermon-node
+    elif [ -x /opt/astermon-node/astermon-node ]; then
+        _node_bin=/opt/astermon-node/astermon-node
+    fi
+    if [ -z "$_node_bin" ]; then
+        warn "astermon-node binary not found; skipping automatic local-node enrollment"
+        return 0
+    fi
+
+    if ! id astermon-node >/dev/null 2>&1; then
+        run useradd --system --home-dir /var/lib/astermon-node --no-create-home --shell "$NOLOGIN" astermon-node
+    fi
+    run install -d -m 0750 -o root -g astermon-node /etc/astermon-node
+    run install -d -m 0700 -o astermon-node -g astermon-node /var/lib/astermon-node
+
+    if [ ! -f /etc/astermon-node/policy.toml ]; then
+        cat > "$ASTERMON_TMP/local-policy.toml" <<'ASTERMON_LOCAL_POLICY'
+# Default read-only policy for the hub's local "This server" node.
+allowed_tools = [
+  "node_overview",
+  "service_status",
+  "services_list",
+  "failed_units",
+  "journal_read",
+  "disk_usage",
+  "top_processes",
+  "listening_ports",
+  "firewall_summary",
+  "fail2ban_status",
+  "config_read",
+  "pm2_status",
+]
+allowed_units = []
+sudo_systemctl = false
+sudo_firewall = false
+ASTERMON_LOCAL_POLICY
+        install_managed_file "$ASTERMON_TMP/local-policy.toml" /etc/astermon-node/policy.toml 0640 root astermon-node
+    fi
+
+    if [ ! -f /etc/sudoers.d/astermon-node ] && [ -d /etc/sudoers.d ]; then
+        cat > "$ASTERMON_TMP/astermon-node.sudoers" <<'ASTERMON_LOCAL_SUDOERS'
+Defaults:astermon-node !requiretty
+astermon-node ALL=(root) NOPASSWD: /usr/bin/journalctl *, /usr/sbin/ss *, /usr/bin/ss *, /usr/bin/firewall-cmd --list-all, /usr/sbin/ufw status *, /usr/sbin/nft list ruleset, /usr/bin/fail2ban-client status*
+ASTERMON_LOCAL_SUDOERS
+        if ! command -v visudo >/dev/null 2>&1 || visudo -cf "$ASTERMON_TMP/astermon-node.sudoers" >/dev/null 2>&1; then
+            install_managed_file "$ASTERMON_TMP/astermon-node.sudoers" /etc/sudoers.d/astermon-node 0440 root root
+        fi
+    fi
+
+    if [ ! -f "$UNIT_DIR/astermon-node.service" ]; then
+        cat > "$ASTERMON_TMP/astermon-node.service" <<ASTERMON_LOCAL_NODE_UNIT
+[Unit]
+Description=Astermon Typed-Tool Node Agent (Local Host)
+After=network-online.target astermon.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=astermon-node
+Group=astermon-node
+ExecStart=$_node_bin run --state-dir /var/lib/astermon-node --policy /etc/astermon-node/policy.toml
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/astermon-node
+ReadOnlyPaths=/etc/astermon-node
+
+[Install]
+WantedBy=multi-user.target
+ASTERMON_LOCAL_NODE_UNIT
+        install_managed_file "$ASTERMON_TMP/astermon-node.service" "$UNIT_DIR/astermon-node.service" 0644 root root
+        run systemctl daemon-reload
+    fi
+
+    if [ ! -f /var/lib/astermon-node/identity.json ]; then
+        _tok_file="$ASTERMON_TMP/local-node.tok"
+        run "$BIN_PATH" --config "$CONFIG_FILE" local-node-token --out "$_tok_file"
+        if [ -s "$_tok_file" ]; then
+            chown astermon-node:astermon-node "$_tok_file"
+            chmod 0600 "$_tok_file"
+            su -s /bin/sh astermon-node -c \
+                "$_node_bin enroll --hub-url http://$BIND --token-file $_tok_file --state-dir /var/lib/astermon-node"
+        fi
+        rm -f -- "$_tok_file"
+    fi
+
+    run systemctl enable astermon-node.service
+    if run systemctl is-active --quiet astermon-node.service; then
+        run systemctl restart astermon-node.service
+    else
+        run systemctl start astermon-node.service
+    fi
+    log "local node ('This server') provisioned and active"
+}
+
 # ---------------------------------------------------------------------------
 # Enable and start
 # ---------------------------------------------------------------------------
@@ -1097,6 +1203,10 @@ Inspect the service logs with:
   journalctl -u astermon.service -n 100 --no-pager
 Common causes: invalid configuration (run 'astermon doctor'), address already in use,
 or a missing writable directory."
+    fi
+
+    if [ "$WITH_LOCAL_NODE" -eq 1 ]; then
+        provision_local_node
     fi
 fi
 

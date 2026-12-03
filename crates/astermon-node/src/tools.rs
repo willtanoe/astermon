@@ -269,7 +269,55 @@ async fn execute_verified_tool(
             } else {
                 "fail2ban-client"
             };
-            run_argv(id, bin, &argv, false).await
+            let res = run_argv(id.clone(), bin, &argv, false).await;
+            if !res.ok {
+                let err_txt = format!(
+                    "{} {}",
+                    res.error.as_deref().unwrap_or(""),
+                    res.stderr.as_deref().unwrap_or("")
+                )
+                .to_ascii_lowercase();
+                if err_txt.contains("no such file")
+                    || err_txt.contains("not found")
+                    || err_txt.contains("failed to spawn")
+                {
+                    return ActionResultPayload {
+                        action_id: id,
+                        ok: true,
+                        exit_code: Some(0),
+                        stdout: None,
+                        stderr: None,
+                        data: Some(json!({
+                            "available": false,
+                            "status": "not_installed",
+                            "reason": "fail2ban-client is not installed on this host",
+                        })),
+                        error: None,
+                        duration_ms: res.duration_ms,
+                    };
+                }
+                if err_txt.contains("permission denied")
+                    || err_txt.contains("a password is required")
+                    || err_txt.contains("not permitted")
+                    || err_txt.contains("could not connect to server")
+                {
+                    return ActionResultPayload {
+                        action_id: id,
+                        ok: true,
+                        exit_code: Some(0),
+                        stdout: None,
+                        stderr: None,
+                        data: Some(json!({
+                            "available": false,
+                            "status": "not_permitted",
+                            "reason": "insufficient permissions or fail2ban socket not accessible",
+                        })),
+                        error: None,
+                        duration_ms: res.duration_ms,
+                    };
+                }
+            }
+            res
         }
         "firewall_summary" => exec_firewall_summary(id, policy.sudo_firewall).await,
         "config_read" => {
@@ -882,6 +930,7 @@ async fn exec_firewall_summary(action_id: String, use_sudo: bool) -> ActionResul
         ("ufw", &["status", "verbose"]),
         ("nft", &["list", "ruleset"]),
     ];
+    let mut saw_perm_denied = false;
     for (bin, args) in candidates {
         let res = if use_sudo {
             let mut argv = vec!["-n", *bin];
@@ -893,11 +942,45 @@ async fn exec_firewall_summary(action_id: String, use_sudo: bool) -> ActionResul
         if res.ok {
             return res;
         }
+        let err_txt = format!(
+            "{} {}",
+            res.error.as_deref().unwrap_or(""),
+            res.stderr.as_deref().unwrap_or("")
+        )
+        .to_ascii_lowercase();
+        if err_txt.contains("permission denied")
+            || err_txt.contains("a password is required")
+            || err_txt.contains("not permitted")
+            || err_txt.contains("authorization failed")
+        {
+            saw_perm_denied = true;
+        }
     }
-    err_result(
+    let (status, reason) = if saw_perm_denied {
+        (
+            "not_permitted",
+            "firewall inspection requires elevated permissions",
+        )
+    } else {
+        (
+            "not_installed",
+            "no firewall CLI (firewall-cmd, ufw, nft) is installed or active",
+        )
+    };
+    ActionResultPayload {
         action_id,
-        "no active firewall backend succeeded (tried firewall-cmd, ufw, nft)".to_string(),
-    )
+        ok: true,
+        exit_code: Some(0),
+        stdout: None,
+        stderr: None,
+        data: Some(json!({
+            "available": false,
+            "status": status,
+            "reason": reason,
+        })),
+        error: None,
+        duration_ms: None,
+    }
 }
 
 async fn exec_firewall_block_ip(

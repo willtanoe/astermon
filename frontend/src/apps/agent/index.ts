@@ -453,8 +453,9 @@ export class OpsAgentView {
       this.nodes = nodes.filter((n) => n.status !== "revoked");
       this.conversations = convs;
       void this.refreshUsage();
-      if (!this.singleNodeId && this.nodes[0]) {
-        this.singleNodeId = this.nodes[0].id;
+      const localNode = this.nodes.find((n) => n.isLocal);
+      if (!this.singleNodeId) {
+        this.singleNodeId = localNode?.id ?? this.nodes[0]?.id ?? "";
       }
       if (this.activeConv && convs.some((c) => c.id === this.activeConv?.id)) {
         await this.selectConversation(this.activeConv.id);
@@ -463,6 +464,10 @@ export class OpsAgentView {
       } else {
         this.activeConv = null;
         this.bundles = [];
+        if (localNode) {
+          this.scopeMode = "single";
+          this.singleNodeId = localNode.id;
+        }
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) {
@@ -746,10 +751,11 @@ export class OpsAgentView {
 
     clear(this.singleNodeSelect);
     for (const n of this.nodes) {
+      const localTag = n.isLocal ? " · local" : "";
       const opt = h(
         "option",
         { value: n.id },
-        `${n.label} (${n.online ? "online" : "offline"})`,
+        `${n.label} (${n.online ? "online" : "offline"}${localTag})`,
       );
       if (n.id === this.singleNodeId) opt.selected = true;
       this.singleNodeSelect.append(opt);
@@ -1086,7 +1092,15 @@ export class OpsAgentView {
       (argsObj?.nodeId as string) ||
       (outObj?.nodeId as string) ||
       "";
-    const statusLabel = step.status === "completed" ? "ok" : step.status;
+    const availStatus =
+      outObj &&
+      (outObj.available === false ||
+        outObj.status === "not_installed" ||
+        outObj.status === "not_permitted")
+        ? String(outObj.status ?? "not_available")
+        : null;
+    const statusLabel = availStatus ? "not available" : step.status === "completed" ? "ok" : step.status;
+    const statusClass = availStatus ? "ops-pill--muted" : `ops-pill--${step.status}`;
     const toolName = step.tool || step.stepType;
 
     const summary = h(
@@ -1094,7 +1108,10 @@ export class OpsAgentView {
       { class: "ops-tool-summary" },
       h("span", { class: "ops-tool-name" }, toolName),
       nodeLabel ? h("span", { class: "ops-node-badge" }, this.nodeLabel(nodeLabel)) : null,
-      h("span", { class: `ops-pill ops-pill--${step.status}` }, statusLabel),
+      h("span", { class: `ops-pill ${statusClass}` }, statusLabel),
+      availStatus && typeof outObj?.reason === "string"
+        ? h("span", { class: "ops-muted" }, outObj.reason)
+        : null,
       h("span", { class: "ops-muted ops-tool-dur" }, formatStepDuration(step, prevTs)),
     );
 

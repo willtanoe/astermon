@@ -6,6 +6,12 @@ import { apiErrorMessage } from "../../core/api";
 import { badge, card, statusBadge, usageBar } from "../../core/components";
 import { debounceTask, getRealtime } from "../../core/realtime";
 import { h } from "../../core/dom";
+import {
+  disableLocalNode,
+  getLocalNodeStatus,
+  setLocalNodeMutate,
+  type LocalNodeStatus,
+} from "../ops/api";
 import { formatBytes, formatDateTime, formatDuration, formatTime } from "../../core/format";
 import { iconSvg } from "../../core/icons";
 import type { ComponentStatusResponse, SystemInfo, SystemSummary } from "../../core/types";
@@ -178,6 +184,85 @@ export async function renderComponentsTab(tab: TabRenderContext): Promise<(() =>
             `Host: ${info.host.kernel} · Astermon ${info.version} · server time ${formatTime(info.serverTime)}`,
           ),
         ],
+      }),
+    );
+
+    // Local Node ("This server") -----------------------------------------
+    const localHost = h("div", { class: "small muted" }, "Checking local node status…");
+    void getLocalNodeStatus(ctx.api)
+      .then((ln: LocalNodeStatus) => {
+        localHost.replaceChildren();
+        if (!ln.node) {
+          localHost.append(
+            h(
+              "div",
+              { class: "small muted" },
+              "Local node is disabled or not enrolled. The Ops Agent has no view of this host until a local node is enrolled.",
+            ),
+          );
+          return;
+        }
+        const toggle = h("input", { type: "checkbox", checked: ln.localMutateEnabled });
+        toggle.addEventListener("change", () => {
+          toggle.disabled = true;
+          void setLocalNodeMutate(ctx.api, toggle.checked)
+            .then(() => {
+              ctx.toast.success(
+                toggle.checked
+                  ? "Local node mutations enabled (read-only off)"
+                  : "Local node set to read-only",
+              );
+            })
+            .catch((err) => {
+              toggle.checked = !toggle.checked;
+              ctx.toast.error(err instanceof Error ? err.message : "Failed to update local node policy");
+            })
+            .finally(() => {
+              toggle.disabled = false;
+            });
+        });
+
+        const disableBtn = h("button", { type: "button", class: "btn btn-danger btn-sm" }, "Disable local node");
+        disableBtn.addEventListener("click", () => {
+          if (!window.confirm("Disable the local node? The Ops Agent will have no view of this host.")) return;
+          disableBtn.disabled = true;
+          void disableLocalNode(ctx.api)
+            .then(() => {
+              ctx.toast.success("Local node disabled");
+              refresh.run();
+            })
+            .catch((err) => {
+              disableBtn.disabled = false;
+              ctx.toast.error(err instanceof Error ? err.message : "Failed to disable local node");
+            });
+        });
+
+        localHost.append(
+          h("div", { class: "small" }, `${ln.node.label} (${ln.node.online ? "online" : "offline"})`),
+          h(
+            "label",
+            { class: "row-gap small", style: "margin-top:8px;cursor:pointer" },
+            toggle,
+            "Allow mutating tools on this server (default: read-only)",
+          ),
+          h(
+            "div",
+            { class: "small muted", style: "margin-top:4px" },
+            "Warning: enabling mutations allows approved Ops Agent actions to modify services or firewall rules on the hub host. Self-protection still blocks astermon, astermon-node, and astermon-opencode-sidecar.",
+          ),
+          h("div", { style: "margin-top:8px" }, disableBtn),
+          h("div", { class: "small muted", style: "margin-top:4px" }, "Note: if disabled or removed, the Ops Agent has no view of this host."),
+        );
+      })
+      .catch(() => {
+        localHost.textContent = "Local node status unavailable.";
+      });
+
+    grid.appendChild(
+      card({
+        title: "Local Node (This server)",
+        subtitle: "First-class node agent inspecting the hub host",
+        children: [localHost],
       }),
     );
 
