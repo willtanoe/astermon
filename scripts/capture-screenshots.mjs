@@ -206,5 +206,6 @@ db.commit()`,
 
 main().catch((err) => {
   console.error(err);
+  console.log(`::error::${String(err?.stack || err).replace(/\n/g, " | ").slice(0, 600)}`);
   process.exit(1);
 });
