@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Build, package, checksum, attest, and verify artifacts without creating a GitHub Release"
+        description: "Build, package, checksum, and verify artifacts without attesting or creating a GitHub Release"
         required: false
         default: true
         type: boolean
@@ -213,8 +213,10 @@ jobs:
         include:
           - arch: x86_64
             runner: ubuntu-22.04
+            max_glibc: "2.35"
           - arch: aarch64
             runner: ubuntu-24.04-arm
+            max_glibc: "2.39"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -249,67 +251,14 @@ jobs:
         run: |
           cargo build --release --locked -p astermon
           cargo build --release --locked --target "${{ matrix.arch }}-unknown-linux-musl" -p astermon-node
-          node_bin="target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node"
-          if objdump -T "$node_bin" 2>/dev/null | grep -q 'GLIBC_'; then
-            echo "ERROR: astermon-node must be static musl with zero GLIBC dependencies" >&2
-            exit 1
-          fi
-          "$node_bin" --version >/dev/null
 
-      - name: Verify binary version
+      - name: Verify binaries & runtime smoke test (native ${{ matrix.arch }})
         run: |
-          set -euo pipefail
-          reported=$(./target/release/astermon version | head -n 1 | awk '{print $2}')
-          if [[ "$reported" != "${{ needs.prepare.outputs.version }}" ]]; then
-            echo "Binary reports '$reported', expected '${{ needs.prepare.outputs.version }}'" >&2
-            exit 1
-          fi
-          test -f frontend/dist/index.html
-          echo "Verified astermon $reported with embedded frontend assets"
-
-      - name: Runtime smoke test (native ${{ matrix.arch }})
-        # Both architectures are exercised on their native runners, not just
-        # built: start the server with a temporary config, hit /healthz, create
-        # an administrator through the CLI and log in through the JSON API.
-        run: |
-          set -euo pipefail
-          work=$(mktemp -d)
-          pid=""
-          cleanup() {
-            if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
-            rm -rf "$work"
-          }
-          trap cleanup EXIT
-          cat > "$work/astermon.toml" <<EOF
-          bind = "127.0.0.1:18720"
-          data_dir = "$work/data"
-          storage_dir = "$work/storage"
-          log_level = "warn"
-          EOF
-          ASTERMON_CONFIG="$work/astermon.toml" ./target/release/astermon serve >"$work/serve.log" 2>&1 &
-          pid=$!
-          healthy=no
-          for _ in $(seq 1 80); do
-            if curl -fsS --max-time 2 http://127.0.0.1:18720/healthz >/dev/null 2>&1; then
-              healthy=yes
-              break
-            fi
-            sleep 0.25
-          done
-          if [ "$healthy" != yes ]; then
-            echo "server did not become healthy on native ${{ matrix.arch }} runner" >&2
-            cat "$work/serve.log" >&2
-            exit 1
-          fi
-          test "$(curl -fsS --max-time 5 http://127.0.0.1:18720/healthz)" = ok
-          printf '%s\n' 'Runtime-Smoke-Passw0rd-1!' | \
-            ASTERMON_CONFIG="$work/astermon.toml" ./target/release/astermon user create-admin smoke --password-stdin
-          login_code=$(curl -sS -o /dev/null -w '%{http_code}' \
-            -H 'Content-Type: application/json' \
-            -d '{"username":"smoke","password":"Runtime-Smoke-Passw0rd-1!"}' \
-            http://127.0.0.1:18720/api/auth/login)
-          test "$login_code" = 200
-          echo "Runtime smoke test passed on native ${{ matrix.arch }} runner"
+          bash scripts/release-smoke-test.sh \
+            --hub-bin ./target/release/astermon \
+            --node-bin "./target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node" \
+            --expected-version "${{ needs.prepare.outputs.version }}" \
+            --max-glibc "${{ matrix.max_glibc }}"
 
       - name: Stage release asset
         run: |
@@ -442,6 +391,7 @@ jobs:
   release:
     name: Attest and publish GitHub Release
     needs: [prepare, assemble]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: write

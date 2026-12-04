@@ -238,26 +238,12 @@ jobs:
           cargo build --release --locked -p astermon
           cargo build --release --locked --target "${{ matrix.arch }}-unknown-linux-musl" -p astermon-node
 
-      - name: Check GLIBC symbol floor & static musl node
+      - name: Verify binaries & runtime smoke test (${{ matrix.arch }})
         run: |
-          hub_glibc=$(objdump -T target/release/astermon | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' | sort -V | tail -n 1 || true)
-          hub_ver="${hub_glibc#GLIBC_}"
-          echo "astermon (${{ matrix.arch }}) highest GLIBC symbol: ${hub_glibc:-none} (floor max: GLIBC_${{ matrix.max_glibc }})"
-          if [ -n "$hub_ver" ] && [ "$(printf '%s\n%s\n' "${{ matrix.max_glibc }}" "$hub_ver" | sort -V | tail -n 1)" != "${{ matrix.max_glibc }}" ]; then
-            echo "ERROR: astermon GLIBC floor rose above GLIBC_${{ matrix.max_glibc }} (got ${hub_glibc})" >&2
-            exit 1
-          fi
-          node_bin="target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node"
-          if objdump -T "$node_bin" 2>/dev/null | grep -q 'GLIBC_'; then
-            echo "ERROR: astermon-node must be static musl with zero GLIBC dependencies" >&2
-            exit 1
-          fi
-          echo "astermon-node (${{ matrix.arch }}) GLIBC dependency: none (static musl)"
-
-      - name: Smoke test
-        run: |
-          test -f frontend/dist/index.html
-          ./target/release/astermon version
+          bash scripts/release-smoke-test.sh \
+            --hub-bin ./target/release/astermon \
+            --node-bin "./target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node" \
+            --max-glibc "${{ matrix.max_glibc }}"
           "target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node" --help >/dev/null
 
   # ---------------------------------------------------------------------------
