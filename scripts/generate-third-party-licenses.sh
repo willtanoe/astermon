@@ -163,6 +163,7 @@ if [[ "$MODE" == "check" ]]; then
         exit 0
     fi
     echo "generate-third-party-licenses: ERROR: $OUT is out of date" >&2
+    echo "generate-third-party-licenses: run './scripts/generate-third-party-licenses.sh' and commit docs/THIRD-PARTY-LICENSES.md" >&2
     diff -u -- "$OUT" "$work/licenses.md" | head -n 60 >&2 || true
     exit 1
 fi
