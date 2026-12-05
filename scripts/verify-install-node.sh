@@ -61,7 +61,22 @@ run_as_root() {
   fi
 }
 
-work=$(mktemp -d)
+TMP_BASE="${TMPDIR:-/tmp}"
+TMP_BASE="${TMP_BASE%/}"
+work=$(mktemp -d "${TMP_BASE}/astermon-verify-install-node.XXXXXX")
+SENTINEL="${work}/.astermon-verify-install-node"
+: > "$SENTINEL"
+
+is_safe_work_dir() {
+  local dir="${1:-}"
+  [[ -n "$dir" ]] || return 1
+  [[ "$dir" == /* ]] || return 1
+  [[ "$dir" == "$TMP_BASE/"* ]] || return 1
+  [[ "$(basename -- "$dir")" == astermon-verify-install-node.* ]] || return 1
+  [[ -f "$dir/.astermon-verify-install-node" ]] || return 1
+  return 0
+}
+
 hub_pid=""
 cleanup() {
   local orig_rc=$?
@@ -70,7 +85,11 @@ cleanup() {
     kill "$hub_pid" 2>/dev/null || true
     wait "$hub_pid" 2>/dev/null || true
   fi
-  if [[ -d "$work" ]]; then
+  if [[ -n "${work:-}" && -d "$work" ]]; then
+    if ! is_safe_work_dir "$work"; then
+      echo "ERROR: refusing to remove unsafe work dir: '$work'" >&2
+      exit 1
+    fi
     if ! run_as_root rm -rf "$work"; then
       echo "WARN: cleanup failed to remove $work (original exit=$orig_rc)" >&2
       if [[ "$orig_rc" -eq 0 ]]; then
@@ -142,6 +161,7 @@ test -f "$work/var/identity.json"
 test -f "$work/unit/astermon-node.service"
 
 # Negative control: flip one byte of the tarball, verify against original SHA256SUMS
+nodes_before=$(curl -fsS -b "$work/ck" "http://127.0.0.1:${PORT}/api/ops/nodes" | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("items", [])))')
 mkdir -p "$work/tampered"
 cp "$TARBALL" "$work/tampered/$tb_base"
 cp "$SHA256SUMS" "$work/tampered/SHA256SUMS"
@@ -182,5 +202,8 @@ test ! -e "$work/bad-opt"
 test ! -e "$work/bad-etc"
 test ! -e "$work/bad-var"
 test ! -e "$work/bad-unit"
+nodes_after=$(curl -fsS -b "$work/ck" "http://127.0.0.1:${PORT}/api/ops/nodes" | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("items", [])))')
+test "$nodes_before" = "$nodes_after"
+echo "hub_nodes_unchanged: before=$nodes_before after=$nodes_after"
 
 echo "install-node.sh verified on $tb_base + tampered 1-byte failure path"
