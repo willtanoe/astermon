@@ -4,7 +4,7 @@ Astermon itself is MIT licensed (see [LICENSE](../LICENSE)). This file lists the
 
 **Generated file — do not edit manually.** Regenerate with `scripts/generate-third-party-licenses.sh` after changing `Cargo.lock`.
 
-The locked dependency graph (`Cargo.lock`) contains 341 third-party Rust crates, including crates used only for specific platforms or for tests; only the subset required by the Linux release build is linked into the binary. Each crate remains under the license declared by its authors; the full license texts are available in the upstream crate packages. Package-level license metadata follows the SPDX expressions reported by each crate.
+The locked dependency graph (`Cargo.lock`) contains 339 third-party Rust crates, including crates used only for specific platforms or for tests; only the subset required by the Linux release build is linked into the binary. Each crate remains under the license declared by its authors; the full license texts are available in the upstream crate packages. Package-level license metadata follows the SPDX expressions reported by each crate.
 
 Frontend build tooling (Vite, TypeScript and their transitive dependencies) is used only to build `frontend/dist` and is not distributed inside the binary; their exact versions and licenses are pinned in `frontend/package-lock.json`.
 
@@ -12,14 +12,14 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 
 | License expression | Packages |
 | --- | ---: |
-| MIT OR Apache-2.0 | 184 |
-| MIT | 60 |
+| MIT OR Apache-2.0 | 180 |
+| MIT | 61 |
 | Apache-2.0 OR MIT | 27 |
 | Unicode-3.0 | 18 |
 | MIT/Apache-2.0 | 9 |
+| Zlib OR Apache-2.0 OR MIT | 6 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 5 |
 | Unlicense OR MIT | 5 |
-| Zlib OR Apache-2.0 OR MIT | 5 |
 | (MIT OR Apache-2.0) AND Unicode-3.0 | 3 |
 | BSD-3-Clause | 3 |
 | Apache-2.0 | 2 |
@@ -79,9 +79,9 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `cfg-if` | 1.0.5 | MIT OR Apache-2.0 | <https://github.com/rust-lang/cfg-if> |
 | `chacha20` | 0.10.2 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/stream-ciphers> |
 | `cipher` | 0.4.4 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/traits> |
-| `clap` | 4.6.7 | MIT OR Apache-2.0 | <https://github.com/clap-rs/clap> |
-| `clap_builder` | 4.6.7 | MIT OR Apache-2.0 | <https://github.com/clap-rs/clap> |
-| `clap_derive` | 4.6.7 | MIT OR Apache-2.0 | <https://github.com/clap-rs/clap> |
+| `clap` | 4.6.10 | MIT OR Apache-2.0 | <https://github.com/clap-rs/clap> |
+| `clap_builder` | 4.6.10 | MIT OR Apache-2.0 | <https://github.com/clap-rs/clap> |
+| `clap_derive` | 4.6.9 | MIT OR Apache-2.0 | <https://github.com/clap-rs/clap> |
 | `clap_lex` | 1.1.1 | MIT OR Apache-2.0 | <https://github.com/clap-rs/clap> |
 | `cmov` | 0.5.4 | Apache-2.0 OR MIT | <https://github.com/RustCrypto/utils> |
 | `colorchoice` | 1.0.5 | MIT OR Apache-2.0 | <https://github.com/rust-cli/anstyle.git> |
@@ -120,7 +120,6 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `flume` | 0.12.0 | Apache-2.0/MIT | <https://github.com/zesterer/flume> |
 | `foldhash` | 0.2.0 | Zlib | <https://github.com/orlp/foldhash> |
 | `form_urlencoded` | 1.2.3 | MIT OR Apache-2.0 | <https://github.com/servo/rust-url> |
-| `fraction` | 0.17.0 | MIT OR Apache-2.0 | <https://github.com/dnsl48/fraction.git> |
 | `futures` | 0.3.34 | MIT OR Apache-2.0 | <https://github.com/rust-lang/futures-rs> |
 | `futures-channel` | 0.3.34 | MIT OR Apache-2.0 | <https://github.com/rust-lang/futures-rs> |
 | `futures-core` | 0.3.34 | MIT OR Apache-2.0 | <https://github.com/rust-lang/futures-rs> |
@@ -164,15 +163,16 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `idna_adapter` | 1.2.2 | Apache-2.0 OR MIT | <https://github.com/hsivonen/idna_adapter> |
 | `indexmap` | 2.14.2 | Apache-2.0 OR MIT | <https://github.com/indexmap-rs/indexmap> |
 | `inout` | 0.1.4 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/utils> |
-| `ipnet` | 2.12.2 | MIT OR Apache-2.0 | <https://github.com/krisprice/ipnet> |
+| `ipnet` | 2.12.3 | MIT OR Apache-2.0 | <https://github.com/krisprice/ipnet> |
 | `is_terminal_polyfill` | 1.70.2 | MIT OR Apache-2.0 | <https://github.com/polyfill-rs/is_terminal_polyfill> |
 | `itoa` | 1.0.19 | MIT OR Apache-2.0 | <https://github.com/dtolnay/itoa> |
 | `js-sys` | 0.3.107 | MIT OR Apache-2.0 | <https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys> |
-| `jsonschema` | 0.64.0 | MIT | <https://github.com/Stranger6667/jsonschema> |
-| `jsonschema-regex` | 0.64.0 | MIT | <https://github.com/Stranger6667/jsonschema> |
-| `jsonschema-value` | 0.64.0 | MIT | <https://github.com/Stranger6667/jsonschema> |
+| `jsonschema` | 0.64.1 | MIT | <https://github.com/Stranger6667/jsonschema> |
+| `jsonschema-regex` | 0.64.1 | MIT | <https://github.com/Stranger6667/jsonschema> |
+| `jsonschema-value` | 0.64.1 | MIT | <https://github.com/Stranger6667/jsonschema> |
 | `lazy_static` | 1.5.1 | MIT OR Apache-2.0 | <https://github.com/rust-lang-nursery/lazy-static.rs> |
 | `libc` | 0.2.191 | MIT OR Apache-2.0 | <https://github.com/rust-lang/libc> |
+| `libredox` | 0.1.25 | MIT | <https://crates.io/crates/libredox/0.1.25> |
 | `libsqlite3-sys` | 0.37.0 | MIT | <https://github.com/rusqlite/rusqlite> |
 | `linux-raw-sys` | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | <https://github.com/sunfishcode/linux-raw-sys> |
 | `litemap` | 0.8.3 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
@@ -188,13 +188,9 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `mio` | 1.2.4 | MIT | <https://github.com/tokio-rs/mio> |
 | `ntapi` | 0.4.3 | Apache-2.0 OR MIT | <https://github.com/MSxDOS/ntapi> |
 | `nu-ansi-term` | 0.50.3 | MIT | <https://github.com/nushell/nu-ansi-term> |
-| `num` | 0.4.3 | MIT OR Apache-2.0 | <https://github.com/rust-num/num> |
 | `num-bigint` | 0.4.8 | MIT OR Apache-2.0 | <https://github.com/rust-num/num-bigint> |
 | `num-cmp` | 0.1.0 | MIT/Apache-2.0 | <https://github.com/lifthrasiir/num-cmp> |
-| `num-complex` | 0.4.6 | MIT OR Apache-2.0 | <https://github.com/rust-num/num-complex> |
 | `num-integer` | 0.1.47 | MIT OR Apache-2.0 | <https://github.com/rust-num/num-integer> |
-| `num-iter` | 0.1.46 | MIT OR Apache-2.0 | <https://github.com/rust-num/num-iter> |
-| `num-rational` | 0.4.2 | MIT OR Apache-2.0 | <https://github.com/rust-num/num-rational> |
 | `num-traits` | 0.2.19 | MIT OR Apache-2.0 | <https://github.com/rust-num/num-traits> |
 | `objc2` | 0.6.5 | MIT | <https://github.com/madsmtm/objc2> |
 | `objc2-core-foundation` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> |
@@ -202,6 +198,7 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `objc2-foundation` | 0.3.2 | MIT | <https://github.com/madsmtm/objc2> |
 | `objc2-io-kit` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> |
 | `objc2-open-directory` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> |
+| `objc2-system-configuration` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> |
 | `once_cell` | 1.21.4 | MIT OR Apache-2.0 | <https://github.com/matklad/once_cell> |
 | `once_cell_polyfill` | 1.70.2 | MIT OR Apache-2.0 | <https://github.com/polyfill-rs/once_cell_polyfill> |
 | `opaque-debug` | 0.3.1 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/utils> |
@@ -230,17 +227,17 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `redox_syscall` | 0.5.18 | MIT | <https://crates.io/crates/redox_syscall/0.5.18> |
 | `ref-cast` | 1.0.27 | MIT OR Apache-2.0 | <https://github.com/dtolnay/ref-cast> |
 | `ref-cast-impl` | 1.0.27 | MIT OR Apache-2.0 | <https://github.com/dtolnay/ref-cast> |
-| `referencing` | 0.64.0 | MIT | <https://github.com/Stranger6667/jsonschema> |
+| `referencing` | 0.64.1 | MIT | <https://github.com/Stranger6667/jsonschema> |
 | `regex` | 1.13.2 | MIT OR Apache-2.0 | <https://github.com/rust-lang/regex> |
 | `regex-automata` | 0.4.19 | MIT OR Apache-2.0 | <https://github.com/rust-lang/regex> |
 | `regex-syntax` | 0.8.12 | MIT OR Apache-2.0 | <https://github.com/rust-lang/regex> |
 | `ring` | 0.17.14 | Apache-2.0 AND ISC | <https://github.com/briansmith/ring> |
-| `rust-embed` | 8.13.0 | MIT | <https://crates.io/crates/rust-embed/8.13.0> |
-| `rust-embed-impl` | 8.13.0 | MIT | <https://crates.io/crates/rust-embed-impl/8.13.0> |
-| `rust-embed-utils` | 8.13.0 | MIT | <https://crates.io/crates/rust-embed-utils/8.13.0> |
+| `rust-embed` | 8.14.0 | MIT | <https://crates.io/crates/rust-embed/8.14.0> |
+| `rust-embed-impl` | 8.14.0 | MIT | <https://crates.io/crates/rust-embed-impl/8.14.0> |
+| `rust-embed-utils` | 8.14.0 | MIT | <https://crates.io/crates/rust-embed-utils/8.14.0> |
 | `rustc_version` | 0.4.1 | MIT OR Apache-2.0 | <https://github.com/djc/rustc-version-rs> |
 | `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | <https://github.com/bytecodealliance/rustix> |
-| `rustls` | 0.23.46 | Apache-2.0 OR ISC OR MIT | <https://github.com/rustls/rustls> |
+| `rustls` | 0.23.48 | Apache-2.0 OR ISC OR MIT | <https://github.com/rustls/rustls> |
 | `rustls-pki-types` | 1.15.1 | MIT OR Apache-2.0 | <https://github.com/rustls/pki-types> |
 | `rustls-webpki` | 0.103.16 | ISC | <https://github.com/rustls/webpki> |
 | `rustversion` | 1.0.23 | MIT OR Apache-2.0 | <https://github.com/dtolnay/rustversion> |
@@ -269,13 +266,13 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `smallvec` | 1.16.5 | MIT OR Apache-2.0 | <https://github.com/servo/rust-smallvec> |
 | `socket2` | 0.6.5 | MIT OR Apache-2.0 | <https://github.com/rust-lang/socket2> |
 | `spin` | 0.9.9 | MIT | <https://github.com/mvdnes/spin-rs.git> |
-| `sqlx` | 0.9.0 | MIT OR Apache-2.0 | <https://github.com/launchbadge/sqlx> |
-| `sqlx-core` | 0.9.0 | MIT OR Apache-2.0 | <https://github.com/launchbadge/sqlx> |
-| `sqlx-macros` | 0.9.0 | MIT OR Apache-2.0 | <https://github.com/launchbadge/sqlx> |
-| `sqlx-macros-core` | 0.9.0 | MIT OR Apache-2.0 | <https://github.com/launchbadge/sqlx> |
-| `sqlx-mysql` | 0.9.0 | MIT OR Apache-2.0 | <https://github.com/launchbadge/sqlx> |
-| `sqlx-postgres` | 0.9.0 | MIT OR Apache-2.0 | <https://github.com/launchbadge/sqlx> |
-| `sqlx-sqlite` | 0.9.0 | MIT OR Apache-2.0 | <https://github.com/launchbadge/sqlx> |
+| `sqlx` | 0.9.1 | MIT OR Apache-2.0 | <https://github.com/launchbadge/sqlx> |
+| `sqlx-core` | 0.9.1 | MIT OR Apache-2.0 | <https://github.com/launchbadge/sqlx> |
+| `sqlx-macros` | 0.9.1 | MIT OR Apache-2.0 | <https://github.com/launchbadge/sqlx> |
+| `sqlx-macros-core` | 0.9.1 | MIT OR Apache-2.0 | <https://github.com/launchbadge/sqlx> |
+| `sqlx-mysql` | 0.9.1 | MIT OR Apache-2.0 | <https://github.com/launchbadge/sqlx> |
+| `sqlx-postgres` | 0.9.1 | MIT OR Apache-2.0 | <https://github.com/launchbadge/sqlx> |
+| `sqlx-sqlite` | 0.9.1 | MIT OR Apache-2.0 | <https://github.com/launchbadge/sqlx> |
 | `stable_deref_trait` | 1.2.1 | MIT OR Apache-2.0 | <https://github.com/storyyeller/stable_deref_trait> |
 | `stringprep` | 0.1.5 | MIT/Apache-2.0 | <https://github.com/sfackler/rust-stringprep> |
 | `strsim` | 0.11.1 | MIT | <https://github.com/rapidfuzz/strsim-rs> |
@@ -286,7 +283,7 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `syn` | 3.0.10 | MIT OR Apache-2.0 | <https://github.com/dtolnay/syn> |
 | `sync_wrapper` | 1.0.2 | Apache-2.0 | <https://github.com/Actyx/sync_wrapper> |
 | `synstructure` | 0.14.0 | MIT | <https://github.com/mystor/synstructure> |
-| `sysinfo` | 0.40.1 | MIT | <https://github.com/GuillaumeGomez/sysinfo> |
+| `sysinfo` | 0.40.5 | MIT | <https://github.com/GuillaumeGomez/sysinfo> |
 | `tempfile` | 3.27.0 | MIT OR Apache-2.0 | <https://github.com/Stebalien/tempfile> |
 | `thiserror` | 2.0.21 | MIT OR Apache-2.0 | <https://github.com/dtolnay/thiserror> |
 | `thiserror-impl` | 2.0.21 | MIT OR Apache-2.0 | <https://github.com/dtolnay/thiserror> |
@@ -320,14 +317,14 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `unicode-properties` | 0.1.5 | (MIT OR Apache-2.0) AND Unicode-3.0 | <https://github.com/unicode-rs/unicode-properties> |
 | `universal-hash` | 0.5.1 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/traits> |
 | `untrusted` | 0.9.0 | ISC | <https://github.com/briansmith/untrusted> |
-| `ureq` | 3.5.1 | MIT OR Apache-2.0 | <https://github.com/algesten/ureq> |
-| `ureq-proto` | 0.7.1 | MIT OR Apache-2.0 | <https://github.com/algesten/ureq-proto> |
+| `ureq` | 3.5.2 | MIT OR Apache-2.0 | <https://github.com/algesten/ureq> |
+| `ureq-proto` | 0.7.2 | MIT OR Apache-2.0 | <https://github.com/algesten/ureq-proto> |
 | `url` | 2.5.9 | MIT OR Apache-2.0 | <https://github.com/servo/rust-url> |
 | `utf8-zero` | 0.8.1 | MIT OR Apache-2.0 | <https://github.com/algesten/utf8-zero> |
 | `utf8_iter` | 1.1.0 | Apache-2.0 OR MIT | <https://github.com/hsivonen/utf8_iter> |
 | `utf8parse` | 0.2.2 | Apache-2.0 OR MIT | <https://github.com/alacritty/vte> |
 | `utf_types` | 1.0.0 | Apache-2.0 OR MIT | <https://github.com/hsivonen/utf_types> |
-| `uuid` | 1.29.2 | Apache-2.0 OR MIT | <https://github.com/uuid-rs/uuid> |
+| `uuid` | 1.29.3 | Apache-2.0 OR MIT | <https://github.com/uuid-rs/uuid> |
 | `uuid-simd` | 0.8.0 | MIT | <https://github.com/Nugine/simd> |
 | `valuable` | 0.1.1 | MIT | <https://github.com/tokio-rs/valuable> |
 | `vcpkg` | 0.2.15 | MIT/Apache-2.0 | <https://github.com/mcgoo/vcpkg-rs> |
@@ -340,6 +337,7 @@ Frontend build tooling (Vite, TypeScript and their transitive dependencies) is u
 | `wasm-bindgen-macro` | 0.2.130 | MIT OR Apache-2.0 | <https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro> |
 | `wasm-bindgen-macro-support` | 0.2.130 | MIT OR Apache-2.0 | <https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support> |
 | `wasm-bindgen-shared` | 0.2.130 | MIT OR Apache-2.0 | <https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared> |
+| `web-sys` | 0.3.107 | MIT OR Apache-2.0 | <https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys> |
 | `webpki-roots` | 1.0.11 | CDLA-Permissive-2.0 | <https://github.com/rustls/webpki-roots> |
 | `whoami` | 2.1.3 | Apache-2.0 OR BSL-1.0 OR MIT | <https://github.com/ardaku/whoami> |
 | `winapi` | 0.3.9 | MIT/Apache-2.0 | <https://github.com/retep998/winapi-rs> |
