@@ -244,6 +244,26 @@ jobs:
             --hub-bin ./target/release/astermon \
             --node-bin "./target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node" \
             --max-glibc "${{ matrix.max_glibc }}"
+
+      - name: Verify install-node.sh with node tarball & tampered failure (${{ matrix.arch }})
+        run: |
+          set -euo pipefail
+          pkg_stage=$(mktemp -d)
+          trap 'rm -rf "$pkg_stage"' EXIT
+          ver=$(grep -m1 '^version = ' crates/astermon-node/Cargo.toml | sed -E 's/version = "(.*)"/\1/')
+          pkg="astermon-node-${ver}-linux-${{ matrix.arch }}"
+          mkdir -p "$pkg_stage/$pkg"
+          install -m 0755 "target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node" "$pkg_stage/$pkg/astermon-node"
+          install -m 0644 deploy/astermon-node.service "$pkg_stage/$pkg/astermon-node.service"
+          install -m 0644 deploy/policy.toml.example "$pkg_stage/$pkg/policy.toml.example"
+          install -m 0755 deploy/install-node.sh "$pkg_stage/$pkg/install-node.sh"
+          tar -czf "$pkg_stage/${pkg}.tar.gz" -C "$pkg_stage" "$pkg"
+          (cd "$pkg_stage" && sha256sum "${pkg}.tar.gz" > SHA256SUMS)
+          bash scripts/verify-install-node.sh \
+            --hub-bin ./target/release/astermon \
+            --tarball "$pkg_stage/${pkg}.tar.gz" \
+            --sha256sums "$pkg_stage/SHA256SUMS" \
+            --port 18799
           "target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node" --help >/dev/null
 
   # ---------------------------------------------------------------------------

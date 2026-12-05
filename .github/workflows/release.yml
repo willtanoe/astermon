@@ -525,75 +525,10 @@ jobs:
 
       - name: Test install-node.sh with SHA256SUMS and tampered tarball failure
         run: |
-          set -euo pipefail
-          work=$(mktemp -d)
-          hub_pid=""
-          cleanup() {
-            set +e
-            [ -n "$hub_pid" ] && kill "$hub_pid" 2>/dev/null || true
-            rm -rf "$work"
-          }
-          trap cleanup EXIT
-
-          mkdir -p "$work/hub-data"
-          cat > "$work/astermon.toml" <<EOF
-          bind = "127.0.0.1:18799"
-          data_dir = "$work/hub-data"
-          log_level = "warn"
-          EOF
           chmod +x dist/astermon-linux-x86_64
-          ASTERMON_CONFIG="$work/astermon.toml" ./dist/astermon-linux-x86_64 serve >"$work/hub.log" 2>&1 &
-          hub_pid=$!
-          for _ in $(seq 1 40); do
-            curl -fsS http://127.0.0.1:18799/healthz >/dev/null 2>&1 && break
-            sleep 0.25
-          done
-
-          printf '%s\n' 'DryRun-Smoke-Passw0rd-1!' | \
-            ASTERMON_CONFIG="$work/astermon.toml" ./dist/astermon-linux-x86_64 user create-admin dryadmin --password-stdin >/dev/null
-          curl -fsS -c "$work/ck" -H 'Content-Type: application/json' \
-            -d '{"username":"dryadmin","password":"DryRun-Smoke-Passw0rd-1!"}' \
-            http://127.0.0.1:18799/api/auth/login > "$work/login.json"
-          csrf=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["csrfToken"])' < "$work/login.json")
-          tok=$(curl -fsS -b "$work/ck" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
-            -d '{"label":"ci-install-node"}' http://127.0.0.1:18799/api/ops/enrollment-tokens \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
-
           tb=$(ls dist/astermon-node-*-linux-x86_64.tar.gz)
-          tb_base=$(basename "$tb")
-          want_sha=$(grep -E "[[:space:]]\*?${tb_base}$" dist/SHA256SUMS | awk '{print $1; exit}')
-          test -n "$want_sha"
-
-          sudo bash deploy/install-node.sh \
-            --hub-url http://127.0.0.1:18799 \
+          bash scripts/verify-install-node.sh \
+            --hub-bin ./dist/astermon-linux-x86_64 \
             --tarball "$tb" \
-            --sha256 "$want_sha" \
-            --token "$tok" \
-            --skip-service \
-            --user "$(id -un)" \
-            --install-dir "$work/opt" \
-            --config-dir "$work/etc" \
-            --state-dir "$work/var" \
-            --unit-dir "$work/unit"
-          "$work/opt/astermon-node" --version
-
-          # Failure path: tampered tarball must abort and leave nothing installed
-          cp "$tb" "$work/tampered.tar.gz"
-          printf 'x' >> "$work/tampered.tar.gz"
-          if sudo bash deploy/install-node.sh \
-            --hub-url http://127.0.0.1:18799 \
-            --tarball "$work/tampered.tar.gz" \
-            --sha256 "$want_sha" \
-            --token "$tok" \
-            --skip-service \
-            --user "$(id -un)" \
-            --install-dir "$work/bad-opt" \
-            --config-dir "$work/bad-etc" \
-            --state-dir "$work/bad-var" \
-            --unit-dir "$work/bad-unit"; then
-            echo "ERROR: install-node.sh must fail on tampered tarball" >&2
-            exit 1
-          fi
-          test ! -e "$work/bad-opt"
-          test ! -e "$work/bad-etc"
-          echo "install-node.sh verified on x86_64 tarball + tampered failure path"
+            --sha256sums dist/SHA256SUMS \
+            --port 18799

@@ -188,6 +188,7 @@ else
   echo "Existing identity found at $STATE_DIR/identity.json; skipping re-enrollment"
 fi
 
+install -d -m 0755 "$UNIT_DIR"
 UNIT_DST="$UNIT_DIR/${SERVICE_NAME}.service"
 if [[ "$NODE_USER" == "astermon-node" && "$INSTALL_DIR" == "/opt/astermon-node" && "$CONFIG_DIR" == "/etc/astermon-node" && "$STATE_DIR" == "/var/lib/astermon-node" && "$SERVICE_NAME" == "astermon-node" ]]; then
   install -m 0644 "$SRC_DIR/astermon-node.service" "$UNIT_DST"

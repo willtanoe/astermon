@@ -1144,3 +1144,112 @@ fn regression_install_node_verifies_checksum_and_aborts_on_failure() {
     );
     assert!(!install_dir.exists());
 }
+
+#[test]
+fn regression_install_node_creates_missing_custom_unit_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let pkg = dir.path().join("pkg").join("astermon-node-test");
+    std::fs::create_dir_all(&pkg).unwrap();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let fake_node = pkg.join("astermon-node");
+        std::fs::write(
+            &fake_node,
+            "#!/bin/sh\nif [ \"$1\" = \"enroll\" ]; then\n  while [ $# -gt 0 ]; do\n    if [ \"$1\" = \"--state-dir\" ]; then touch \"$2/identity.json\"; fi\n    shift\n  done\nfi\nexit 0\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake_node, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::copy(
+        "deploy/astermon-node.service",
+        pkg.join("astermon-node.service"),
+    )
+    .unwrap();
+    std::fs::copy(
+        "deploy/policy.toml.example",
+        pkg.join("policy.toml.example"),
+    )
+    .unwrap();
+
+    let tarball = dir.path().join("astermon-node-test.tar.gz");
+    let tar_status = std::process::Command::new("tar")
+        .args([
+            "-czf",
+            tarball.to_str().unwrap(),
+            "-C",
+            dir.path().join("pkg").to_str().unwrap(),
+            "astermon-node-test",
+        ])
+        .status()
+        .unwrap();
+    assert!(tar_status.success());
+
+    let is_root = std::process::Command::new("id")
+        .arg("-u")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
+        .unwrap_or(false);
+    let has_sudo = !is_root
+        && std::process::Command::new("sudo")
+            .args(["-n", "true"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+    if !is_root && !has_sudo {
+        // Unprivileged environment without passwordless sudo cannot exercise root-only install-node.sh
+        return;
+    }
+
+    let install_dir = dir.path().join("opt");
+    let config_dir = dir.path().join("etc");
+    let state_dir = dir.path().join("var");
+    let unit_dir = dir.path().join("nested").join("missing").join("unit");
+    assert!(!unit_dir.exists());
+
+    let mut cmd = if is_root {
+        let mut c = std::process::Command::new("bash");
+        c.arg("deploy/install-node.sh");
+        c
+    } else {
+        let mut c = std::process::Command::new("sudo");
+        c.args(["-n", "bash", "deploy/install-node.sh"]);
+        c
+    };
+
+    let out = cmd
+        .args(["--hub-url", "http://127.0.0.1:8270"])
+        .args(["--tarball", tarball.to_str().unwrap()])
+        .args(["--skip-checksum", "--skip-service"])
+        .args(["--token", "enr_dummy"])
+        .args(["--user", "root"])
+        .args(["--install-dir", install_dir.to_str().unwrap()])
+        .args(["--config-dir", config_dir.to_str().unwrap()])
+        .args(["--state-dir", state_dir.to_str().unwrap()])
+        .args(["--unit-dir", unit_dir.to_str().unwrap()])
+        .output()
+        .unwrap();
+
+    let unit_file = unit_dir.join("astermon-node.service");
+    let unit_ok = unit_file.exists();
+    let unit_body = std::fs::read_to_string(&unit_file).unwrap_or_default();
+
+    if has_sudo {
+        let _ = std::process::Command::new("sudo")
+            .args(["-n", "rm", "-rf", dir.path().to_str().unwrap()])
+            .status();
+    }
+
+    assert!(
+        out.status.success(),
+        "install-node.sh failed with custom missing unit-dir: stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(unit_ok, "custom unit file was not created at {unit_file:?}");
+    assert!(
+        unit_body.contains(install_dir.to_str().unwrap()),
+        "unit file should reference custom install dir"
+    );
+}
