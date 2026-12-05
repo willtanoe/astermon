@@ -64,7 +64,7 @@ run_as_root() {
 work=$(mktemp -d)
 hub_pid=""
 cleanup() {
-  local orig_rc="${1:-0}"
+  local orig_rc=$?
   set +e
   if [[ -n "$hub_pid" ]]; then
     kill "$hub_pid" 2>/dev/null || true
@@ -74,13 +74,13 @@ cleanup() {
     if ! run_as_root rm -rf "$work"; then
       echo "WARN: cleanup failed to remove $work (original exit=$orig_rc)" >&2
       if [[ "$orig_rc" -eq 0 ]]; then
-        return 1
+        exit 1
       fi
     fi
   fi
-  return "$orig_rc"
+  exit "$orig_rc"
 }
-trap 'rc=$?; cleanup "$rc"; exit "$rc"' EXIT
+trap cleanup EXIT
 
 mkdir -p "$work/hub-data"
 cat > "$work/astermon.toml" <<EOF
