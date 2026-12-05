@@ -28,10 +28,12 @@ updates:
         update-types:
           - "minor"
           - "patch"
-    # Crypto, protocol, and database crates are upgraded by hand after review.
+    # Cryptographic, authentication, protocol, signed-data serialization,
+    # config-parsing, and database crates are upgraded by hand after review.
     # Note: version-update:semver-major also suppresses semver-major security
     # PRs for these crates; patch/minor security updates remain active.
     ignore:
+      # Crypto, auth & TLS
       - dependency-name: "hmac"
         update-types: ["version-update:semver-major"]
       - dependency-name: "sha2"
@@ -42,10 +44,36 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "argon2"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "aes-gcm"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "subtle"
+        update-types: ["version-update:semver-major"]
       - dependency-name: "rustls"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "ureq"
+        update-types: ["version-update:semver-major"]
+      # Protocol & wire transport
       - dependency-name: "tokio-tungstenite"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "axum"
+        update-types: ["version-update:semver-major"]
+      # Serialization of signed data & schema validation
+      - dependency-name: "serde"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "serde_json"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "serde_json_canonicalizer"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "hex"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "base64"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "jsonschema"
+        update-types: ["version-update:semver-major"]
+      # Config parsing (astermon.toml & policy.toml)
+      - dependency-name: "toml"
+        update-types: ["version-update:semver-major"]
+      # Database
       - dependency-name: "sqlx"
         update-types: ["version-update:semver-major"]
 
