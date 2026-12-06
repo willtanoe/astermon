@@ -3,7 +3,7 @@
 // Runs in CI (ubuntu-24.04 with Playwright Chromium). Never requires API keys or secrets.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -469,6 +469,201 @@ async function main() {
       return wrap && wrap.scrollTop > 0;
     }, null, { timeout: 5000 });
 
+    // Part 0 Item 4a: Fleet status cards visible without scrolling at 800x560 and 1440x900
+    const dismissBtn = page.locator('.ops-fleet-app button:has-text("Dismiss")');
+    if (await dismissBtn.count()) await dismissBtn.click();
+    for (const [w, h] of [[800, 560], [1440, 900]]) {
+      await page.evaluate(([vw, vh]) => {
+        const win = document.querySelector(".ops-fleet-app")?.closest(".window");
+        if (win instanceof HTMLElement) {
+          win.style.left = "0px";
+          win.style.top = "0px";
+          win.style.width = `${vw}px`;
+          win.style.height = `${vh}px`;
+          win.style.zIndex = "9999";
+        }
+        const app = document.querySelector(".ops-fleet-app");
+        if (app) app.scrollTop = 0;
+      }, [w, h]);
+      const vis = await page.evaluate(() => {
+        const app = document.querySelector(".ops-fleet-app");
+        const card = document.querySelector(".ops-fleet-app .ops-fleet-status .ops-card");
+        if (!app || !card) return null;
+        const ar = app.getBoundingClientRect();
+        const cr = card.getBoundingClientRect();
+        return { scrollTop: app.scrollTop, cardTop: cr.top, cardBottom: cr.bottom, appTop: ar.top, appBottom: ar.bottom };
+      });
+      assert.ok(vis && vis.scrollTop === 0, `Fleet must start at scrollTop=0 at ${w}x${h}`);
+      assert.ok(vis.cardTop >= vis.appTop - 2 && vis.cardBottom <= vis.appBottom + 2, `Fleet status card must be visible without scrolling at ${w}x${h}: ${JSON.stringify(vis)}`);
+    }
+
+    // Seed extra nodes, long Ops Agent conversation, and many Approvals for Part 0 layout/scroll/focus tests
+    const seedDbPath = path.join(dataDir, "astermon.db");
+    const pySeed = [
+      "import sqlite3, sys, time, hashlib",
+      "db = sqlite3.connect(sys.argv[1], timeout=15.0)",
+      "now = int(time.time() * 1000)",
+      "cid = db.execute('SELECT id FROM ops_conversations LIMIT 1').fetchone()[0]",
+      "nid = db.execute('SELECT id FROM nodes LIMIT 1').fetchone()[0]",
+      "for i in range(10):",
+      "    rid = f'run_pw_long_{i}'",
+      "    db.execute(\"INSERT OR IGNORE INTO ops_runs (id, user_id, conversation_id, node_id, scope_node_ids, prompt, prompt_version, status, model, final_summary, created_at, finished_at) VALUES (?, 1, ?, ?, '[]', ?, 'v1', 'completed', 'deepseek-chat', ?, ?, ?)\", (rid, cid, nid, f'Long conversation turn {i}', f'Detailed diagnostic response line {i}\\n' * 4, now + i, now + i + 1))",
+      "for i in range(12):",
+      "    aid = f'apr_pw_many_{i}'",
+      "    ah = hashlib.sha256(aid.encode()).hexdigest()",
+      "    db.execute(\"INSERT OR IGNORE INTO approvals (id, run_id, node_id, tool, tool_version, args_json, action_hash, risk_level, requested_by, status, created_at, expires_at) VALUES (?, NULL, ?, 'service.restart', 1, '{\\\"unit\\\":\\\"nginx.service\\\"}', ?, 'high', 1, 'pending', ?, ?)\", (aid, nid, ah, now + i, now + 3600000))",
+      "for i in range(8):",
+      "    enid = f'node_pw_extra_{i}'",
+      "    db.execute(\"INSERT OR IGNORE INTO nodes (id, label, status, agent_version, supported_tools, last_seen_at, created_at) VALUES (?, ?, 'enrolled', '0.10.1', '[]', ?, ?)\", (enid, f'extra-node-{i}', now - 120000, now - 300000))",
+      "db.commit()",
+    ].join("\n");
+    execFileSync("python3", ["-", seedDbPath], { input: pySeed, stdio: ["pipe", "inherit", "inherit"] });
+
+    // Part 0 Item 4b: Many-node reachability by wheel and keyboard at 800x560
+    await page.locator('.ops-fleet-app .ops-toolbar button:has-text("Refresh")').click();
+    await page.waitForFunction(() => document.querySelectorAll(".ops-fleet-app > .ops-cards .ops-card").length >= 9, null, { timeout: 10000 });
+    // Many-node reachability by wheel and keyboard at 800x560
+    await page.evaluate(() => {
+      const win = document.querySelector(".ops-fleet-app")?.closest(".window");
+      if (win instanceof HTMLElement) {
+        win.style.width = "800px";
+        win.style.height = "560px";
+      }
+      const app = document.querySelector(".ops-fleet-app");
+      if (app) app.scrollTop = 0;
+    });
+    const fleet800Box = await page.locator(".ops-fleet-app").boundingBox();
+    assert.ok(fleet800Box, "Fleet 800x560 bounding box must exist");
+    await page.mouse.move(fleet800Box.x + fleet800Box.width / 2, fleet800Box.y + fleet800Box.height / 2);
+    await page.mouse.wheel(0, 600);
+    await page.waitForFunction(() => (document.querySelector(".ops-fleet-app")?.scrollTop || 0) > 0, null, { timeout: 5000 });
+    await page.evaluate(() => {
+      const app = document.querySelector(".ops-fleet-app");
+      if (app) app.scrollTop = 0;
+    });
+    await page.click(".ops-fleet-app .ops-fleet-summary");
+    await page.keyboard.press("End");
+    await page.waitForFunction(() => {
+      const app = document.querySelector(".ops-fleet-app");
+      const cards = document.querySelectorAll(".ops-fleet-app > .ops-cards .ops-card");
+      const last = cards[cards.length - 1];
+      if (!app || !last || app.scrollTop <= 0) return false;
+      const ar = app.getBoundingClientRect();
+      const lr = last.getBoundingClientRect();
+      return lr.bottom <= ar.bottom + 2 && lr.top >= ar.top - 2;
+    }, null, { timeout: 5000 });
+
+    // Part 0 Item 5: Focus indicator on interactive controls, input typing, global shortcut, text selection
+    await page.evaluate(() => {
+      const app = document.querySelector(".ops-fleet-app");
+      if (app) app.scrollTop = 0;
+    });
+    await page.click(".ops-fleet-app .ops-fleet-summary");
+    await page.keyboard.press("Tab");
+    const focusInfo = await page.evaluate(() => {
+      const active = document.activeElement;
+      const app = document.querySelector(".ops-fleet-app");
+      const cs = active ? getComputedStyle(active) : null;
+      const appCs = app ? getComputedStyle(app) : null;
+      return {
+        tag: active?.tagName,
+        outlineStyle: cs?.outlineStyle,
+        outlineWidth: cs?.outlineWidth,
+        userSelect: appCs?.userSelect,
+      };
+    });
+    assert.notEqual(focusInfo.outlineStyle, "none", `Keyboard-tabbed control must show focus outline: ${JSON.stringify(focusInfo)}`);
+    assert.equal(focusInfo.userSelect, "text", "Window body must allow text selection");
+    await page.fill(".ops-fleet-app input", "focus-test-label");
+    assert.equal(await page.inputValue(".ops-fleet-app input"), "focus-test-label", "Input inside window must accept typing");
+    await page.click(".ops-fleet-app .ops-fleet-summary");
+    await page.keyboard.press("?");
+    await page.waitForSelector(".modal", { timeout: 5000 });
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector(".modal"), null, { timeout: 5000 });
+
+    // Part 0 Item 3: Ops Agent (long conversation, composer pinned) and Approvals (many items scroll) at 800x560 and 1440x900
+    await openApp("agent");
+    await page.locator(".ops-agent-app .ops-conv-item").first().click();
+    await page.waitForFunction(() => document.querySelectorAll(".ops-agent-app .ops-chat-turn").length >= 10, null, { timeout: 10000 });
+    for (const [w, h] of [[800, 560], [1440, 900]]) {
+      await page.evaluate(([vw, vh]) => {
+        const win = document.querySelector(".ops-agent-app")?.closest(".window");
+        if (win instanceof HTMLElement) {
+          win.style.left = "0px";
+          win.style.top = "0px";
+          win.style.width = `${vw}px`;
+          win.style.height = `${vh}px`;
+          win.style.zIndex = "9999";
+        }
+      }, [w, h]);
+      const agentMetrics = await page.evaluate(() => {
+        const stream = document.querySelector(".ops-agent-app .ops-thread");
+        const composer = document.querySelector(".ops-agent-app .ops-composer-input");
+        const win = document.querySelector(".ops-agent-app")?.closest(".window");
+        if (!stream || !composer || !win) return null;
+        const sr = stream.getBoundingClientRect();
+        const cr = composer.getBoundingClientRect();
+        const wr = win.getBoundingClientRect();
+        return {
+          streamScrollH: stream.scrollHeight,
+          streamClientH: stream.clientHeight,
+          streamTop: sr.top,
+          streamBottom: sr.bottom,
+          composerTop: cr.top,
+          composerBottom: cr.bottom,
+          winTop: wr.top,
+          winBottom: wr.bottom,
+        };
+      });
+      assert.ok(agentMetrics && agentMetrics.streamScrollH > agentMetrics.streamClientH, `Ops Agent stream must overflow at ${w}x${h}: ${JSON.stringify(agentMetrics)}`);
+      assert.ok(agentMetrics.composerBottom <= agentMetrics.winBottom + 2 && agentMetrics.composerTop >= agentMetrics.winTop, `Ops Agent composer must stay pinned and visible at ${w}x${h}: ${JSON.stringify(agentMetrics)}`);
+      const streamBox = await page.locator(".ops-agent-app .ops-thread").boundingBox();
+      assert.ok(streamBox, "Ops Agent stream bounding box must exist");
+      const beforeScroll = await page.evaluate(() => document.querySelector(".ops-agent-app .ops-thread")?.scrollTop || 0);
+      await page.mouse.move(streamBox.x + streamBox.width / 2, streamBox.y + streamBox.height / 2);
+      await page.mouse.wheel(0, -300);
+      await page.waitForFunction((prev) => (document.querySelector(".ops-agent-app .ops-thread")?.scrollTop ?? prev) !== prev, beforeScroll, { timeout: 5000 });
+    }
+
+    await openApp("approvals");
+    await page.waitForFunction(() => {
+      const apps = document.querySelectorAll(".ops-approvals-app");
+      const last = apps[apps.length - 1];
+      return last && last.querySelectorAll(".ops-cards .ops-card").length >= 10;
+    }, null, { timeout: 10000 });
+    for (const [w, h] of [[800, 560], [1440, 900]]) {
+      await page.evaluate(([vw, vh]) => {
+        const apps = document.querySelectorAll(".ops-approvals-app");
+        const last = apps[apps.length - 1];
+        const win = last?.closest(".window");
+        if (win instanceof HTMLElement) {
+          win.style.left = "0px";
+          win.style.top = "0px";
+          win.style.width = `${vw}px`;
+          win.style.height = `${vh}px`;
+          win.style.zIndex = "9999";
+        }
+        const cards = last?.querySelector(".ops-cards");
+        if (cards) cards.scrollTop = 0;
+      }, [w, h]);
+      const aprMetrics = await page.evaluate(() => {
+        const apps = document.querySelectorAll(".ops-approvals-app");
+        const cards = apps[apps.length - 1]?.querySelector(".ops-cards");
+        return cards ? { scrollHeight: cards.scrollHeight, clientHeight: cards.clientHeight, scrollTop: cards.scrollTop } : null;
+      });
+      assert.ok(aprMetrics && aprMetrics.scrollHeight > aprMetrics.clientHeight, `Approvals list must overflow at ${w}x${h}: ${JSON.stringify(aprMetrics)}`);
+      const aprBox = await page.locator(".ops-approvals-app .ops-cards").last().boundingBox();
+      assert.ok(aprBox, "Approvals cards bounding box must exist");
+      await page.mouse.move(aprBox.x + aprBox.width / 2, aprBox.y + aprBox.height / 2);
+      await page.mouse.wheel(0, 300);
+      await page.waitForFunction(() => {
+        const apps = document.querySelectorAll(".ops-approvals-app");
+        const cards = apps[apps.length - 1]?.querySelector(".ops-cards");
+        return (cards?.scrollTop || 0) > 0;
+      }, null, { timeout: 5000 });
+    }
+
     // Consuming token once with astermon-node enroll works, reusing it fails with a clear rejection message
     const pwTokFile = path.join(tmp, "pw-enr.tok");
     fs.writeFileSync(pwTokFile, createdTok, { mode: 0o600 });
@@ -499,7 +694,6 @@ async function main() {
 
     // Queued/running run recovery after hub restart
     const dbPath = path.join(dataDir, "astermon.db");
-    const { execFileSync } = await import("node:child_process");
     const pyRec = [
       "import sqlite3, sys, time",
       "db = sqlite3.connect(sys.argv[1], timeout=15.0)",

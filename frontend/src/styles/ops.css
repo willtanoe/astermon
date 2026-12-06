@@ -84,6 +84,10 @@
   min-height: 0;
 }
 
+.ops-table-wrap:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .ops-cards {
   flex: 1 1 auto;
   display: flex;

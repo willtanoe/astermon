@@ -546,7 +546,7 @@ pre {
   flex-direction: column;
 }
 
-.win-body:focus {
+.win-body:focus:not(:focus-visible) {
   outline: none;
 }
 
@@ -1025,7 +1025,7 @@ pre {
   min-height: 0;
 }
 
-.app:focus {
+.app:focus:not(:focus-visible) {
   outline: none;
 }
 
