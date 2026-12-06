@@ -20,6 +20,7 @@ This guide covers installing, enrolling, configuring, and revoking the static `a
 - **Binary:** Static musl Linux binary (`x86_64` and `aarch64`, zero `GLIBC_` dependencies). Runs on any Linux host with `systemd` (AlmaLinux 8/9/10, Ubuntu 18.04+, Debian 10+).
 - **Inbound ports:** None. `astermon-node` never listens on any TCP/UDP port.
 - **Outbound requirement:** The node must be able to reach `<HUB_URL>` outbound over HTTPS (`443/tcp`) or HTTP (`8270/tcp`) for enrollment and persistent WebSocket (`/api/ops/ws`).
+- **Plain `http://` (`ws://`) vs `https://` (`wss://`) limits:** When `<HUB_URL>` uses `http://` (for example `http://192.0.2.10:8270` on a LAN), `astermon-node` connects over unencrypted `ws://` without requiring an extra flag. On `ws://`, the single-use `<ENROLL_TOKEN>` during enrollment and all subsequent Ed25519-signed action/result envelopes are sent without transport encryption (Ed25519 signatures guarantee authenticity and tamper resistance, not confidentiality). Use plain `http://` only on a trusted LAN or VPN; use `https://` (`wss://`) behind a TLS reverse proxy on untrusted networks.
 
 ## 2. Create an Enrollment Token on the Hub
 
@@ -34,14 +35,16 @@ This guide covers installing, enrolling, configuring, and revoking the static `a
 
 ### Option A: Target Node Has Internet Access
 
-Download `<NODE_TARBALL>` and `SHA256SUMS` on the target server, extract `install-node.sh`, and pass the token via `--token-stdin` (or `--token-file` with `0600` permissions). Avoid `--token <ENROLL_TOKEN>` on shared hosts because command-line arguments are visible in `ps` output and shell history.
+Download `<NODE_TARBALL>` and `SHA256SUMS` on the target server, verify `SHA256SUMS`, extract `install-node.sh` from inside the tarball, and pass the token via `--token-stdin` (matching the **Fleet > Copy Install Command** flow). Avoid `--token <ENROLL_TOKEN>` on shared hosts because command-line arguments are visible in `ps` output and shell history. On minimal servers without `sudo`, run the commands as `root` directly (or use the `run_as_root` check below).
 
 ```bash
 curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/<NODE_TARBALL>"
 curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/SHA256SUMS"
 sha256sum --check --ignore-missing --strict SHA256SUMS
 tar -xzf "<NODE_TARBALL>" --strip-components=1 --wildcards "*/install-node.sh"
-printf '%s\n' "<ENROLL_TOKEN>" | sudo bash install-node.sh --hub-url "<HUB_URL>" --tarball "<NODE_TARBALL>" --sha256 "<TARBALL_SHA256>" --token-stdin
+run_as_root() { if [ "$(id -u)" -eq 0 ]; then "$@"; elif command -v sudo >/dev/null 2>&1; then sudo "$@"; else echo "Root privileges or sudo are required to install astermon-node." >&2; return 1; fi; }
+read -rsp "Enrollment token: " tok; echo
+printf '%s\n' "$tok" | run_as_root bash install-node.sh --hub-url "<HUB_URL>" --tarball "<NODE_TARBALL>" --sha256 "<TARBALL_SHA256>" --token-stdin
 ```
 
 ### Option B: Nodes Without Internet Access (Air-Gapped / Restricted Egress)
@@ -58,7 +61,9 @@ Then on `node-01.example.com`:
 cd /tmp
 sha256sum --check --ignore-missing --strict SHA256SUMS
 tar -xzf "<NODE_TARBALL>" --strip-components=1 --wildcards "*/install-node.sh"
-sudo bash -c 'read -rsp "Enrollment token: " tok; printf "%s\n" "$tok" | bash install-node.sh --hub-url "<HUB_URL>" --tarball "<NODE_TARBALL>" --sha256 "<TARBALL_SHA256>" --token-stdin'
+run_as_root() { if [ "$(id -u)" -eq 0 ]; then "$@"; elif command -v sudo >/dev/null 2>&1; then sudo "$@"; else echo "Root privileges or sudo are required to install astermon-node." >&2; return 1; fi; }
+read -rsp "Enrollment token: " tok; echo
+printf '%s\n' "$tok" | run_as_root bash install-node.sh --hub-url "<HUB_URL>" --tarball "<NODE_TARBALL>" --sha256 "<TARBALL_SHA256>" --token-stdin
 ```
 
 Example output:

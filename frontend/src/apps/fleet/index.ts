@@ -18,6 +18,38 @@ import {
 } from "../ops/api";
 import { formatOptionalMetric, renderNodeStatusPanel } from "./status";
 
+export type NodeInstallCommandResult =
+  | { kind: "release"; version: string; command: string }
+  | { kind: "non_release"; reportedVersion: string; message: string };
+
+export function buildNodeInstallCommand(opts: {
+  version: string;
+  hubUrl?: string;
+  token?: string;
+}): NodeInstallCommandResult {
+  const reported = (opts.version || "").trim();
+  const rawVersion = reported.replace(/^v/, "");
+  if (!/^\d+\.\d+\.\d+$/.test(rawVersion)) {
+    const displayVersion = reported || "unknown";
+    return {
+      kind: "non_release",
+      reportedVersion: displayVersion,
+      message: `No release install command available: hub reports version '${displayVersion}' (only exact X.Y.Z release versions have matching GitHub Release tarballs). Build a static tarball with scripts/build-node.sh and pass --tarball, --sha256, and --token-stdin to deploy/install-node.sh.`,
+    };
+  }
+  const resolvedHubUrl =
+    opts.hubUrl ??
+    (typeof window !== "undefined" && window.location?.origin ? window.location.origin : "");
+  const tokenStep = opts.token
+    ? `printf '%s\\n' '${opts.token}'`
+    : `read -rsp "Enrollment token: " tok; echo; printf '%s\\n' "$tok"`;
+  const rootHelper =
+    `run_as_root() { if [ "$(id -u)" -eq 0 ]; then "$@"; elif command -v sudo >/dev/null 2>&1; then sudo "$@"; else echo "Root privileges or sudo are required to install astermon-node." >&2; return 1; fi; }`;
+  const command =
+    `( set -euo pipefail; arch=$(uname -m); ver="${rawVersion}"; pkg="astermon-node-\${ver}-linux-\${arch}.tar.gz"; base="https://github.com/willtanoe/astermon/releases/download/v\${ver}"; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; curl -fsSL "\${base}/\${pkg}" -o "$tmp/\${pkg}"; curl -fsSL "\${base}/SHA256SUMS" -o "$tmp/SHA256SUMS"; (cd "$tmp" && sha256sum --check --ignore-missing --strict SHA256SUMS); pkg_sha=$(awk -v p="$pkg" '$2==p {print $1}' "$tmp/SHA256SUMS"); tar -xzf "$tmp/\${pkg}" -C "$tmp" --strip-components=1 --wildcards "*/install-node.sh"; ${rootHelper}; ${tokenStep} | run_as_root bash "$tmp/install-node.sh" --hub-url "${resolvedHubUrl}" --tarball "$tmp/\${pkg}" --sha256 "$pkg_sha" --token-stdin )`;
+  return { kind: "release", version: rawVersion, command };
+}
+
 class FleetView {
   private nodes: OpsNode[] = [];
   private summary: FleetSummaryRow[] = [];
@@ -151,12 +183,10 @@ class FleetView {
       return;
     }
     this.tokenBox.classList.remove("hidden");
-    const hubUrl = typeof window !== "undefined" && window.location?.origin ? window.location.origin : "<HUB_URL>";
-    const rawVersion = (this.ctx.store.get().version || "").trim().replace(/^v/, "");
-    const isRelease = /^\d+\.\d+\.\d+$/.test(rawVersion);
-    const installCmd = isRelease
-      ? `( set -euo pipefail; arch=$(uname -m); ver="${rawVersion}"; pkg="astermon-node-\${ver}-linux-\${arch}.tar.gz"; base="https://github.com/willtanoe/astermon/releases/download/v\${ver}"; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; curl -fsSL "\${base}/\${pkg}" -o "$tmp/\${pkg}"; curl -fsSL "\${base}/SHA256SUMS" -o "$tmp/SHA256SUMS"; (cd "$tmp" && sha256sum --check --ignore-missing --strict SHA256SUMS); tar -xzf "$tmp/\${pkg}" -C "$tmp" --strip-components=1 --wildcards "*/install-node.sh"; printf '%s\\n' '${tok.token}' | sudo bash "$tmp/install-node.sh" --hub-url "${hubUrl}" --tarball "$tmp/\${pkg}" --token-stdin )`
-      : "";
+    const cmdResult = buildNodeInstallCommand({
+      version: this.ctx.store.get().version || "",
+      token: tok.token,
+    });
     const copyBtn = h("button", { type: "button", class: "btn btn-sm" }, "Copy Token");
     copyBtn.addEventListener("click", () => {
       void navigator.clipboard?.writeText(tok.token).then(
@@ -178,14 +208,14 @@ class FleetView {
       ),
       h("code", { class: "ops-code" }, tok.token),
     );
-    if (isRelease) {
+    if (cmdResult.kind === "release") {
       const copyCmdBtn = h(
         "button",
         { type: "button", class: "btn btn-sm btn-primary" },
         "Copy Install Command",
       );
       copyCmdBtn.addEventListener("click", () => {
-        void navigator.clipboard?.writeText(installCmd).then(
+        void navigator.clipboard?.writeText(cmdResult.command).then(
           () => this.ctx.toast.success("Install command copied"),
           () => this.ctx.toast.error("Copy failed"),
         );
@@ -195,17 +225,13 @@ class FleetView {
         h(
           "div",
           { class: "ops-muted" },
-          `Ready-to-paste node install command (downloads & verifies v${rawVersion} checksum, passes token via stdin):`,
+          `Ready-to-paste node install command (downloads & verifies v${cmdResult.version} checksum, passes token via stdin):`,
         ),
-        h("pre", { class: "ops-code ops-install-cmd" }, installCmd),
+        h("pre", { class: "ops-code ops-install-cmd" }, cmdResult.command),
       );
     } else {
       this.tokenBox.append(
-        h(
-          "div",
-          { class: "ops-muted" },
-          `Dev build (${rawVersion || "unknown"}): no matching GitHub release tarball exists. Build a static tarball with scripts/build-node.sh and pass --tarball, --sha256, and --token-stdin to deploy/install-node.sh.`,
-        ),
+        h("div", { class: "ops-muted ops-install-unavailable" }, cmdResult.message),
       );
     }
     this.tokenBox.append(h("div", { class: "ops-actions" }, ...actions));
