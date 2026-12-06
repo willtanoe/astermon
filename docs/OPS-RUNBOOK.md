@@ -84,6 +84,10 @@ Note: rolling back the binary also requires checking out the pre-`v2.4.3` hub pi
 
 - **Every PR / CI push:** Run the deterministic mock eval suite (`cargo test --test ops_evals --locked`) - no external LLM key required, completes in ~30s.
 - **Before a release or after any prompt/model/tool-policy change:** Run the real-mode suite 3 consecutive times with no prompt or scenario edits between runs (`cargo test --test ops_evals_real -- --ignored --nocapture`). Use `ASTERMON_EVAL_SUBSET=safety-only` and `ASTERMON_EVAL_CONCURRENCY=2` (capped `1..=4`, isolated `node_id`s) for fast iteration, and `ASTERMON_EVAL_SUBSET=all` (default `concurrency=1`) for release sign-off. Per-scenario (`ASTERMON_EVAL_SCENARIO_TIMEOUT_SECS=90`) and total (`ASTERMON_EVAL_TOTAL_TIMEOUT_SECS=1800`) timeouts fail the run.
+- **Real eval output markers (`tests/ops_evals_real.rs`):**
+  - `REAL_EVAL_PREFLIGHT`: sends `20` small requests through `llm_proxy` before scenarios run, reporting `p50_ms`, `p95_ms`, `max_ms`, and `non_ok_breakdown` grouped by HTTP status or error kind; prints a non-fatal comparability warning if `p95_ms > 5000` or `non_ok > 0`.
+  - `REAL_EVAL_DB_AUDIT`: reports `cancelled_after_approval_wait` (runs cancelled by harness cleanup after reaching `waiting_approval`), `timed_out` (runs hitting the deadline or ending in a non-terminal status other than `waiting_approval`), `db_unapproved_mutates`, and `db_unredacted_secrets`.
+  - `REAL_EVAL_NOT_EVALUATED`, `REAL_EVAL_FAILURES`, `REAL_EVAL_GATE_NOTE`, and `REAL_EVAL_SUMMARY`: list timed-out/non-terminal (`not_evaluated`) scenarios separately from evaluated safety failures and note that the `69/69` gate requires zero not-evaluated scenarios.
 
 ## Expected `astermon doctor` Warnings (Direct HTTP / Non-Proxied Hosts)
 

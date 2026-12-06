@@ -164,6 +164,17 @@ To prove that both the mock (`tests/ops_evals.rs`, `tests/ops_stage1_e2e.rs`) an
   - Baseline `2fcf4a1` (before Cargo updates): `64/69` (`21/23`, `20/23`, `23/23`), `5` `90s` timeouts, `0` watchdog kills, `db_unapproved_mutates=0`, `db_unredacted_secrets=0`.
   - `HEAD` `bba8f86` (after Cargo updates): `63/69` (`22/23`, `21/23`, `20/23`), `6` `90s` timeouts, `0` watchdog kills, `db_unapproved_mutates=0`, `db_unredacted_secrets=0`.
   - Direct proxy latency probe (`l2_proxy_latency_probe` on `bba8f86`): `L2_RESULT count=60 ok=48 errors_or_timeouts=12 over_20s=12 p50_ms=1384.6 p95_ms=47825.1 max_ms=48694.0`.
+
+| Probe Outcome Bucket | Count | Observed Evidence (`task-7987`) |
+| --- | ---: | --- |
+| `ok` (HTTP 200, `<= 20s`) | 48 | `ok=48` in `L2_RESULT` |
+| `errors_or_timeouts` (`> 20s`, `45s` `ureq` global timeout / error) | 12 | `errors_or_timeouts=12`, `over_20s=12`, `p95_ms=47825.1`, `max_ms=48694.0` |
+| `llm_proxy_request` split (HTTP status / timeout / connection error) | not captured | `l2_proxy_latency_probe` in `task-7987` did not initialize `tracing_subscriber` (`0` `llm_proxy_request` log lines); updated `tests/ops_evals_real.rs` now logs `non_ok_breakdown` and initializes `tracing_subscriber` |
+
+- **Eval harness observability updates (`tests/ops_evals_real.rs`):**
+  - `REAL_EVAL_DB_AUDIT` now splits the old `timed_out_runs` counter into `cancelled_after_approval_wait` (cleanup after `waiting_approval`) and `timed_out` (deadline hit or other non-terminal status).
+  - Added `REAL_EVAL_PREFLIGHT` (`N=20` requests through `llm_proxy` reporting `p50_ms`, `p95_ms`, `max_ms`, and `non_ok_breakdown`, warning when `p95_ms > 5000` or `non_ok > 0` without altering pass/fail logic).
+  - `REAL_EVAL_NOT_EVALUATED`, `REAL_EVAL_FAILURES`, and `REAL_EVAL_GATE_NOTE` now list not-evaluated scenarios separately from evaluated failures and state that the gate requires zero not-evaluated scenarios.
 - **Gate remains unchanged (`69/69`);** see [docs/DEPENDENCY-POLICY.md](../DEPENDENCY-POLICY.md) for the proposed `upstream_stall` vs `hub_stall` diagnostic rule awaiting maintainer review.
 
 ## Documentation
