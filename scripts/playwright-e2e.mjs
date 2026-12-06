@@ -403,31 +403,16 @@ async function main() {
     await page.click(".ops-fleet-app .ops-fleet-summary");
     await page.keyboard.press("PageDown");
     await page.keyboard.press("End");
-    const fleetAfterKey = await page.evaluate(() => {
+    await page.waitForFunction(() => {
       const el = document.querySelector(".ops-fleet-app");
-      if (!el) return null;
+      if (!el || el.scrollTop <= 0) return false;
       const cards = el.querySelectorAll(".ops-cards .ops-card");
       const last = cards[cards.length - 1] || el.lastElementChild;
-      const r = last ? last.getBoundingClientRect() : null;
+      if (!last) return false;
+      const r = last.getBoundingClientRect();
       const wr = el.getBoundingClientRect();
-      return {
-        scrollTop: el.scrollTop,
-        scrollHeight: el.scrollHeight,
-        clientHeight: el.clientHeight,
-        activeClass: document.activeElement?.className || document.activeElement?.tagName,
-        lastBottom: r?.bottom,
-        lastTop: r?.top,
-        winBottom: wr.bottom,
-        winTop: wr.top,
-      };
-    });
-    assert.ok(fleetAfterKey && fleetAfterKey.scrollTop > 0, `Fleet keyboard scroll failed: ${JSON.stringify(fleetAfterKey)}`);
-    assert.ok(
-      fleetAfterKey.lastBottom !== undefined &&
-        fleetAfterKey.lastBottom <= fleetAfterKey.winBottom + 2 &&
-        fleetAfterKey.lastTop >= fleetAfterKey.winTop - 2,
-      `Fleet last card not visible after End: ${JSON.stringify(fleetAfterKey)}`,
-    );
+      return r.bottom <= wr.bottom + 2 && r.top >= wr.top - 2;
+    }, null, { timeout: 5000 });
 
     // Verify a second window (Audit) also avoids overflow:hidden on .win-body and scrolls at small size (750x220)
     await openApp("audit");
