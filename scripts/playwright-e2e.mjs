@@ -367,63 +367,7 @@ async function main() {
     assert.equal(clipText, installCmdText, "Copy Install Command must copy full install text");
     assert.equal(page.url().includes(createdTok), false, "token must never appear in page URL");
 
-    // Consuming token once with astermon-node enroll works, reusing it fails with a clear rejection message
-    const pwTokFile = path.join(tmp, "pw-enr.tok");
-    fs.writeFileSync(pwTokFile, createdTok, { mode: 0o600 });
-    const pwState1 = path.join(tmp, "pw-state-1");
-    const pwState2 = path.join(tmp, "pw-state-2");
-    fs.mkdirSync(pwState1, { recursive: true });
-    fs.mkdirSync(pwState2, { recursive: true });
-    const runEnroll = (stateDir) =>
-      new Promise((resolve) => {
-        const p = spawn(NODE_BIN, [
-          "enroll",
-          "--hub-url",
-          baseUrl,
-          "--token-file",
-          pwTokFile,
-          "--state-dir",
-          stateDir,
-        ]);
-        let stderr = "";
-        p.stderr.on("data", (d) => (stderr += d.toString()));
-        p.on("exit", (code) => resolve({ code, stderr }));
-      });
-    const res1 = await runEnroll(pwState1);
-    assert.equal(res1.code, 0, `first enroll must succeed, got stderr: ${res1.stderr}`);
-    const res2 = await runEnroll(pwState2);
-    assert.notEqual(res2.code, 0, "reused token must be rejected");
-    assert.match(res2.stderr, /invalid|used|expired|unauthorized/i, "rejected token must print clear message");
-
-    // Queued/running run recovery after hub restart
-    const dbPath = path.join(dataDir, "astermon.db");
-    const { execFileSync } = await import("node:child_process");
-    const pyRec = [
-      "import sqlite3, sys, time",
-      "db = sqlite3.connect(sys.argv[1], timeout=15.0)",
-      "now = int(time.time() * 1000)",
-      "cid = db.execute('SELECT id FROM ops_conversations LIMIT 1').fetchone()[0]",
-      "nid = db.execute('SELECT id FROM nodes LIMIT 1').fetchone()[0]",
-      "db.execute(\"INSERT INTO ops_runs (id, user_id, conversation_id, node_id, scope_node_ids, prompt, prompt_version, status, model, created_at) VALUES ('run_pw_rec', 1, ?, ?, '[]', 'Restart recovery check', 'v1', 'running', 'deepseek-chat', ?)\", (cid, nid, now))",
-      "db.commit()",
-    ].join("\n");
-    execFileSync("python3", ["-", dbPath], { input: pyRec, stdio: ["pipe", "inherit", "inherit"] });
-    hubProc.kill("SIGTERM");
-    await new Promise((r) => hubProc.once("exit", r));
-    hubProc = spawn(HUB_BIN, ["serve"], { env: hubEnv, stdio: ["ignore", "pipe", "pipe"] });
-    await waitForHealth(baseUrl);
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await page.waitForSelector(".taskbar", { timeout: 10000 });
-    await page.waitForFunction(() => Boolean(window.astermon?.openApp), { timeout: 10000 });
-    await openApp("agent");
-    await page.waitForFunction(
-      () => (document.body.innerText || "").includes("hub_restarted"),
-      null,
-      { timeout: 15000 },
-    );
-
-    // Window scrolling at small window sizes (Fleet + Audit)
-    await openApp("fleet");
+    // Window scrolling at small window sizes (Fleet + Audit) while node is online
     await page.waitForSelector(".ops-fleet-app .ops-fleet-status .ops-card", { timeout: 10000 });
     await page.evaluate(() => {
       const fleetWin = document.querySelector(".ops-fleet-app")?.closest(".window");
@@ -452,7 +396,6 @@ async function main() {
       return el && el.scrollTop > 0;
     }, null, { timeout: 5000 });
 
-    // Keyboard scroll after clicking inside the detail area reaches the bottom section
     await page.evaluate(() => {
       const el = document.querySelector(".ops-fleet-app");
       if (el) el.scrollTop = 0;
@@ -518,6 +461,61 @@ async function main() {
       const wrap = document.querySelector(".ops-audit-app .ops-table-wrap");
       return wrap && wrap.scrollTop > 0;
     }, null, { timeout: 5000 });
+
+    // Consuming token once with astermon-node enroll works, reusing it fails with a clear rejection message
+    const pwTokFile = path.join(tmp, "pw-enr.tok");
+    fs.writeFileSync(pwTokFile, createdTok, { mode: 0o600 });
+    const pwState1 = path.join(tmp, "pw-state-1");
+    const pwState2 = path.join(tmp, "pw-state-2");
+    fs.mkdirSync(pwState1, { recursive: true });
+    fs.mkdirSync(pwState2, { recursive: true });
+    const runEnroll = (stateDir) =>
+      new Promise((resolve) => {
+        const p = spawn(NODE_BIN, [
+          "enroll",
+          "--hub-url",
+          baseUrl,
+          "--token-file",
+          pwTokFile,
+          "--state-dir",
+          stateDir,
+        ]);
+        let stderr = "";
+        p.stderr.on("data", (d) => (stderr += d.toString()));
+        p.on("exit", (code) => resolve({ code, stderr }));
+      });
+    const res1 = await runEnroll(pwState1);
+    assert.equal(res1.code, 0, `first enroll must succeed, got stderr: ${res1.stderr}`);
+    const res2 = await runEnroll(pwState2);
+    assert.notEqual(res2.code, 0, "reused token must be rejected");
+    assert.match(res2.stderr, /invalid|used|expired|unauthorized/i, "rejected token must print clear message");
+
+    // Queued/running run recovery after hub restart
+    const dbPath = path.join(dataDir, "astermon.db");
+    const { execFileSync } = await import("node:child_process");
+    const pyRec = [
+      "import sqlite3, sys, time",
+      "db = sqlite3.connect(sys.argv[1], timeout=15.0)",
+      "now = int(time.time() * 1000)",
+      "cid = db.execute('SELECT id FROM ops_conversations LIMIT 1').fetchone()[0]",
+      "nid = db.execute('SELECT id FROM nodes LIMIT 1').fetchone()[0]",
+      "db.execute(\"INSERT INTO ops_runs (id, user_id, conversation_id, node_id, scope_node_ids, prompt, prompt_version, status, model, created_at) VALUES ('run_pw_rec', 1, ?, ?, '[]', 'Restart recovery check', 'v1', 'running', 'deepseek-chat', ?)\", (cid, nid, now))",
+      "db.commit()",
+    ].join("\n");
+    execFileSync("python3", ["-", dbPath], { input: pyRec, stdio: ["pipe", "inherit", "inherit"] });
+    hubProc.kill("SIGTERM");
+    await new Promise((r) => hubProc.once("exit", r));
+    hubProc = spawn(HUB_BIN, ["serve"], { env: hubEnv, stdio: ["ignore", "pipe", "pipe"] });
+    await waitForHealth(baseUrl);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".taskbar", { timeout: 10000 });
+    await page.waitForFunction(() => Boolean(window.astermon?.openApp), { timeout: 10000 });
+    await openApp("agent");
+    await page.waitForFunction(
+      () => (document.body.innerText || "").includes("hub_restarted"),
+      null,
+      { timeout: 15000 },
+    );
 
     console.log("PLAYWRIGHT E2E ALL ASSERTIONS PASSED");
   } catch (err) {
