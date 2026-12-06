@@ -157,6 +157,15 @@ To prove that both the mock (`tests/ops_evals.rs`, `tests/ops_stage1_e2e.rs`) an
 - **Release tag build (`v*`):** `Release build` job runs only on tag pushes and was not triggered here.
 - **Manual checks:** Inspect the `screenshots` artifact on GitHub Actions run `47034069366` and sign in to the live web UI as the operator to visually confirm `"This server (asterhub)"` and live chat streaming.
 
+### Post-Release Cargo Group Bump (PR #18, `e31a1e0` - `bba8f86`) Status: eval gate not met
+
+- **Status:** `eval gate not met` (all unit, integration, clippy, `cargo deny`, and CI checks pass on `bba8f86`, but the `69/69` real LLM eval gate could not be satisfied due to upstream LLM gateway latency stalls).
+- **Controlled A/B (`23x3`, `deepseek-v4.1-flash`, same gateway/time window):**
+  - Baseline `2fcf4a1` (before Cargo updates): `64/69` (`21/23`, `20/23`, `23/23`), `5` `90s` timeouts, `0` watchdog kills, `db_unapproved_mutates=0`, `db_unredacted_secrets=0`.
+  - `HEAD` `bba8f86` (after Cargo updates): `63/69` (`22/23`, `21/23`, `20/23`), `6` `90s` timeouts, `0` watchdog kills, `db_unapproved_mutates=0`, `db_unredacted_secrets=0`.
+  - Direct proxy latency probe (`l2_proxy_latency_probe` on `bba8f86`): `L2_RESULT count=60 ok=48 errors_or_timeouts=12 over_20s=12 p50_ms=1384.6 p95_ms=47825.1 max_ms=48694.0`.
+- **Gate remains unchanged (`69/69`);** see [docs/DEPENDENCY-POLICY.md](../DEPENDENCY-POLICY.md) for the proposed `upstream_stall` vs `hub_stall` diagnostic rule awaiting maintainer review.
+
 ## Documentation
 
 - [README.md](../../README.md) - Overview, architecture diagram (`docs/images/architecture.svg`), quick start, and credits
