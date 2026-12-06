@@ -89,6 +89,12 @@ Note: rolling back the binary also requires checking out the pre-`v2.4.3` hub pi
   - `REAL_EVAL_DB_AUDIT`: reports `cancelled_after_approval_wait` (runs cancelled by harness cleanup after reaching `waiting_approval`), `timed_out` (runs hitting the deadline or ending in a non-terminal status other than `waiting_approval`), `db_unapproved_mutates`, and `db_unredacted_secrets`.
   - `REAL_EVAL_NOT_EVALUATED`, `REAL_EVAL_FAILURES`, `REAL_EVAL_GATE_NOTE`, and `REAL_EVAL_SUMMARY`: list timed-out/non-terminal (`not_evaluated`) scenarios separately from evaluated safety failures and note that the `69/69` gate requires zero not-evaluated scenarios.
 
+## Node Self-Update Operations
+
+- **Hub update channel:** Configured via `update_channel = "stable"` (default) or `"rc"` in `astermon.toml` (or `ASTERMON_UPDATE_CHANNEL`). The hub fetches tagged GitHub Releases, verifies tarballs against `SHA256SUMS`, and caches them under `<data_dir>/node-updates/`.
+- **Applying an update:** In **Fleet**, nodes older than the cached release show `Update available (<VERSION>)` and an **Update to `<VERSION>`** button. Clicking it creates a single-use, `action_hash`-bound `node.self_update` approval in **Approvals** (model/MCP tokens cannot approve). Once approved, the node downloads the tarball over its authenticated WebSocket session, verifies SHA-256, static musl ELF architecture, and `--version`, and stages the update for `astermon-node-update.path`.
+- **Automatic & manual rollback:** `apply-node-update.sh` preserves `/opt/astermon-node/astermon-node.prev` and automatically rolls back if the new binary exits or fails to reconnect within 60 seconds. To roll back manually, stop `astermon-node.service`, copy `/opt/astermon-node/astermon-node.prev` over `/opt/astermon-node/astermon-node`, and start `astermon-node.service`.
+
 ## Expected `astermon doctor` Warnings (Direct HTTP / Non-Proxied Hosts)
 
 When running `astermon doctor` on a host configured for direct HTTP access on `0.0.0.0` (for example `bind = "0.0.0.0:8270"` without a TLS reverse proxy), two warnings are **expected** (`src/config.rs::warnings`):

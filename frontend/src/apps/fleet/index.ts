@@ -9,10 +9,13 @@ import {
   fetchFleetStatus,
   fetchNodeStatus,
   formatCountdown,
+  getLatestNodeUpdate,
   listOpsNodes,
+  requestNodeSelfUpdate,
   revokeOpsNode,
   type CreatedEnrollmentToken,
   type FleetSummaryRow,
+  type LatestNodeUpdateResponse,
   type NodeStatusReport,
   type OpsNode,
 } from "../ops/api";
@@ -52,9 +55,28 @@ export function buildNodeInstallCommand(opts: {
   return { kind: "release", version: rawVersion, command };
 }
 
+export function isSemverNewer(candidate: string, current: string): boolean {
+  const parse = (v: string): [number, number, number, number, number] | null => {
+    const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-rc(\d+))?$/.exec(v.trim());
+    if (!m) return null;
+    const rc = m[4] ? Number(m[4]) : 0;
+    return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] ? 0 : 1, rc];
+  };
+  const a = parse(candidate);
+  const b = parse(current);
+  if (!a || !b) return false;
+  for (let i = 0; i < 5; i += 1) {
+    const av = a[i] ?? 0;
+    const bv = b[i] ?? 0;
+    if (av !== bv) return av > bv;
+  }
+  return false;
+}
+
 class FleetView {
   private nodes: OpsNode[] = [];
   private summary: FleetSummaryRow[] = [];
+  private updateInfo: LatestNodeUpdateResponse | null = null;
   private selectedNodeId: string | null = null;
   private selectedReport: NodeStatusReport | null = null;
   private statusLoading = false;
@@ -134,13 +156,15 @@ class FleetView {
     this.errorMsg = null;
     this.renderList();
     try {
-      const [nodes, summary] = await Promise.all([
+      const [nodes, summary, updateInfo] = await Promise.all([
         listOpsNodes(this.ctx.api),
         fetchFleetStatus(this.ctx.api, forceRefresh).catch(() => [] as FleetSummaryRow[]),
+        getLatestNodeUpdate(this.ctx.api, forceRefresh).catch(() => null),
       ]);
       if (this.destroyed) return;
       this.nodes = nodes;
       this.summary = summary;
+      this.updateInfo = updateInfo;
       if (!this.selectedNodeId) {
         const firstOnline = nodes.find((n) => n.online && n.status !== "revoked") ?? nodes[0];
         if (firstOnline) this.selectedNodeId = firstOnline.id;
@@ -277,8 +301,12 @@ class FleetView {
       return;
     }
 
+    const latestVer = this.updateInfo?.release?.latestVersion ?? null;
     for (const node of this.nodes) {
       const stateLabel = node.status === "revoked" ? "revoked" : node.online ? "online" : "offline";
+      const updateAvailable =
+        node.status !== "revoked" &&
+        Boolean(latestVer && node.agentVersion && isSemverNewer(latestVer, node.agentVersion));
       const card = h(
         "article",
         { class: "ops-card" },
@@ -289,11 +317,13 @@ class FleetView {
           node.isLocal ? h("span", { class: "ops-pill" }, "local") : null,
           h("span", { class: "ops-muted" }, node.id),
           h("span", { class: `ops-pill ops-pill--${stateLabel}` }, stateLabel),
+          updateAvailable ? h("span", { class: "ops-pill ops-pill--warn" }, `Update available (${latestVer})`) : null,
         ),
         h(
           "div",
           { class: "ops-card-meta" },
           h("span", { class: "ops-muted" }, `Agent: ${node.agentVersion || "—"}`),
+          h("span", { class: "ops-muted" }, `Latest (${this.updateInfo?.channel || "stable"}): ${latestVer || "—"}`),
           h("span", { class: "ops-muted" }, `Tools: ${node.supportedTools.length}`),
           h("span", { class: "ops-muted" }, `Last seen: ${node.lastSeenAt ? formatDateTime(node.lastSeenAt) : "never"}`),
         ),
@@ -316,12 +346,27 @@ class FleetView {
             this.selectedNodeId = node.id;
             void this.loadNodeStatus(node.id, false);
           });
+          actions.append(inspectBtn);
+          if (updateAvailable && latestVer) {
+            const updBtn = h("button", { type: "button", class: "btn btn-sm btn-primary" }, `Update to ${latestVer}`);
+            updBtn.addEventListener("click", () => {
+              void requestNodeSelfUpdate(this.ctx.api, node.id, latestVer).then(
+                (res) => {
+                  this.ctx.toast.success(`Update approval ${res.approvalId} created; approve in Approvals to apply`);
+                },
+                (err) => {
+                  this.ctx.toast.error(err instanceof Error ? err.message : "Failed to request node update");
+                },
+              );
+            });
+            actions.append(updBtn);
+          }
           const revBtn = h("button", { type: "button", class: "btn btn-danger btn-sm" }, "Revoke");
           revBtn.addEventListener("click", () => {
             this.confirmRevokeId = node.id;
             this.renderList();
           });
-          actions.append(inspectBtn, revBtn);
+          actions.append(revBtn);
         }
         card.append(actions);
       }

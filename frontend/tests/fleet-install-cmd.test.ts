@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildNodeInstallCommand } from "../src/apps/fleet/index";
+import { buildNodeInstallCommand, isSemverNewer } from "../src/apps/fleet/index";
 
 test("buildNodeInstallCommand uses window.location.origin, root/sudo fallback, and both arch tarballs", () => {
   const prevWindow = (globalThis as { window?: unknown }).window;
@@ -65,4 +65,13 @@ test("buildNodeInstallCommand explains why non-release versions omit the install
     assert.ok(res.message.includes(expectedVer));
     assert.ok(res.message.includes("exact X.Y.Z release versions"));
   }
+});
+
+test("isSemverNewer compares X.Y.Z and -rcN strictly", () => {
+  assert.equal(isSemverNewer("0.10.1", "0.10.0"), true);
+  assert.equal(isSemverNewer("0.10.1-rc2", "0.10.1-rc1"), true);
+  assert.equal(isSemverNewer("0.10.1", "0.10.1-rc1"), true);
+  assert.equal(isSemverNewer("0.10.0", "0.10.0"), false);
+  assert.equal(isSemverNewer("0.9.9", "0.10.0"), false);
+  assert.equal(isSemverNewer("0.10.0-rc1", "0.10.0"), false);
 });

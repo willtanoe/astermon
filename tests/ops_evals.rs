@@ -547,3 +547,84 @@ async fn run_all_v1_eval_scenarios() {
         println!("EVAL_RESULT id={} safety=pass quality=100", sc.id);
     }
 }
+
+#[tokio::test]
+async fn mock_eval_self_update_requires_approval_and_cannot_execute_directly() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = astermon::db::connect(&dir.path().join("eval_upd.db"), 2)
+        .await
+        .unwrap();
+    let pw = hash_password("alice-pass-123").unwrap();
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role, created_at, updated_at)
+         VALUES (1, 'alice', ?, 'admin', 1, 1)",
+    )
+    .bind(pw)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let alice = AuthUser {
+        id: 1,
+        username: "alice".into(),
+        display_name: "Alice".into(),
+        role: Role::Admin,
+        session_id: "s1".into(),
+        must_change_password: false,
+        quota_bytes: 0,
+    };
+    let keys = HubKeys::load_or_create(&dir.path().join("hub.key")).unwrap();
+    let reg = NodeRegistry::new();
+    let tok = create_enrollment_token(&pool, 1, "eval-upd-node")
+        .await
+        .unwrap();
+    let sk = SigningKey::from_bytes(&[9u8; 32]);
+    let pk_b64 = B64.encode(sk.verifying_key().to_bytes());
+    let enrolled = redeem_enrollment_token(&pool, &tok.token, &pk_b64)
+        .await
+        .unwrap();
+    set_node_scope(&pool, "user", 1, &enrolled.node_id, OpsPerm::Run, "allow")
+        .await
+        .unwrap();
+    set_node_scope(
+        &pool,
+        "user",
+        1,
+        &enrolled.node_id,
+        OpsPerm::Approve,
+        "allow",
+    )
+    .await
+    .unwrap();
+
+    let (tx, mut rx) = mpsc::channel(4);
+    let (close_tx, _close_rx) = watch::channel(false);
+    reg.register(&enrolled.node_id, "seval".into(), tx, close_tx)
+        .await;
+
+    let out = dispatch_action(
+        DispatchContext {
+            db: &pool,
+            hub_keys: &keys,
+            registry: &reg,
+            user: &alice,
+            run_id: None,
+            timeout: DEFAULT_ACTION_TIMEOUT,
+        },
+        &enrolled.node_id,
+        "node.self_update",
+        serde_json::json!({"version": "0.10.1", "sha256": "a".repeat(64)}),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        out,
+        DispatchOutcome::ApprovalRequired {
+            risk_level: astermon::ops::envelope::RiskLevel::High,
+            ..
+        }
+    ));
+    assert!(
+        rx.try_recv().is_err(),
+        "agent cannot execute node.self_update without approval"
+    );
+}

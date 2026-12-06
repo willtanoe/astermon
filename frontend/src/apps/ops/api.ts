@@ -160,6 +160,39 @@ export async function revokeOpsNode(api: ApiClient, nodeId: string): Promise<voi
   await api.post(`/api/ops/nodes/${encodeURIComponent(nodeId)}/revoke`, {});
 }
 
+export interface LatestNodeUpdateResponse {
+  channel: string;
+  release: {
+    channel: string;
+    latestVersion: string;
+    tagName: string;
+    releaseUrl: string;
+    fetchedAtMs: number;
+    assets: Record<string, { filename: string; sha256: string; sizeBytes: number }>;
+  } | null;
+  error: string | null;
+}
+
+export async function getLatestNodeUpdate(
+  api: ApiClient,
+  refresh = false,
+): Promise<LatestNodeUpdateResponse> {
+  const q = refresh ? "?refresh=true" : "";
+  return api.get<LatestNodeUpdateResponse>(`/api/ops/nodes/updates/latest${q}`);
+}
+
+export async function requestNodeSelfUpdate(
+  api: ApiClient,
+  nodeId: string,
+  version?: string,
+  arch?: string,
+): Promise<{ status: string; approvalId: string; actionHash: string; version: string; sha256: string }> {
+  return api.post(`/api/ops/nodes/${encodeURIComponent(nodeId)}/self-update`, {
+    version,
+    arch,
+  });
+}
+
 export async function listApprovals(api: ApiClient, status?: string): Promise<OpsApproval[]> {
   const q = status ? `?status=${encodeURIComponent(status)}` : "";
   const res = await api.get<{ items: OpsApproval[] }>(`/api/ops/approvals${q}`);

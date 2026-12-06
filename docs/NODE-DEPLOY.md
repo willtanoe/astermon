@@ -136,3 +136,22 @@ The Astermon hub never runs `systemctl`, `journalctl`, `ss`, or firewall command
 
 - **Node agent (`astermon-node`):** Statically linked Linux binary (`x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`) with zero `GLIBC_` symbol dependencies; runs on any Linux host with `systemd`.
 - **Hub (`astermon`):** Dynamic Linux binary requiring `GLIBC_2.35+` on `x86_64` (Ubuntu 22.04+, AlmaLinux 10+; not AlmaLinux 9) and `GLIBC_2.39+` on `aarch64` (Ubuntu 24.04 ARM), enforced by CI.
+
+## 9. Safe Node Self-Updates and Rollback
+
+Node self-updates are **off by default** (`allow_self_update = false` in `/etc/astermon-node/policy.toml`).
+
+- **How to enable:** Pass `--enable-self-update` to `install-node.sh` during installation (or set `allow_self_update = true` in `/etc/astermon-node/policy.toml` and install `apply-node-update.sh`, `astermon-node-update.path`, and `astermon-node-update.service`).
+- **Trust model:**
+  - Only tagged GitHub Releases (`vX.Y.Z` or `vX.Y.Z-rcN` when `update_channel = "rc"` on the hub) are eligible; commits and `main` are never used.
+  - Nodes never contact GitHub. The hub downloads and verifies tarballs against `SHA256SUMS`, caches them, and streams the verified tarball over the node's authenticated WebSocket session only after an operator approves the `node.self_update` (`high` risk, single-use, `action_hash`-bound) request. Model/MCP run tokens can never approve.
+  - The node verifies the Ed25519 envelope signature against the pinned hub key, verifies `sha256`, checks static musl ELF architecture, and verifies `--version` is strictly newer than the running binary before staging.
+- **Privilege boundary:** Unprivileged `astermon-node` (`NoNewPrivileges=yes`, `ProtectSystem=strict`) only writes `/var/lib/astermon-node/staged/astermon-node` and `pending-update.json`. The root-owned `astermon-node-update.path` + `astermon-node-update.service` (`/opt/astermon-node/apply-node-update.sh`) backs up the current binary to `/opt/astermon-node/astermon-node.prev`, swaps atomically, restarts `astermon-node.service`, and automatically rolls back to `.prev` if the new binary crashes or fails to reconnect and authenticate within 60 seconds.
+- **Manual rollback:**
+
+  ```bash
+  sudo systemctl stop astermon-node.service
+  sudo cp -f /opt/astermon-node/astermon-node.prev /opt/astermon-node/astermon-node
+  sudo chmod 0755 /opt/astermon-node/astermon-node
+  sudo systemctl start astermon-node.service
+  ```

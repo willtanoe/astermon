@@ -37,7 +37,7 @@ function fixtureNames(dir: string): string[] {
 test("S3: shared JSON schemas and fixtures agree in TypeScript", () => {
   const ajv = new Ajv({ allErrors: true, strict: false });
   const targets = collectTargets();
-  assert.equal(targets.length, 20, "expected 3 core schemas + 17 v1 tool schemas");
+  assert.equal(targets.length, 21, "expected 3 core schemas + 18 tool schemas");
 
   const expected = targets.map(([name]) => name).sort();
   assert.deepEqual(fixtureNames(path.join(ROOT, "fixtures", "valid")), expected);

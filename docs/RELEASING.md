@@ -40,3 +40,11 @@ To commit, tag, and push in one step after all checks pass, pass `--push`:
 ```
 
 Pushing `v<VERSION>` triggers `.github/workflows/release.yml`, which builds `x86_64` and `aarch64` binaries/tarballs, generates build provenance attestations, publishes the GitHub Release, and verifies the published assets.
+
+## 4. Release Assets Required for Node Self-Updates
+
+For hub-managed `node.self_update` to discover, verify, and apply a release:
+
+- The release must be a non-draft GitHub Release tagged `v<VERSION>` (`X.Y.Z` for `stable`, or `X.Y.Z-rcN` for `rc`; commits and `main` are never accepted).
+- The release assets must include `SHA256SUMS` and `astermon-node-<VERSION>-linux-x86_64.tar.gz` / `astermon-node-<VERSION>-linux-aarch64.tar.gz`.
+- Each tarball must contain a static musl `astermon-node` binary whose `--version` output matches `<VERSION>` and is strictly higher than the node's running version.
