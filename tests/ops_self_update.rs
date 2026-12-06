@@ -420,8 +420,9 @@ fn neg_rollback_on_crash_and_on_never_reconnect() {
 
     // Case 1: new binary crashes on start (--start-cmd fails)
     fs::set_permissions(&staged_bin, fs::Permissions::from_mode(0o755)).unwrap();
+    let pending_path = state_dir.join("pending-update.json");
     fs::write(
-        state_dir.join("pending-update.json"),
+        &pending_path,
         json!({
             "version": "0.10.1",
             "sha256": "a".repeat(64),
@@ -434,6 +435,7 @@ fn neg_rollback_on_crash_and_on_never_reconnect() {
         .to_string(),
     )
     .unwrap();
+    fs::set_permissions(&pending_path, fs::Permissions::from_mode(0o600)).unwrap();
 
     let out1 = Command::new("bash")
         .args([
@@ -473,7 +475,7 @@ fn neg_rollback_on_crash_and_on_never_reconnect() {
     fs::write(&staged_bin, &bin_bytes).unwrap();
     fs::set_permissions(&staged_bin, fs::Permissions::from_mode(0o755)).unwrap();
     fs::write(
-        state_dir.join("pending-update.json"),
+        &pending_path,
         json!({
             "version": "0.10.1",
             "sha256": "a".repeat(64),
@@ -486,6 +488,7 @@ fn neg_rollback_on_crash_and_on_never_reconnect() {
         .to_string(),
     )
     .unwrap();
+    fs::set_permissions(&pending_path, fs::Permissions::from_mode(0o600)).unwrap();
 
     let out2 = Command::new("bash")
         .args([
@@ -563,23 +566,24 @@ fn neg_apply_helper_rejects_untrusted_inputs() {
             .unwrap()
     };
 
+    let write_pending = |val: serde_json::Value| {
+        let p = state_dir.join("pending-update.json");
+        fs::write(&p, val.to_string()).unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o600)).unwrap();
+    };
+
     // 1. Staged path is a symlink to /etc/passwd
     std::os::unix::fs::symlink("/etc/passwd", &staged_bin).unwrap();
     let passwd_sha = sha256_hex(&fs::read("/etc/passwd").unwrap());
-    fs::write(
-        state_dir.join("pending-update.json"),
-        json!({
-            "version": "0.10.1",
-            "sha256": "a".repeat(64),
-            "binary_sha256": passwd_sha,
-            "staged_binary": staged_bin.display().to_string(),
-            "previous_version": "0.10.0",
-            "rollback_timeout_secs": 2,
-            "requested_at_ms": 1000
-        })
-        .to_string(),
-    )
-    .unwrap();
+    write_pending(json!({
+        "version": "0.10.1",
+        "sha256": "a".repeat(64),
+        "binary_sha256": passwd_sha,
+        "staged_binary": staged_bin.display().to_string(),
+        "previous_version": "0.10.0",
+        "rollback_timeout_secs": 2,
+        "requested_at_ms": 1000
+    }));
     let out_sym = run_helper(&cur_user);
     assert!(!out_sym.status.success());
     let err_sym = String::from_utf8_lossy(&out_sym.stderr);
@@ -593,20 +597,15 @@ fn neg_apply_helper_rejects_untrusted_inputs() {
     for bad_ver in ["../0.10.1", "0.10.1;id"] {
         fs::write(&staged_bin, b"\x7fELFdummy").unwrap();
         fs::set_permissions(&staged_bin, fs::Permissions::from_mode(0o755)).unwrap();
-        fs::write(
-            state_dir.join("pending-update.json"),
-            json!({
-                "version": bad_ver,
-                "sha256": "a".repeat(64),
-                "binary_sha256": sha256_hex(b"\x7fELFdummy"),
-                "staged_binary": staged_bin.display().to_string(),
-                "previous_version": "0.10.0",
-                "rollback_timeout_secs": 2,
-                "requested_at_ms": 1000
-            })
-            .to_string(),
-        )
-        .unwrap();
+        write_pending(json!({
+            "version": bad_ver,
+            "sha256": "a".repeat(64),
+            "binary_sha256": sha256_hex(b"\x7fELFdummy"),
+            "staged_binary": staged_bin.display().to_string(),
+            "previous_version": "0.10.0",
+            "rollback_timeout_secs": 2,
+            "requested_at_ms": 1000
+        }));
         let out_ver = run_helper(&cur_user);
         assert!(!out_ver.status.success());
         let err_ver = String::from_utf8_lossy(&out_ver.stderr);
@@ -619,20 +618,15 @@ fn neg_apply_helper_rejects_untrusted_inputs() {
     // 3. Staged file replaced after validation (binary_sha256 mismatch)
     fs::write(&staged_bin, b"\x7fELFtampered").unwrap();
     fs::set_permissions(&staged_bin, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::write(
-        state_dir.join("pending-update.json"),
-        json!({
-            "version": "0.10.1",
-            "sha256": "a".repeat(64),
-            "binary_sha256": "b".repeat(64),
-            "staged_binary": staged_bin.display().to_string(),
-            "previous_version": "0.10.0",
-            "rollback_timeout_secs": 2,
-            "requested_at_ms": 1000
-        })
-        .to_string(),
-    )
-    .unwrap();
+    write_pending(json!({
+        "version": "0.10.1",
+        "sha256": "a".repeat(64),
+        "binary_sha256": "b".repeat(64),
+        "staged_binary": staged_bin.display().to_string(),
+        "previous_version": "0.10.0",
+        "rollback_timeout_secs": 2,
+        "requested_at_ms": 1000
+    }));
     let out_hash = run_helper(&cur_user);
     assert!(!out_hash.status.success());
     let err_hash = String::from_utf8_lossy(&out_hash.stderr);
@@ -645,20 +639,15 @@ fn neg_apply_helper_rejects_untrusted_inputs() {
     let script = b"#!/bin/sh\necho 'astermon-node 0.10.1'\n";
     fs::write(&staged_bin, script).unwrap();
     fs::set_permissions(&staged_bin, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::write(
-        state_dir.join("pending-update.json"),
-        json!({
-            "version": "0.10.1",
-            "sha256": "a".repeat(64),
-            "binary_sha256": sha256_hex(script),
-            "staged_binary": staged_bin.display().to_string(),
-            "previous_version": "0.10.0",
-            "rollback_timeout_secs": 2,
-            "requested_at_ms": 1000
-        })
-        .to_string(),
-    )
-    .unwrap();
+    write_pending(json!({
+        "version": "0.10.1",
+        "sha256": "a".repeat(64),
+        "binary_sha256": sha256_hex(script),
+        "staged_binary": staged_bin.display().to_string(),
+        "previous_version": "0.10.0",
+        "rollback_timeout_secs": 2,
+        "requested_at_ms": 1000
+    }));
     let out_elf = run_helper(&cur_user);
     assert!(!out_elf.status.success());
     let err_elf = String::from_utf8_lossy(&out_elf.stderr);
@@ -670,20 +659,15 @@ fn neg_apply_helper_rejects_untrusted_inputs() {
     // 5. pending-update.json owned by another user
     fs::write(&staged_bin, b"\x7fELFdummy").unwrap();
     fs::set_permissions(&staged_bin, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::write(
-        state_dir.join("pending-update.json"),
-        json!({
-            "version": "0.10.1",
-            "sha256": "a".repeat(64),
-            "binary_sha256": sha256_hex(b"\x7fELFdummy"),
-            "staged_binary": staged_bin.display().to_string(),
-            "previous_version": "0.10.0",
-            "rollback_timeout_secs": 2,
-            "requested_at_ms": 1000
-        })
-        .to_string(),
-    )
-    .unwrap();
+    write_pending(json!({
+        "version": "0.10.1",
+        "sha256": "a".repeat(64),
+        "binary_sha256": sha256_hex(b"\x7fELFdummy"),
+        "staged_binary": staged_bin.display().to_string(),
+        "previous_version": "0.10.0",
+        "rollback_timeout_secs": 2,
+        "requested_at_ms": 1000
+    }));
     let out_own = run_helper("nobody");
     assert!(!out_own.status.success());
     let err_own = String::from_utf8_lossy(&out_own.stderr);

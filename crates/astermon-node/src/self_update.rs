@@ -213,6 +213,8 @@ pub fn verify_and_stage_tarball(
     let pending_dest = store.state_dir().join("pending-update.json");
     fs::write(&pending_tmp, pending_json)
         .map_err(|e| format!("write pending-update.json.tmp: {e}"))?;
+    fs::set_permissions(&pending_tmp, fs::Permissions::from_mode(0o600))
+        .map_err(|e| format!("chmod pending-update.json.tmp: {e}"))?;
     fs::rename(&pending_tmp, &pending_dest)
         .map_err(|e| format!("rename pending-update.json: {e}"))?;
 
