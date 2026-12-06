@@ -38,6 +38,7 @@ pub struct AppState {
     pub run_tokens: crate::ops::mcp::RunTokenRegistry,
     pub approval_waiters: crate::ops::mcp::ApprovalWaiters,
     pub run_engine: crate::ops::run_engine::RunEngine,
+    pub node_updates: crate::ops::node_updates::NodeUpdateCache,
 }
 
 impl AppState {
@@ -102,6 +103,7 @@ impl AppState {
             run_tokens,
             approval_waiters,
             run_engine,
+            node_updates: crate::ops::node_updates::NodeUpdateCache::new(),
         };
         state.run_engine.recover_stale(&state).await?;
         let _ = crate::ops::nodes::sync_local_node_label(&state.db).await;

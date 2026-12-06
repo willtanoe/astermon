@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://astermon.local/schemas/tools/node.self_update.json",
+  "title": "node.self_update",
+  "description": "Stage and apply a signed, checksum-verified astermon-node release update.",
+  "x-tool-class": "mutate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "sha256"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 32,
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-rc[0-9]+)?$"
+    },
+    "sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[a-fA-F0-9]{64}$"
+    }
+  }
+}

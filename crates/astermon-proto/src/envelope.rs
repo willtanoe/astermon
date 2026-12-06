@@ -144,6 +144,11 @@ pub fn tool_spec(tool: &str) -> Option<ToolSpec> {
             class: ToolClass::Mutate,
             risk: RiskLevel::High,
         }),
+        "node.self_update" => Some(ToolSpec {
+            name: "node.self_update",
+            class: ToolClass::Mutate,
+            risk: RiskLevel::High,
+        }),
         _ => None,
     }
 }
@@ -151,7 +156,7 @@ pub fn tool_spec(tool: &str) -> Option<ToolSpec> {
 fn tool_validators() -> &'static HashMap<&'static str, Validator> {
     static VALIDATORS: OnceLock<HashMap<&'static str, Validator>> = OnceLock::new();
     VALIDATORS.get_or_init(|| {
-        let raw_schemas: [(&str, &str); 17] = [
+        let raw_schemas: [(&str, &str); 18] = [
             (
                 "node_overview",
                 include_str!("../../../schemas/tools/node_overview.json"),
@@ -219,6 +224,10 @@ fn tool_validators() -> &'static HashMap<&'static str, Validator> {
             (
                 "pm2_status",
                 include_str!("../../../schemas/tools/pm2_status.json"),
+            ),
+            (
+                "node.self_update",
+                include_str!("../../../schemas/tools/node.self_update.json"),
             ),
         ];
         let mut map = HashMap::new();

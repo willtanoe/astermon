@@ -9,6 +9,7 @@ pub mod fleet_status;
 pub mod hub_keys;
 pub mod llm_proxy;
 pub mod mcp;
+pub mod node_updates;
 pub mod nodes;
 pub mod prompt;
 pub mod push;

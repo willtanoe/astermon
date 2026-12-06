@@ -125,6 +125,36 @@ pub struct FileConfig {
     pub alert_webhook_url: Option<String>,
     pub llm_env_path: Option<PathBuf>,
     pub model_prices: Option<HashMap<String, ModelPrice>>,
+    /// Node release update channel: `"stable"` (default) or `"rc"`.
+    pub update_channel: Option<String>,
+    pub update_repo: Option<String>,
+    pub update_api_base: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Rc,
+}
+
+impl UpdateChannel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Rc => "rc",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, ConfigError> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "stable" | "" => Ok(Self::Stable),
+            "rc" => Ok(Self::Rc),
+            other => Err(ConfigError::Invalid(format!(
+                "invalid update_channel '{other}': expected 'stable' or 'rc'"
+            ))),
+        }
+    }
 }
 
 /// Fully resolved configuration.
@@ -147,6 +177,9 @@ pub struct Config {
     pub alert_webhook_url: Option<String>,
     pub llm_env_path: PathBuf,
     pub model_prices: HashMap<String, ModelPrice>,
+    pub update_channel: UpdateChannel,
+    pub update_repo: String,
+    pub update_api_base: String,
     /// Config file that was actually loaded, if any.
     pub loaded_from: Option<PathBuf>,
 }
@@ -354,6 +387,14 @@ impl Config {
             }
         }
 
+        let update_channel_raw = get_str(file.update_channel, "ASTERMON_UPDATE_CHANNEL")
+            .unwrap_or_else(|| "stable".into());
+        let update_channel = UpdateChannel::parse(&update_channel_raw)?;
+        let update_repo = get_str(file.update_repo, "ASTERMON_UPDATE_REPO")
+            .unwrap_or_else(|| "willtanoe/astermon".into());
+        let update_api_base = get_str(file.update_api_base, "ASTERMON_UPDATE_API_BASE")
+            .unwrap_or_else(|| "https://api.github.com".into());
+
         if data_dir.as_os_str().is_empty() {
             return Err(ConfigError::Invalid("data_dir must not be empty".into()));
         }
@@ -376,6 +417,9 @@ impl Config {
             alert_webhook_url,
             llm_env_path,
             model_prices,
+            update_channel,
+            update_repo,
+            update_api_base,
             loaded_from,
         })
     }
@@ -395,11 +439,19 @@ impl Config {
     pub fn ops_hub_key_path(&self) -> PathBuf {
         self.data_dir.join("ops_hub.key")
     }
+    pub fn node_updates_dir(&self) -> PathBuf {
+        self.data_dir.join("node-updates")
+    }
 
     /// Create all directories with restrictive permissions where possible.
     pub fn ensure_dirs(&self) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
-        for dir in [self.data_dir.clone(), self.backup_dir(), self.apps_dir()] {
+        for dir in [
+            self.data_dir.clone(),
+            self.backup_dir(),
+            self.apps_dir(),
+            self.node_updates_dir(),
+        ] {
             std::fs::create_dir_all(&dir)?;
         }
         let _ = std::fs::set_permissions(&self.data_dir, std::fs::Permissions::from_mode(0o750));

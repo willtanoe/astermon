@@ -47,6 +47,11 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/ops/local-node/disable", post(disable_local_node))
         .route("/api/ops/nodes/{id}/status", get(get_node_status))
+        .route("/api/ops/nodes/updates/latest", get(get_latest_node_update))
+        .route(
+            "/api/ops/nodes/{id}/self-update",
+            post(request_node_self_update),
+        )
         .route("/api/ops/fleet/status", get(get_fleet_status))
         .route("/api/ops/nodes/{id}/revoke", post(revoke_node))
         .route("/api/ops/approvals", get(list_approvals))
@@ -897,6 +902,144 @@ async fn test_model_settings(
 struct RefreshQuery {
     #[serde(default)]
     refresh: Option<u8>,
+}
+
+#[derive(Deserialize)]
+struct LatestUpdateQuery {
+    #[serde(default)]
+    refresh: Option<bool>,
+}
+
+async fn get_latest_node_update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    axum::extract::Query(q): axum::extract::Query<LatestUpdateQuery>,
+) -> AppResult<Json<Value>> {
+    let can_run = has_any_ops_permission(&state.db, &user, OpsPerm::Run).await?;
+    let can_manage = has_any_ops_permission(&state.db, &user, OpsPerm::NodesManage).await?;
+    if !can_run && !can_manage {
+        return Err(AppError::Forbidden(
+            "missing ops.run or ops.nodes.manage permission",
+        ));
+    }
+    let force = q.refresh.unwrap_or(false);
+    match state
+        .node_updates
+        .refresh_if_needed(&state.config, force)
+        .await
+    {
+        Ok(meta) => Ok(Json(json!({
+            "channel": state.config.update_channel.as_str(),
+            "release": meta,
+            "error": Value::Null,
+        }))),
+        Err(err) => Ok(Json(json!({
+            "channel": state.config.update_channel.as_str(),
+            "release": state.node_updates.get_cached_meta().await,
+            "error": err,
+        }))),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RequestNodeUpdateBody {
+    #[serde(default)]
+    version: Option<String>,
+    #[serde(default)]
+    arch: Option<String>,
+}
+
+async fn request_node_self_update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<RequestNodeUpdateBody>,
+) -> AppResult<Json<Value>> {
+    require_node_permission(&state.db, &user, &id, OpsPerm::NodesManage).await?;
+    let online_ids = state.node_registry.online_node_ids().await;
+    let node_list = nodes::list_nodes_for_user(&state.db, &user, &online_ids).await?;
+    let node = node_list
+        .into_iter()
+        .find(|n| n.id == id)
+        .ok_or(AppError::NotFound("node not found"))?;
+
+    let meta = state
+        .node_updates
+        .refresh_if_needed(&state.config, false)
+        .await
+        .map_err(|e| AppError::BadRequest(format!("release metadata unavailable: {e}")))?
+        .ok_or(AppError::NotFound(
+            "no matching release available on update channel",
+        ))?;
+
+    let target_ver = body
+        .version
+        .as_deref()
+        .unwrap_or(&meta.latest_version)
+        .trim()
+        .trim_start_matches('v')
+        .to_string();
+    if target_ver != meta.latest_version {
+        return Err(AppError::BadRequest(format!(
+            "requested version '{target_ver}' is not the cached release '{}'",
+            meta.latest_version
+        )));
+    }
+    let cur_ver = if node.agent_version.trim().is_empty() {
+        "0.0.0"
+    } else {
+        node.agent_version.as_str()
+    };
+    if !astermon_proto::protocol::is_semver_newer(&target_ver, cur_ver)
+        .map_err(AppError::BadRequest)?
+    {
+        return Err(AppError::BadRequest(format!(
+            "node is already at '{cur_ver}' (not older than '{target_ver}')"
+        )));
+    }
+
+    let arch = body.arch.as_deref().unwrap_or("x86_64").trim().to_string();
+    let asset = meta.assets.get(&arch).ok_or_else(|| {
+        AppError::BadRequest(format!("no release tarball cached for arch '{arch}'"))
+    })?;
+
+    let outcome = crate::ops::dispatch::dispatch_action(
+        crate::ops::dispatch::DispatchContext {
+            db: &state.db,
+            hub_keys: &state.hub_keys,
+            registry: &state.node_registry,
+            user: &user,
+            run_id: None,
+            timeout: crate::ops::dispatch::DEFAULT_ACTION_TIMEOUT,
+        },
+        &id,
+        "node.self_update",
+        json!({
+            "version": target_ver,
+            "sha256": asset.sha256,
+        }),
+    )
+    .await?;
+
+    match outcome {
+        crate::ops::dispatch::DispatchOutcome::ApprovalRequired {
+            approval_id,
+            action_hash,
+            risk_level,
+            ..
+        } => Ok(Json(json!({
+            "status": "approval_required",
+            "approvalId": approval_id,
+            "actionHash": action_hash,
+            "riskLevel": risk_level,
+            "version": target_ver,
+            "sha256": asset.sha256,
+        }))),
+        crate::ops::dispatch::DispatchOutcome::Executed { .. } => Err(AppError::Internal(
+            "node.self_update unexpectedly bypassed approval".into(),
+        )),
+    }
 }
 
 async fn get_node_status(

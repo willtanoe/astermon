@@ -490,6 +490,47 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                     tracing::warn!(node_id = %nid, action_id = %action_id, "dropped unsolicited or replayed action result");
                 }
             }
+            NodeInbound::RequestUpdateTarball {
+                action_id,
+                version,
+                arch,
+            } => {
+                let Some(ref _nid) = authed_node_id else {
+                    let _ = out_tx
+                        .send(HubOutbound::Error {
+                            code: "unauthenticated".into(),
+                            message: "authenticate before requesting update tarball".into(),
+                        })
+                        .await;
+                    break;
+                };
+                match crate::ops::node_updates::NodeUpdateCache::load_verified_tarball(
+                    &state.config,
+                    &version,
+                    &arch,
+                ) {
+                    Ok((sha256, bytes)) => {
+                        const CHUNK_BYTES: usize = 256 * 1024;
+                        let total_chunks = bytes.len().div_ceil(CHUNK_BYTES).max(1) as u32;
+                        for (idx, chunk) in bytes.chunks(CHUNK_BYTES).enumerate() {
+                            let _ = out_tx
+                                .send(HubOutbound::UpdateTarballChunk {
+                                    action_id: action_id.clone(),
+                                    index: idx as u32,
+                                    total_chunks,
+                                    sha256: sha256.clone(),
+                                    data_b64: B64.encode(chunk),
+                                })
+                                .await;
+                        }
+                    }
+                    Err(message) => {
+                        let _ = out_tx
+                            .send(HubOutbound::UpdateTarballError { action_id, message })
+                            .await;
+                    }
+                }
+            }
         }
     }
 

@@ -47,6 +47,11 @@ pub enum NodeInbound {
         #[serde(default)]
         duration_ms: Option<u64>,
     },
+    RequestUpdateTarball {
+        action_id: String,
+        version: String,
+        arch: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -76,6 +81,17 @@ pub enum HubOutbound {
     },
     Error {
         code: String,
+        message: String,
+    },
+    UpdateTarballChunk {
+        action_id: String,
+        index: u32,
+        total_chunks: u32,
+        sha256: String,
+        data_b64: String,
+    },
+    UpdateTarballError {
+        action_id: String,
         message: String,
     },
 }
@@ -131,6 +147,46 @@ pub fn verify_hub_pubkey_fingerprint(pubkey_b64: &str, expected: &str) -> Result
         ));
     }
     Ok(())
+}
+
+/// Parse a release version (`X.Y.Z` or `X.Y.Z-rcN` with `N >= 1`) into a comparable tuple.
+pub fn parse_release_semver(v: &str) -> Result<(u64, u64, u64, u8, u64), String> {
+    let trimmed = v.trim().strip_prefix('v').unwrap_or(v.trim());
+    let (core, rc_part) = match trimmed.split_once("-rc") {
+        Some((c, r)) => (c, Some(r)),
+        None => (trimmed, None),
+    };
+    let mut parts = core.split('.');
+    let maj: u64 = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| format!("invalid semver '{v}'"))?;
+    let min: u64 = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| format!("invalid semver '{v}'"))?;
+    let pat: u64 = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| format!("invalid semver '{v}'"))?;
+    if parts.next().is_some() {
+        return Err(format!("invalid semver '{v}'"));
+    }
+    if let Some(rc_s) = rc_part {
+        let rc_num: u64 = rc_s
+            .parse()
+            .ok()
+            .filter(|&n| n >= 1)
+            .ok_or_else(|| format!("invalid rc semver '{v}'"))?;
+        Ok((maj, min, pat, 0, rc_num))
+    } else {
+        Ok((maj, min, pat, 1, 0))
+    }
+}
+
+/// Returns `true` iff `candidate` is strictly newer than `current`.
+pub fn is_semver_newer(candidate: &str, current: &str) -> Result<bool, String> {
+    Ok(parse_release_semver(candidate)? > parse_release_semver(current)?)
 }
 
 #[cfg(test)]
