@@ -539,10 +539,15 @@ pre {
 .win-body {
   container: win / inline-size;
   flex: 1;
+  min-height: 0;
   overflow: auto;
   position: relative;
   display: flex;
   flex-direction: column;
+}
+
+.win-body:focus {
+  outline: none;
 }
 
 .win-resize {

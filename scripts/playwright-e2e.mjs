@@ -422,6 +422,103 @@ async function main() {
       { timeout: 15000 },
     );
 
+    // Window scrolling at small window sizes (Fleet + Audit)
+    await openApp("fleet");
+    await page.waitForSelector(".ops-fleet-app .ops-fleet-status .ops-card", { timeout: 10000 });
+    await page.evaluate(() => {
+      const fleetWin = document.querySelector(".ops-fleet-app")?.closest(".window");
+      if (fleetWin instanceof HTMLElement) {
+        fleetWin.style.left = "16px";
+        fleetWin.style.top = "16px";
+        fleetWin.style.width = "750px";
+        fleetWin.style.height = "520px";
+      }
+    });
+    const fleetInitial = await page.evaluate(() => {
+      const el = document.querySelector(".ops-fleet-app");
+      return el ? { scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, scrollTop: el.scrollTop } : null;
+    });
+    assert.ok(fleetInitial, "Fleet window body must exist");
+    assert.ok(
+      fleetInitial.scrollHeight > fleetInitial.clientHeight,
+      `Fleet content must overflow at 750x520 (scrollHeight=${fleetInitial.scrollHeight}, clientHeight=${fleetInitial.clientHeight})`,
+    );
+    const fleetBox = await page.locator(".ops-fleet-app").boundingBox();
+    assert.ok(fleetBox, "Fleet bounding box must exist");
+    await page.mouse.move(fleetBox.x + fleetBox.width / 2, fleetBox.y + fleetBox.height / 2);
+    await page.mouse.wheel(0, 400);
+    await page.waitForFunction(() => {
+      const el = document.querySelector(".ops-fleet-app");
+      return el && el.scrollTop > 0;
+    }, null, { timeout: 5000 });
+
+    // Keyboard scroll after clicking inside the detail area reaches the bottom section
+    await page.evaluate(() => {
+      const el = document.querySelector(".ops-fleet-app");
+      if (el) el.scrollTop = 0;
+    });
+    await page.click(".ops-fleet-app .ops-fleet-status");
+    await page.keyboard.press("End");
+    await page.waitForFunction(() => {
+      const el = document.querySelector(".ops-fleet-app");
+      if (!el || el.scrollTop <= 0) return false;
+      const cards = el.querySelectorAll(".ops-cards .ops-card");
+      const last = cards[cards.length - 1] || el.lastElementChild;
+      if (!last) return false;
+      const r = last.getBoundingClientRect();
+      const wr = el.getBoundingClientRect();
+      return r.bottom <= wr.bottom + 2 && r.top >= wr.top - 2;
+    }, null, { timeout: 5000 });
+
+    // Verify a second window (Audit) also avoids overflow:hidden on .win-body and scrolls at small size (750x220)
+    await openApp("audit");
+    await page.waitForSelector(".ops-audit-app table tbody tr", { timeout: 10000 });
+    await page.evaluate(() => {
+      const auditWin = document.querySelector(".ops-audit-app")?.closest(".window");
+      if (auditWin instanceof HTMLElement) {
+        auditWin.style.left = "24px";
+        auditWin.style.top = "24px";
+        auditWin.style.width = "750px";
+        auditWin.style.height = "220px";
+      }
+    });
+    const auditInitial = await page.evaluate(() => {
+      const body = document.querySelector(".ops-audit-app");
+      const wrap = document.querySelector(".ops-audit-app .ops-table-wrap");
+      const cs = body ? getComputedStyle(body) : null;
+      return body && wrap
+        ? {
+            overflowY: cs?.overflowY,
+            scrollHeight: wrap.scrollHeight,
+            clientHeight: wrap.clientHeight,
+          }
+        : null;
+    });
+    assert.ok(auditInitial, "Audit window body and table wrap must exist");
+    assert.notEqual(auditInitial.overflowY, "hidden", "Audit .win-body must not clip with overflow: hidden");
+    assert.ok(
+      auditInitial.scrollHeight > auditInitial.clientHeight,
+      `Audit table wrap must overflow at 750x220 (scrollHeight=${auditInitial.scrollHeight}, clientHeight=${auditInitial.clientHeight})`,
+    );
+    const auditBox = await page.locator(".ops-audit-app .ops-table-wrap").boundingBox();
+    assert.ok(auditBox, "Audit table wrap bounding box must exist");
+    await page.mouse.move(auditBox.x + auditBox.width / 2, auditBox.y + auditBox.height / 2);
+    await page.mouse.wheel(0, 200);
+    await page.waitForFunction(() => {
+      const wrap = document.querySelector(".ops-audit-app .ops-table-wrap");
+      return wrap && wrap.scrollTop > 0;
+    }, null, { timeout: 5000 });
+    await page.evaluate(() => {
+      const wrap = document.querySelector(".ops-audit-app .ops-table-wrap");
+      if (wrap) wrap.scrollTop = 0;
+    });
+    await page.click(".ops-audit-app .ops-table-wrap");
+    await page.keyboard.press("PageDown");
+    await page.waitForFunction(() => {
+      const wrap = document.querySelector(".ops-audit-app .ops-table-wrap");
+      return wrap && wrap.scrollTop > 0;
+    }, null, { timeout: 5000 });
+
     console.log("PLAYWRIGHT E2E ALL ASSERTIONS PASSED");
   } catch (err) {
     console.error("[pw] HUB LOGS TAIL:\n" + hubLog.slice(-2000));

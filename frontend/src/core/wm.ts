@@ -179,7 +179,7 @@ export class WindowManager {
       ),
     );
 
-    const contentEl = h("div", { class: "win-body" });
+    const contentEl = h("div", { class: "win-body", tabIndex: -1 });
     el.appendChild(titlebar);
     el.appendChild(contentEl);
     for (const dir of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {

@@ -5,9 +5,18 @@
   flex-direction: column;
   gap: 10px;
   padding: 12px;
-  height: 100%;
+  min-height: 0;
   box-sizing: border-box;
-  overflow: hidden;
+  overflow: auto;
+}
+
+.ops-fleet-app > * {
+  flex-shrink: 0;
+}
+
+.ops-fleet-app .ops-cards {
+  flex: 0 0 auto;
+  overflow: visible;
 }
 
 .ops-toolbar {
