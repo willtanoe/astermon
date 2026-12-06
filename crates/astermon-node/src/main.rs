@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use astermon_node::{
-    client::{enroll, run_daemon},
+    client::{enroll_with_fingerprint, run_daemon},
     state::NodeStateStore,
 };
 use clap::{Parser, Subcommand};
@@ -31,6 +31,8 @@ enum Commands {
         token_file: Option<PathBuf>,
         #[arg(long, default_value = "/var/lib/astermon-node")]
         state_dir: PathBuf,
+        #[arg(long)]
+        hub_fingerprint: Option<String>,
     },
     /// Run the outbound-only WSS node daemon.
     Run {
@@ -57,6 +59,7 @@ async fn main() {
             token,
             token_file,
             state_dir,
+            hub_fingerprint,
         } => {
             let tok = if let Some(path) = token_file {
                 match std::fs::read_to_string(&path) {
@@ -73,7 +76,8 @@ async fn main() {
                 std::process::exit(1);
             };
             let store = NodeStateStore::new(state_dir);
-            match enroll(&hub_url, &tok, &store).await {
+            match enroll_with_fingerprint(&hub_url, &tok, hub_fingerprint.as_deref(), &store).await
+            {
                 Ok(id) => {
                     println!("enrolled node_id={} label={}", id.node_id, id.label);
                 }

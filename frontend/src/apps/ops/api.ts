@@ -21,6 +21,7 @@ export interface CreatedEnrollmentToken {
   token: string;
   label: string;
   expiresAt: number;
+  hubFingerprint?: string;
 }
 
 export interface OpsApproval {

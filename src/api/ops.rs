@@ -114,7 +114,13 @@ async fn create_enrollment_token(
         });
     }
     let created = nodes::create_enrollment_token(&state.db, user.id, &req.label).await?;
-    Ok(Json(json!(created)))
+    let hub_fp = astermon_proto::protocol::hub_pubkey_fingerprint(&state.hub_keys.pubkey_b64())
+        .map_err(|e| AppError::Internal(format!("hub pubkey fingerprint error: {e}")))?;
+    let mut val = json!(created);
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert("hubFingerprint".to_string(), json!(hub_fp));
+    }
+    Ok(Json(val))
 }
 
 async fn list_nodes(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {

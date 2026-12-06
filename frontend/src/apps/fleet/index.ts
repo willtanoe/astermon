@@ -26,6 +26,7 @@ export function buildNodeInstallCommand(opts: {
   version: string;
   hubUrl?: string;
   token?: string;
+  hubFingerprint?: string;
 }): NodeInstallCommandResult {
   const reported = (opts.version || "").trim();
   const rawVersion = reported.replace(/^v/, "");
@@ -43,10 +44,11 @@ export function buildNodeInstallCommand(opts: {
   const tokenStep = opts.token
     ? `printf '%s\\n' '${opts.token}'`
     : `read -rsp "Enrollment token: " tok; echo; printf '%s\\n' "$tok"`;
+  const fpArg = opts.hubFingerprint ? ` --hub-fingerprint '${opts.hubFingerprint}'` : "";
   const rootHelper =
     `run_as_root() { if [ "$(id -u)" -eq 0 ]; then "$@"; elif command -v sudo >/dev/null 2>&1; then sudo "$@"; else echo "Root privileges or sudo are required to install astermon-node." >&2; return 1; fi; }`;
   const command =
-    `( set -euo pipefail; arch=$(uname -m); ver="${rawVersion}"; pkg="astermon-node-\${ver}-linux-\${arch}.tar.gz"; base="https://github.com/willtanoe/astermon/releases/download/v\${ver}"; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; curl -fsSL "\${base}/\${pkg}" -o "$tmp/\${pkg}"; curl -fsSL "\${base}/SHA256SUMS" -o "$tmp/SHA256SUMS"; (cd "$tmp" && sha256sum --check --ignore-missing --strict SHA256SUMS); pkg_sha=$(awk -v p="$pkg" '$2==p {print $1}' "$tmp/SHA256SUMS"); tar -xzf "$tmp/\${pkg}" -C "$tmp" --strip-components=1 --wildcards "*/install-node.sh"; ${rootHelper}; ${tokenStep} | run_as_root bash "$tmp/install-node.sh" --hub-url "${resolvedHubUrl}" --tarball "$tmp/\${pkg}" --sha256 "$pkg_sha" --token-stdin )`;
+    `( set -euo pipefail; arch=$(uname -m); ver="${rawVersion}"; pkg="astermon-node-\${ver}-linux-\${arch}.tar.gz"; base="https://github.com/willtanoe/astermon/releases/download/v\${ver}"; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; curl -fsSL "\${base}/\${pkg}" -o "$tmp/\${pkg}"; curl -fsSL "\${base}/SHA256SUMS" -o "$tmp/SHA256SUMS"; (cd "$tmp" && sha256sum --check --ignore-missing --strict SHA256SUMS); pkg_sha=$(awk -v p="$pkg" '$2==p {print $1}' "$tmp/SHA256SUMS"); tar -xzf "$tmp/\${pkg}" -C "$tmp" --strip-components=1 --wildcards "*/install-node.sh"; ${rootHelper}; ${tokenStep} | run_as_root bash "$tmp/install-node.sh" --hub-url "${resolvedHubUrl}"${fpArg} --tarball "$tmp/\${pkg}" --sha256 "$pkg_sha" --token-stdin )`;
   return { kind: "release", version: rawVersion, command };
 }
 
@@ -186,6 +188,7 @@ class FleetView {
     const cmdResult = buildNodeInstallCommand({
       version: this.ctx.store.get().version || "",
       token: tok.token,
+      hubFingerprint: tok.hubFingerprint,
     });
     const copyBtn = h("button", { type: "button", class: "btn btn-sm" }, "Copy Token");
     copyBtn.addEventListener("click", () => {
@@ -208,6 +211,11 @@ class FleetView {
       ),
       h("code", { class: "ops-code" }, tok.token),
     );
+    if (tok.hubFingerprint) {
+      this.tokenBox.append(
+        h("div", { class: "ops-muted" }, "Hub key fingerprint: ", h("code", { class: "ops-code" }, tok.hubFingerprint)),
+      );
+    }
     if (cmdResult.kind === "release") {
       const copyCmdBtn = h(
         "button",

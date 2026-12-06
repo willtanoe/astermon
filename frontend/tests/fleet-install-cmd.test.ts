@@ -32,10 +32,19 @@ test("buildNodeInstallCommand uses window.location.origin, root/sudo fallback, a
       assert.equal(resolvedPkg, `astermon-node-0.10.0-linux-${arch}.tar.gz`);
     }
 
-    const withToken = buildNodeInstallCommand({ version: "0.10.0", token: "enr_sample_tok" });
+    const withToken = buildNodeInstallCommand({
+      version: "0.10.0",
+      token: "enr_sample_tok",
+      hubFingerprint: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    });
     assert.equal(withToken.kind, "release");
     if (withToken.kind === "release") {
       assert.ok(withToken.command.includes("printf '%s\\n' 'enr_sample_tok'"));
+      assert.ok(
+        withToken.command.includes(
+          "--hub-fingerprint 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'",
+        ),
+      );
       assert.ok(!withToken.command.includes("read -rsp"));
     }
   } finally {

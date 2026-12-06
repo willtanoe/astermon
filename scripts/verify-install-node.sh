@@ -206,4 +206,37 @@ nodes_after=$(curl -fsS -b "$work/ck" "http://127.0.0.1:${PORT}/api/ops/nodes" |
 test "$nodes_before" = "$nodes_after"
 echo "hub_nodes_unchanged: before=$nodes_before after=$nodes_after"
 
-echo "install-node.sh verified on $tb_base + tampered 1-byte failure path"
+tok_fp=$(curl -fsS -b "$work/ck" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+  -d '{"label":"ci-bad-fp"}' "http://127.0.0.1:${PORT}/api/ops/enrollment-tokens" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+wrong_fp="sha256:0000000000000000000000000000000000000000000000000000000000000000"
+set +e
+fp_err=$(printf '%s\n' "$tok_fp" | run_as_root bash deploy/install-node.sh \
+  --hub-url "http://127.0.0.1:${PORT}" \
+  --tarball "$TARBALL" \
+  --sha256 "$want_sha" \
+  --hub-fingerprint "$wrong_fp" \
+  --token-stdin \
+  --skip-service \
+  --user "$(id -un)" \
+  --install-dir "$work/fp-opt" \
+  --config-dir "$work/fp-etc" \
+  --state-dir "$work/fp-var" \
+  --unit-dir "$work/fp-unit" 2>&1)
+fp_rc=$?
+set -e
+echo "bad_fingerprint_exit_code=$fp_rc"
+if [[ "$fp_rc" -eq 0 ]]; then
+  echo "ERROR: install-node.sh must fail on mismatched --hub-fingerprint" >&2
+  exit 1
+fi
+if ! printf '%s\n' "$fp_err" | grep -q 'fingerprint mismatch'; then
+  echo "ERROR: unexpected fingerprint mismatch output: $fp_err" >&2
+  exit 1
+fi
+test ! -e "$work/fp-opt"
+test ! -e "$work/fp-etc"
+test ! -e "$work/fp-var"
+test ! -e "$work/fp-unit"
+
+echo "install-node.sh verified on $tb_base + tampered 1-byte + mismatched fingerprint failure paths"

@@ -15,7 +15,7 @@ use astermon::{
     state::AppState,
 };
 use astermon_node::{
-    client::{enroll, run_daemon},
+    client::{enroll, enroll_with_fingerprint, run_daemon},
     state::NodeStateStore,
 };
 use serde_json::{json, Value};
@@ -235,4 +235,48 @@ allowed_units = ["nginx.service"]
     assert!(daemon_res.is_ok());
     assert!(!state.node_registry.is_online(&node_id).await);
     assert!(!store.is_enrolled());
+}
+
+#[tokio::test]
+async fn enroll_with_mismatched_hub_fingerprint_refuses_and_writes_no_identity() {
+    let (addr, state, _dir) = spawn_hub().await;
+    let pw = hash_password("alice-pass-123").unwrap();
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role, created_at, updated_at)
+         VALUES (1, 'alice', ?, 'admin', 1, 1)",
+    )
+    .bind(pw)
+    .execute(&state.db)
+    .await
+    .unwrap();
+    let hub_url = format!("http://{addr}");
+
+    let tok_bad = nodes::create_enrollment_token(&state.db, 1, "bad-fp-node")
+        .await
+        .unwrap();
+    let bad_dir = tempfile::tempdir().unwrap();
+    let bad_store = NodeStateStore::new(bad_dir.path());
+    let wrong_fp = format!("sha256:{}", "0".repeat(64));
+    let err = enroll_with_fingerprint(&hub_url, &tok_bad.token, Some(&wrong_fp), &bad_store)
+        .await
+        .unwrap_err();
+    assert!(
+        err.contains("fingerprint mismatch"),
+        "expected fingerprint mismatch error, got: {err}"
+    );
+    assert!(!bad_store.is_enrolled());
+    assert!(!bad_dir.path().join("identity.json").exists());
+
+    let tok_ok = nodes::create_enrollment_token(&state.db, 1, "good-fp-node")
+        .await
+        .unwrap();
+    let good_dir = tempfile::tempdir().unwrap();
+    let good_store = NodeStateStore::new(good_dir.path());
+    let good_fp =
+        astermon_proto::protocol::hub_pubkey_fingerprint(&state.hub_keys.pubkey_b64()).unwrap();
+    let identity = enroll_with_fingerprint(&hub_url, &tok_ok.token, Some(&good_fp), &good_store)
+        .await
+        .unwrap();
+    assert_eq!(identity.label, "good-fp-node");
+    assert!(good_store.is_enrolled());
 }

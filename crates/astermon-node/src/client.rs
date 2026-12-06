@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use astermon_proto::{
     envelope::ActionEnvelope,
-    protocol::{auth_challenge_message, HubOutbound, NodeInbound},
+    protocol::{auth_challenge_message, verify_hub_pubkey_fingerprint, HubOutbound, NodeInbound},
 };
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use ed25519_dalek::{Signer, SigningKey};
@@ -50,11 +50,23 @@ pub async fn enroll(
     token: &str,
     store: &NodeStateStore,
 ) -> Result<NodeIdentity, String> {
+    enroll_with_fingerprint(hub_url, token, None, store).await
+}
+
+pub async fn enroll_with_fingerprint(
+    hub_url: &str,
+    token: &str,
+    hub_fingerprint: Option<&str>,
+    store: &NodeStateStore,
+) -> Result<NodeIdentity, String> {
+    let ws_url = normalize_ws_url(hub_url);
+    if hub_fingerprint.is_none() && ws_url.starts_with("ws://") {
+        warn!("enrolling over plaintext ws:// without --hub-fingerprint; hub public key will be trusted on first use (TOFU)");
+    }
     let sk = store
         .load_or_create_signing_key()
         .map_err(|e| e.to_string())?;
     let pubkey_b64 = B64.encode(sk.verifying_key().to_bytes());
-    let ws_url = normalize_ws_url(hub_url);
 
     let (mut ws, _) = connect_async(&ws_url)
         .await
@@ -81,6 +93,13 @@ pub async fn enroll(
                         hub_pubkey_b64,
                     } => {
                         let _ = decode_hub_pubkey(&hub_pubkey_b64).map_err(|e| e.to_string())?;
+                        if let Some(expected) = hub_fingerprint {
+                            if let Err(e) = verify_hub_pubkey_fingerprint(&hub_pubkey_b64, expected)
+                            {
+                                let _ = ws.close(None).await;
+                                return Err(e);
+                            }
+                        }
                         let identity = NodeIdentity {
                             node_id,
                             label,

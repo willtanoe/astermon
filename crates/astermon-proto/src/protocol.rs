@@ -91,3 +91,63 @@ pub struct ActionResultPayload {
     pub error: Option<String>,
     pub duration_ms: Option<u64>,
 }
+
+/// Compute the canonical SHA-256 fingerprint (`sha256:<64-lowercase-hex>`) of a base64-encoded
+/// 32-byte Ed25519 hub verifying key.
+pub fn hub_pubkey_fingerprint(pubkey_b64: &str) -> Result<String, String> {
+    use base64::Engine as _;
+    use sha2::Digest as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(pubkey_b64.trim())
+        .map_err(|e| format!("invalid hub_pubkey_b64: {e}"))?;
+    if bytes.len() != 32 {
+        return Err(format!(
+            "invalid hub_pubkey_b64 length: expected 32 bytes, got {}",
+            bytes.len()
+        ));
+    }
+    let digest = sha2::Sha256::digest(&bytes);
+    Ok(format!("sha256:{}", hex::encode(digest)))
+}
+
+/// Verify a base64-encoded Ed25519 hub verifying key against an expected fingerprint
+/// (`sha256:<64-hex>` or bare `<64-hex>`, case-insensitive).
+pub fn verify_hub_pubkey_fingerprint(pubkey_b64: &str, expected: &str) -> Result<(), String> {
+    let trimmed = expected.trim();
+    let hex_part = trimmed
+        .strip_prefix("sha256:")
+        .or_else(|| trimmed.strip_prefix("SHA256:"))
+        .unwrap_or(trimmed);
+    if hex_part.len() != 64 || !hex_part.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!(
+            "invalid hub fingerprint '{trimmed}': expected sha256:<64-hex>"
+        ));
+    }
+    let normalized_expected = format!("sha256:{}", hex_part.to_ascii_lowercase());
+    let actual = hub_pubkey_fingerprint(pubkey_b64)?;
+    if actual != normalized_expected {
+        return Err(format!(
+            "hub public key fingerprint mismatch: expected {normalized_expected}, got {actual}"
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fingerprint_computes_and_verifies_case_insensitively() {
+        let pk = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+        let fp = hub_pubkey_fingerprint(pk).unwrap();
+        assert!(fp.starts_with("sha256:"));
+        assert_eq!(fp.len(), 7 + 64);
+        verify_hub_pubkey_fingerprint(pk, &fp).unwrap();
+        verify_hub_pubkey_fingerprint(pk, &fp.strip_prefix("sha256:").unwrap().to_uppercase())
+            .unwrap();
+        let wrong = format!("sha256:{}", "0".repeat(64));
+        let err = verify_hub_pubkey_fingerprint(pk, &wrong).unwrap_err();
+        assert!(err.contains("mismatch"), "unexpected err: {err}");
+    }
+}

@@ -2,6 +2,7 @@
 set -euo pipefail
 
 HUB_URL=""
+HUB_FINGERPRINT=""
 TOKEN="${ASTERMON_ENROLL_TOKEN:-}"
 TOKEN_FILE=""
 TOKEN_STDIN=0
@@ -18,7 +19,7 @@ SERVICE_NAME="astermon-node"
 
 usage() {
   cat <<'EOF'
-Usage: install-node.sh --hub-url <URL> --tarball <PATH> [--token-stdin | --token-file <PATH> | --token <TOKEN>] [--sha256 <HEX>] [--skip-checksum] [--skip-service]
+Usage: install-node.sh --hub-url <URL> --tarball <PATH> [--token-stdin | --token-file <PATH> | --token <TOKEN>] [--sha256 <HEX>] [--hub-fingerprint <SHA256>] [--skip-checksum] [--skip-service]
                        [--user <USER>] [--install-dir <DIR>] [--config-dir <DIR>] [--state-dir <DIR>]
                        [--unit-dir <DIR>] [--service-name <NAME>]
 
@@ -33,6 +34,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --hub-url)
       HUB_URL="${2:?missing value for --hub-url}"
+      shift 2
+      ;;
+    --hub-fingerprint)
+      HUB_FINGERPRINT="${2:?missing value for --hub-fingerprint}"
       shift 2
       ;;
     --token)
@@ -151,6 +156,7 @@ if ! id -u "$NODE_USER" >/dev/null 2>&1; then
 fi
 
 TMP_DIR="$(mktemp -d)"
+chmod 0755 "$TMP_DIR"
 cleanup() {
   rm -rf "$TMP_DIR"
 }
@@ -162,14 +168,14 @@ if [[ -z "$SRC_DIR" ]]; then
   SRC_DIR="$TMP_DIR"
 fi
 
-install -d -m 0755 "$INSTALL_DIR"
-install -m 0755 "$SRC_DIR/astermon-node" "$INSTALL_DIR/astermon-node"
-
-install -d -m 0755 "$CONFIG_DIR"
-if [[ ! -f "$CONFIG_DIR/policy.toml" ]]; then
-  install -m 0644 "$SRC_DIR/policy.toml.example" "$CONFIG_DIR/policy.toml"
+if [[ -z "$HUB_FINGERPRINT" && "$HUB_URL" == http://* ]]; then
+  echo "WARNING: enrolling over plaintext http:// without --hub-fingerprint; hub public key will be trusted on first use (TOFU)." >&2
 fi
 
+STATE_DIR_CREATED=0
+if [[ ! -d "$STATE_DIR" ]]; then
+  STATE_DIR_CREATED=1
+fi
 install -d -m 0700 -o "$NODE_USER" -g "$NODE_USER" "$STATE_DIR"
 
 if [[ ! -f "$STATE_DIR/identity.json" ]]; then
@@ -182,10 +188,28 @@ if [[ ! -f "$STATE_DIR/identity.json" ]]; then
   fi
   chown "$NODE_USER:$NODE_USER" "$TOK_TMP"
   chmod 0600 "$TOK_TMP"
-  su -s /bin/sh "$NODE_USER" -c "$(printf '%q' "$INSTALL_DIR/astermon-node") enroll --hub-url $(printf '%q' "$HUB_URL") --token-file $(printf '%q' "$TOK_TMP") --state-dir $(printf '%q' "$STATE_DIR")"
+  enroll_cmd="$(printf '%q' "$SRC_DIR/astermon-node") enroll --hub-url $(printf '%q' "$HUB_URL") --token-file $(printf '%q' "$TOK_TMP") --state-dir $(printf '%q' "$STATE_DIR")"
+  if [[ -n "$HUB_FINGERPRINT" ]]; then
+    enroll_cmd+=" --hub-fingerprint $(printf '%q' "$HUB_FINGERPRINT")"
+  fi
+  if ! su -s /bin/sh "$NODE_USER" -c "$enroll_cmd"; then
+    shred -u "$TOK_TMP" 2>/dev/null || rm -f "$TOK_TMP"
+    if [[ $STATE_DIR_CREATED -eq 1 ]]; then
+      rm -rf "$STATE_DIR"
+    fi
+    exit 1
+  fi
   shred -u "$TOK_TMP" 2>/dev/null || rm -f "$TOK_TMP"
 else
   echo "Existing identity found at $STATE_DIR/identity.json; skipping re-enrollment"
+fi
+
+install -d -m 0755 "$INSTALL_DIR"
+install -m 0755 "$SRC_DIR/astermon-node" "$INSTALL_DIR/astermon-node"
+
+install -d -m 0755 "$CONFIG_DIR"
+if [[ ! -f "$CONFIG_DIR/policy.toml" ]]; then
+  install -m 0644 "$SRC_DIR/policy.toml.example" "$CONFIG_DIR/policy.toml"
 fi
 
 install -d -m 0755 "$UNIT_DIR"
