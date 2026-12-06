@@ -1011,11 +1011,8 @@ async fn request_node_self_update(
             "node is already at '{cur_ver}' (not older than '{target_ver}')"
         )));
     }
-    crate::ops::node_updates::check_hub_node_compatibility(
-        env!("CARGO_PKG_VERSION"),
-        &target_ver,
-    )
-    .map_err(AppError::BadRequest)?;
+    crate::ops::node_updates::check_hub_node_compatibility(env!("CARGO_PKG_VERSION"), &target_ver)
+        .map_err(AppError::BadRequest)?;
 
     let arch = body.arch.as_deref().unwrap_or("x86_64").trim().to_string();
     let asset = meta.assets.get(&arch).ok_or_else(|| {
@@ -1157,8 +1154,7 @@ static ROLLOUT_STATE: std::sync::OnceLock<
     tokio::sync::Mutex<Option<crate::ops::node_updates::RolloutState>>,
 > = std::sync::OnceLock::new();
 
-fn rollout_store(
-) -> &'static tokio::sync::Mutex<Option<crate::ops::node_updates::RolloutState>> {
+fn rollout_store() -> &'static tokio::sync::Mutex<Option<crate::ops::node_updates::RolloutState>> {
     ROLLOUT_STATE.get_or_init(|| tokio::sync::Mutex::new(None))
 }
 
@@ -1287,8 +1283,9 @@ async fn start_update_rollout(
         items,
     };
     *rollout_store().lock().await = Some(rollout.clone());
-    state
-        .events
-        .publish("ops.rollout", json!({ "rolloutId": rollout.id, "status": rollout.status }));
+    state.events.publish(
+        "ops.rollout",
+        json!({ "rolloutId": rollout.id, "status": rollout.status }),
+    );
     Ok(Json(json!({ "rollout": rollout })))
 }
