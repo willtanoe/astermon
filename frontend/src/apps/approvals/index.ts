@@ -4,6 +4,7 @@
 import { ApiError } from "../../core/api";
 import type { AppContext, AppDefinition } from "../../core/app";
 import { clear, h } from "../../core/dom";
+import { getScope, subscribeScope } from "../../core/scope";
 import { createApprovalCard } from "../ops/approval-card";
 import {
   decideApproval,
@@ -28,6 +29,9 @@ class ApprovalsView {
 
   private listEl!: HTMLElement;
   private tabsEl!: HTMLElement;
+  private nodeSelectEl!: HTMLSelectElement;
+  private nodeFilter = "";
+  private localOverride = false;
   private reauthEl!: HTMLElement;
 
   constructor(private readonly ctx: AppContext) {}
@@ -38,6 +42,23 @@ class ApprovalsView {
 
     const toolbar = h("div", { class: "ops-toolbar" });
     this.tabsEl = h("div", { class: "ops-tabs", role: "tablist" });
+    this.nodeSelectEl = h("select", {
+      class: "ops-select ops-approvals-node-filter",
+      ariaLabel: "Filter approvals by node",
+    }) as HTMLSelectElement;
+    const initScope = getScope();
+    const pInit = this.ctx.params as Record<string, unknown> | undefined;
+    if (typeof pInit?.nodeId === "string" && pInit.nodeId) {
+      this.nodeFilter = pInit.nodeId;
+      this.localOverride = true;
+    } else if (initScope.kind === "node") {
+      this.nodeFilter = initScope.nodeId;
+    }
+    this.nodeSelectEl.addEventListener("change", () => {
+      this.nodeFilter = this.nodeSelectEl.value;
+      this.localOverride = true;
+      this.renderList();
+    });
     const refreshBtn = h("button", { class: "btn btn-sm", type: "button" }, "Refresh");
     refreshBtn.addEventListener("click", () => void this.load());
     const pushBtn = h("button", { class: "btn btn-sm", type: "button" }, "Enable Push Alerts");
@@ -47,7 +68,7 @@ class ApprovalsView {
         (err) => this.ctx.toast.error(err instanceof Error ? err.message : "Push setup failed"),
       );
     });
-    toolbar.append(this.tabsEl, pushBtn, refreshBtn);
+    toolbar.append(this.tabsEl, this.nodeSelectEl, pushBtn, refreshBtn);
 
     this.reauthEl = h("div", { class: "ops-reauth-panel hidden" });
     this.listEl = h("div", { class: "ops-cards" });
@@ -57,6 +78,12 @@ class ApprovalsView {
     this.unsub.push(
       this.ctx.events.on("ops.approval", () => void this.load()),
       this.ctx.events.on("ops.run", () => void this.load()),
+      subscribeScope((s) => {
+        if (this.localOverride) return;
+        this.nodeFilter = s.kind === "node" ? s.nodeId : "";
+        this.renderNodeFilter();
+        this.renderList();
+      }),
     );
     this.timer = window.setInterval(() => {
       if (this.items.some((i) => i.status === "pending")) {
@@ -84,6 +111,7 @@ class ApprovalsView {
       if (this.destroyed) return;
       this.items = items;
       this.loading = false;
+      this.renderNodeFilter();
       this.renderList();
     } catch (err) {
       if (this.destroyed) return;
@@ -123,10 +151,30 @@ class ApprovalsView {
     }
   }
 
+  private renderNodeFilter(): void {
+    const nodeMap = new Map<string, string>();
+    for (const item of this.items) {
+      nodeMap.set(item.nodeId, item.nodeLabel || item.nodeId);
+    }
+    if (this.nodeFilter && !nodeMap.has(this.nodeFilter)) {
+      nodeMap.set(this.nodeFilter, this.nodeFilter);
+    }
+    this.nodeSelectEl.replaceChildren(
+      h("option", { value: "" }, "All nodes (Fleet)"),
+      ...Array.from(nodeMap.entries()).map(([id, label]) =>
+        h("option", { value: id }, label === id ? id : `${label} (${id})`),
+      ),
+    );
+    this.nodeSelectEl.value = this.nodeFilter;
+  }
+
   private filteredItems(): OpsApproval[] {
-    if (this.tab === "pending") return this.items.filter((i) => i.status === "pending");
-    if (this.tab === "history") return this.items.filter((i) => i.status !== "pending");
-    return this.items;
+    const byNode = this.nodeFilter
+      ? this.items.filter((i) => i.nodeId === this.nodeFilter)
+      : this.items;
+    if (this.tab === "pending") return byNode.filter((i) => i.status === "pending");
+    if (this.tab === "history") return byNode.filter((i) => i.status !== "pending");
+    return byNode;
   }
 
   private renderReauth(): void {

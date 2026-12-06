@@ -12,6 +12,16 @@ import {
   relativeTime,
 } from "../../core/format";
 import { iconSvg } from "../../core/icons";
+import {
+  aggregateFleetSummaries,
+  encodeScopeValue,
+  formatAbsentMetric,
+  getScope,
+  parseScopeValue,
+  subscribeScope,
+  type GlobalScope,
+} from "../../core/scope";
+import { fetchFleetSummaries, type FleetNodeSummary } from "../ops/api";
 import type {
   ComponentHealth,
   MonitorDisk,
@@ -73,6 +83,13 @@ class MonitorApp {
   private lastPermissionsRef: unknown = undefined;
 
   private lastGood: MonitorSnapshot | null = null;
+  private fleetSummaries: FleetNodeSummary[] = [];
+  private fleetFetchedAt = 0;
+  private fleetError: string | null = null;
+  private scope: GlobalScope = getScope();
+  private localScopeOverride = false;
+  private readonly scopeSelect: HTMLSelectElement;
+  private readonly fleetHost: HTMLElement;
   private latestReceivedAt = 0;
   private unavailableReasonText = "";
   private fatalError: unknown = null;
@@ -107,9 +124,26 @@ class MonitorApp {
     this.staleBadge = h("span", { class: "badge mon-stale hidden" }, "stale");
     this.pauseButton = h("button", { class: "btn btn-ghost btn-sm", type: "button" }, iconSvg("stop", 13), document.createTextNode("Pause"));
     this.pauseButton.addEventListener("click", () => this.togglePause());
+
+    this.scopeSelect = h("select", {
+      class: "ops-select mon-scope-select",
+      ariaLabel: "Resource Monitor scope",
+    }) as HTMLSelectElement;
+    const pInit = ctx.params as Record<string, unknown> | undefined;
+    if (typeof pInit?.nodeId === "string" && pInit.nodeId) {
+      this.scope = { kind: "node", nodeId: pInit.nodeId };
+      this.localScopeOverride = true;
+    }
+    this.scopeSelect.addEventListener("change", () => {
+      this.scope = parseScopeValue(this.scopeSelect.value);
+      this.localScopeOverride = true;
+      this.onScopeChanged();
+    });
+
     const toolbar = h(
       "div",
       { class: "app-toolbar mon-toolbar", role: "toolbar", ariaLabel: "Monitor controls" },
+      this.scopeSelect,
       this.pauseButton,
       this.liveIndicator.el,
       h("div", { class: "app-toolbar-spacer" }),
@@ -118,6 +152,7 @@ class MonitorApp {
     );
 
     this.bannerHost = h("div", { class: "mon-banners" });
+    this.fleetHost = h("div", { class: "mon-fleet-host" });
     this.summaryHost = h("div", { class: "mon-summary" });
     this.disksHost = h("section", { class: "mon-section" });
     this.componentsHost = h("section", { class: "mon-section" });
@@ -125,6 +160,7 @@ class MonitorApp {
       "div",
       { class: "app-content mon-content" },
       this.bannerHost,
+      this.fleetHost,
       this.summaryHost,
       this.disksHost,
       this.componentsHost,
@@ -158,6 +194,36 @@ class MonitorApp {
       }),
     );
     this.lc.add(this.realtime.on("access.changed", () => this.accessCheck.run()));
+    this.lc.add(
+      subscribeScope((next) => {
+        if (this.localScopeOverride) return;
+        this.scope = next;
+        this.renderScopeOptions();
+        this.onScopeChanged();
+      }),
+    );
+    ctx.onReopen((params) => {
+      const p = params as Record<string, unknown> | undefined;
+      const pNode = typeof p?.nodeId === "string" ? p.nodeId : "";
+      if (pNode) {
+        this.scope = { kind: "node", nodeId: pNode };
+        this.localScopeOverride = true;
+        this.renderScopeOptions();
+        this.onScopeChanged();
+      }
+    });
+    const onVisibility = () => {
+      if (this.disposed || this.paused) return;
+      if (!document.hidden && this.scope.kind !== "hub") {
+        void this.refreshFleet();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onVisibility);
+    this.lc.add(() => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onVisibility);
+    });
   }
 
   // ----------------------------------------------------------- access policy
@@ -241,11 +307,21 @@ class MonitorApp {
       return;
     }
     this.buildLayout();
+    this.renderScopeOptions();
     this.subscribe();
     this.lc.setInterval(() => this.tick(), 1000);
-    await this.refreshSnapshot();
-    void this.loadAllHistory();
-    void this.loadFallbackData();
+    this.lc.setInterval(() => {
+      if (this.disposed || this.paused || document.hidden) return;
+      if (this.scope.kind !== "hub") void this.refreshFleet();
+    }, 15_000);
+    await this.refreshFleet();
+    if (this.scope.kind === "hub") {
+      await this.refreshSnapshot();
+      void this.loadAllHistory();
+      void this.loadFallbackData();
+    } else {
+      this.renderFleetOrNode();
+    }
   }
 
   // ------------------------------------------------------------- data flow
@@ -257,18 +333,90 @@ class MonitorApp {
       this.onSample(snapshot);
     });
     this.lc.add(
+      this.realtime.on("ops.fleet", () => {
+        if (this.disposed || this.paused || document.hidden) return;
+        if (this.scope.kind !== "hub") void this.refreshFleet();
+      }),
+    );
+    this.lc.add(
+      this.realtime.on("ops.node", () => {
+        if (this.disposed || this.paused || document.hidden) return;
+        if (this.scope.kind !== "hub") void this.refreshFleet();
+      }),
+    );
+    this.lc.add(
       this.realtime.on<DockerChangedEvent>("docker.changed", (data) => {
         if (this.disposed || !data || typeof data !== "object") return;
-        if (!this.paused) this.syncSnapshot.run();
+        if (!this.paused && this.scope.kind === "hub") this.syncSnapshot.run();
       }),
     );
     this.lc.add(
       this.realtime.onResync(() => {
         if (this.disposed || this.paused) return;
-        void this.refreshSnapshot();
-        void this.loadAllHistory();
+        if (this.scope.kind === "hub") {
+          void this.refreshSnapshot();
+          void this.loadAllHistory();
+        } else {
+          void this.refreshFleet();
+        }
       }),
     );
+  }
+
+  private renderScopeOptions(): void {
+    const cur = encodeScopeValue(this.scope);
+    this.scopeSelect.replaceChildren(
+      h("option", { value: "fleet" }, "Fleet (All nodes)"),
+      h("option", { value: "hub" }, "Hub (This server)"),
+      ...this.fleetSummaries.map((n) =>
+        h("option", { value: `node:${n.nodeId}` }, `${n.status === "online" ? "●" : n.status === "stale" ? "◐" : "○"} ${n.label}`),
+      ),
+    );
+    const hasCur = Array.from(this.scopeSelect.options).some((o) => o.value === cur);
+    this.scopeSelect.value = hasCur ? cur : "fleet";
+  }
+
+  private onScopeChanged(): void {
+    if (this.disposed) return;
+    if (this.scope.kind === "hub") {
+      clear(this.fleetHost);
+      this.summaryHost.classList.remove("hidden");
+      this.disksHost.classList.remove("hidden");
+      this.componentsHost.classList.remove("hidden");
+      void this.refreshSnapshot();
+      void this.loadAllHistory();
+      void this.loadFallbackData();
+    } else {
+      this.summaryHost.classList.add("hidden");
+      this.disksHost.classList.add("hidden");
+      this.componentsHost.classList.add("hidden");
+      if (this.fleetSummaries.length === 0) {
+        void this.refreshFleet();
+      } else {
+        this.renderFleetOrNode();
+      }
+    }
+  }
+
+  private async refreshFleet(): Promise<void> {
+    if (this.disposed || this.paused) return;
+    try {
+      const res = await fetchFleetSummaries(this.ctx.api, false);
+      if (this.disposed) return;
+      this.fleetSummaries = res.items ?? [];
+      this.fleetFetchedAt = Date.now();
+      this.fleetError = null;
+      this.renderScopeOptions();
+      if (this.scope.kind !== "hub") {
+        this.renderFleetOrNode();
+      }
+    } catch (err) {
+      if (this.disposed) return;
+      this.fleetError = err instanceof Error ? err.message : "Failed to load fleet metrics";
+      if (this.scope.kind !== "hub") {
+        this.renderFleetOrNode();
+      }
+    }
   }
 
   private onSample(raw: unknown): void {
@@ -397,7 +545,11 @@ class MonitorApp {
     if (this.paused) {
       this.ticker.textContent = "Updates paused";
     } else {
-      void this.refreshSnapshot();
+      if (this.scope.kind === "hub") {
+        void this.refreshSnapshot();
+      } else {
+        void this.refreshFleet();
+      }
       this.scheduleRender();
     }
     this.renderBanners();
@@ -420,6 +572,14 @@ class MonitorApp {
 
   private renderNow(): void {
     if (this.disposed || this.paused || this.denied) return;
+    if (this.scope.kind !== "hub") {
+      this.renderFleetOrNode();
+      return;
+    }
+    clear(this.fleetHost);
+    this.summaryHost.classList.remove("hidden");
+    this.disksHost.classList.remove("hidden");
+    this.componentsHost.classList.remove("hidden");
     if (!this.layoutBuilt) {
       if (this.lastGood) this.buildLayout();
       else return;
@@ -512,6 +672,212 @@ class MonitorApp {
       spark,
     );
     return { el, value, sub, spark, fill: isBar ? fill : undefined };
+  }
+
+  private renderFleetOrNode(): void {
+    if (this.disposed || this.scope.kind === "hub") return;
+    this.summaryHost.classList.add("hidden");
+    this.disksHost.classList.add("hidden");
+    this.componentsHost.classList.add("hidden");
+    clear(this.fleetHost);
+    clear(this.bannerHost);
+
+    if (this.fleetError && this.fleetSummaries.length === 0) {
+      this.fleetHost.appendChild(banner("error", this.fleetError));
+      return;
+    }
+
+    if (this.fleetFetchedAt > 0) {
+      this.ticker.textContent = `Fleet updated ${relativeTime(this.fleetFetchedAt)}`;
+    }
+
+    if (this.scope.kind === "fleet") {
+      const agg = aggregateFleetSummaries(this.fleetSummaries);
+      const grid = h(
+        "div",
+        { class: "mon-summary" },
+        this.staticCard("Nodes", `${agg.onlineCount} online / ${agg.offlineCount} offline / ${agg.staleCount} stale`, `${agg.totalNodes} enrolled`),
+        this.staticCard("Avg CPU", formatAbsentMetric(agg.avgCpuPercent, (v) => formatPercent(v)), "Across reporting nodes"),
+        this.staticCard(
+          "Fleet Memory",
+          formatAbsentMetric(agg.memUsedPercent, (v) => formatPercent(v)),
+          agg.memUsedBytes !== null && agg.memTotalBytes !== null
+            ? `${formatBytes(agg.memUsedBytes)} / ${formatBytes(agg.memTotalBytes)}`
+            : "not reported by this agent version",
+        ),
+        this.staticCard("Peak Disk", formatAbsentMetric(agg.maxDiskPercent, (v) => `${v}%`), `${agg.failedServiceNodesCount} node(s) with failed services`),
+      );
+      this.fleetHost.appendChild(grid);
+
+      const rankSection = h(
+        "section",
+        { class: "mon-section" },
+        h("h3", { class: "mon-section-title" }, "Nodes Ranked by CPU, Memory & Disk"),
+      );
+      if (this.fleetSummaries.length === 0) {
+        rankSection.appendChild(h("p", { class: "muted small" }, "No enrolled nodes yet."));
+      } else {
+        const table = h("table", { class: "ops-table" });
+        table.appendChild(
+          h(
+            "thead",
+            {},
+            h(
+              "tr",
+              {},
+              h("th", {}, "Node"),
+              h("th", {}, "Status"),
+              h("th", {}, "CPU"),
+              h("th", {}, "Memory"),
+              h("th", {}, "Max Disk"),
+              h("th", {}, "Load (1m)"),
+              h("th", {}, "Failed"),
+            ),
+          ),
+        );
+        const tbody = h("tbody", {});
+        for (const n of agg.rankedByCpu) {
+          const staleNote =
+            n.status !== "online" && n.lastSeenAt
+              ? `${n.status} (stale: ${relativeTime(n.lastSeenAt)})`
+              : n.status;
+          const row = h(
+            "tr",
+            {
+              class: `ops-row ${n.status !== "online" ? "is-dimmed" : ""}`.trim(),
+              style: "cursor:pointer",
+              onClick: () => {
+                this.scope = { kind: "node", nodeId: n.nodeId };
+                this.localScopeOverride = true;
+                this.renderScopeOptions();
+                this.renderFleetOrNode();
+              },
+            },
+            h("td", {}, n.label),
+            h("td", {}, staleNote),
+            h("td", {}, formatAbsentMetric(n.cpuPercent, (v) => formatPercent(v))),
+            h("td", {}, formatAbsentMetric(n.memUsedPercent, (v) => formatPercent(v))),
+            h("td", {}, formatAbsentMetric(n.maxDiskPercent, (v) => `${v}%`)),
+            h("td", {}, formatAbsentMetric(n.load1, (v) => v.toFixed(2))),
+            h("td", {}, formatAbsentMetric(n.failedServiceCount, (v) => String(v))),
+          );
+          tbody.appendChild(row);
+        }
+        table.appendChild(tbody);
+        rankSection.appendChild(h("div", { class: "ops-table-wrap" }, table));
+      }
+      this.fleetHost.appendChild(rankSection);
+      return;
+    }
+
+    const nodeId = this.scope.nodeId;
+    const node = this.fleetSummaries.find((n) => n.nodeId === nodeId);
+    if (!node) {
+      this.fleetHost.appendChild(banner("warning", `Node '${nodeId}' not found or not accessible.`));
+      return;
+    }
+
+    if (node.status !== "online") {
+      const age = node.lastSeenAt ? relativeTime(node.lastSeenAt) : "unknown age";
+      this.bannerHost.appendChild(
+        banner("warning", `Node is ${node.status}. Showing last known cached values (stale: ${age}).`),
+      );
+    }
+
+    const cpuHist = node.history.map((s) => s.cpuPercent).filter((v): v is number => typeof v === "number");
+    const memHist = node.history.map((s) => s.memUsedPercent).filter((v): v is number => typeof v === "number");
+    const loadHist = node.history.map((s) => s.load1).filter((v): v is number => typeof v === "number");
+
+    const cards = h(
+      "div",
+      { class: "mon-summary" },
+      this.staticCard(
+        "CPU",
+        formatAbsentMetric(node.cpuPercent, (v) => formatPercent(v)),
+        node.cores !== null ? `${node.cores} cores` : "not reported by this agent version",
+        cpuHist,
+      ),
+      this.staticCard(
+        "Load (1m / 5m / 15m)",
+        node.load1 !== null
+          ? `${node.load1.toFixed(2)} / ${node.load5?.toFixed(2) ?? "-"} / ${node.load15?.toFixed(2) ?? "-"}`
+          : "not reported by this agent version",
+        node.osShort || "not reported by this agent version",
+        loadHist,
+      ),
+      this.staticCard(
+        "Memory",
+        formatAbsentMetric(node.memUsedPercent, (v) => formatPercent(v)),
+        node.memUsedBytes !== null && node.memTotalBytes !== null
+          ? `${formatBytes(node.memUsedBytes)} / ${formatBytes(node.memTotalBytes)}`
+          : "not reported by this agent version",
+        memHist,
+      ),
+      this.staticCard(
+        "Swap",
+        node.swapUsedBytes !== null && node.swapTotalBytes !== null
+          ? `${formatBytes(node.swapUsedBytes)} / ${formatBytes(node.swapTotalBytes)}`
+          : "not reported by this agent version",
+        node.arch || "not reported by this agent version",
+      ),
+      this.staticCard(
+        "Uptime",
+        formatAbsentMetric(node.uptimeSecs, (v) => formatDuration(v)),
+        `Agent ${node.agentVersion || "not reported by this agent version"}`,
+      ),
+    );
+    this.fleetHost.appendChild(cards);
+
+    const mountSection = h("section", { class: "mon-section" }, h("h3", { class: "mon-section-title" }, "Storage Mounts"));
+    if (!node.mounts || node.mounts.length === 0) {
+      mountSection.appendChild(h("p", { class: "muted small" }, "not reported by this agent version"));
+    } else {
+      const mList = h("div", { class: "mon-disks" });
+      for (const m of node.mounts) {
+        const pctText = m.usedPercent !== null ? `${m.usedPercent.toFixed(0)}%` : "not reported";
+        const capText =
+          m.usedBytes !== null && m.totalBytes !== null
+            ? `${formatBytes(m.usedBytes)} / ${formatBytes(m.totalBytes)}`
+            : pctText;
+        mList.appendChild(
+          h(
+            "div",
+            { class: "mon-disk-row" },
+            h("span", { class: "mon-disk-mount" }, m.mount),
+            h("span", { class: "mon-disk-meta muted small" }, capText),
+          ),
+        );
+      }
+      mountSection.appendChild(mList);
+    }
+    this.fleetHost.appendChild(mountSection);
+
+    const failSection = h("section", { class: "mon-section" }, h("h3", { class: "mon-section-title" }, "Failed Services"));
+    if (node.failedServiceCount === null) {
+      failSection.appendChild(h("p", { class: "muted small" }, "not reported by this agent version"));
+    } else if (node.failedServiceCount === 0) {
+      failSection.appendChild(h("p", { class: "muted small" }, "No failed systemd services."));
+    } else {
+      const names = node.failedServiceNames ?? [];
+      failSection.appendChild(
+        h("p", { class: "small" }, `${node.failedServiceCount} failed: ${names.slice(0, 10).join(", ") || "see Fleet"}`),
+      );
+    }
+    this.fleetHost.appendChild(failSection);
+  }
+
+  private staticCard(title: string, value: string, sub: string, history?: number[]): HTMLElement {
+    const el = h(
+      "div",
+      { class: "mon-card" },
+      h("div", { class: "mon-card-title muted small" }, title),
+      h("div", { class: "mon-card-value" }, value),
+      h("div", { class: "mon-card-sub muted small" }, sub),
+    );
+    if (history && history.length > 1) {
+      el.appendChild(sparkline(history, { width: 160, height: 28 }));
+    }
+    return el;
   }
 
   private renderBanners(): void {

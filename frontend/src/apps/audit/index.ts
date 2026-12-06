@@ -4,6 +4,7 @@ import { ApiError } from "../../core/api";
 import type { AppContext, AppDefinition } from "../../core/app";
 import { clear, h } from "../../core/dom";
 import { formatDateTime } from "../../core/format";
+import { getScope, subscribeScope } from "../../core/scope";
 import {
   getAuditStatus,
   listOpsAudit,
@@ -22,6 +23,8 @@ class OpsAuditView {
   private loading = true;
   private forbidden = false;
   private errorMsg: string | null = null;
+  private localOverride = false;
+  private unsubScope: (() => void) | null = null;
   private destroyed = false;
 
   private nodeInput!: HTMLInputElement;
@@ -94,6 +97,23 @@ class OpsAuditView {
     split.append(tableWrap, this.drawerEl);
 
     root.append(filterForm, this.verifyBanner, split);
+    const pInit = this.ctx.params as Record<string, unknown> | undefined;
+    const paramNode = typeof pInit?.nodeId === "string" ? pInit.nodeId : "";
+    if (paramNode) {
+      this.nodeInput.value = paramNode;
+      this.localOverride = true;
+    } else {
+      const s = getScope();
+      if (s.kind === "node") this.nodeInput.value = s.nodeId;
+    }
+    filterForm.addEventListener("submit", () => {
+      this.localOverride = true;
+    });
+    this.unsubScope = subscribeScope((s) => {
+      if (this.localOverride) return;
+      this.nodeInput.value = s.kind === "node" ? s.nodeId : "";
+      void this.load();
+    });
     void this.load();
     void this.loadScheduledStatus();
   }
@@ -112,6 +132,7 @@ class OpsAuditView {
 
   destroy(): void {
     this.destroyed = true;
+    this.unsubScope?.();
   }
 
   private async load(): Promise<void> {

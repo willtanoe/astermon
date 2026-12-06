@@ -450,3 +450,133 @@ export async function setLocalNodeMutate(api: ApiClient, mutateEnabled: boolean)
 export async function disableLocalNode(api: ApiClient): Promise<void> {
   await api.post("/api/ops/local-node/disable", {});
 }
+
+export interface MountSummary {
+  mount: string;
+  usedBytes: number | null;
+  totalBytes: number | null;
+  usedPercent: number | null;
+}
+
+export interface NodeMetricSample {
+  ts: number;
+  cpuPercent: number | null;
+  load1: number | null;
+  memUsedPercent: number | null;
+}
+
+export interface FleetNodeSummary {
+  nodeId: string;
+  label: string;
+  status: "online" | "offline" | "stale";
+  online: boolean;
+  isLocal: boolean;
+  sinceAt: number | null;
+  agentVersion: string | null;
+  updateAvailable: boolean;
+  latestVersion: string | null;
+  allowSelfUpdate: boolean | null;
+  osShort: string | null;
+  kernelShort: string | null;
+  arch: string | null;
+  cores: number | null;
+  uptimeSecs: number | null;
+  cpuPercent: number | null;
+  load1: number | null;
+  load5: number | null;
+  load15: number | null;
+  memUsedBytes: number | null;
+  memTotalBytes: number | null;
+  memUsedPercent: number | null;
+  swapUsedBytes: number | null;
+  swapTotalBytes: number | null;
+  mounts: MountSummary[] | null;
+  maxDiskPercent: number | null;
+  failedServiceCount: number | null;
+  failedServiceNames: string[] | null;
+  lastSeenAt: number | null;
+  enrolledAt: number;
+  hubFingerprint: string | null;
+  cachedAt: number | null;
+  mutateEnabled: boolean | null;
+  allowedToolsCount: number | null;
+  history: NodeMetricSample[];
+}
+
+export interface FleetSummariesResponse {
+  items: FleetNodeSummary[];
+  hubVersion: string;
+  channel: string;
+  latestVersion: string | null;
+}
+
+export async function fetchFleetSummaries(
+  api: ApiClient,
+  refresh = false,
+): Promise<FleetSummariesResponse> {
+  const qs = refresh ? "?refresh=1" : "";
+  return api.get<FleetSummariesResponse>(`/api/ops/fleet/summaries${qs}`);
+}
+
+export async function renameOpsNode(
+  api: ApiClient,
+  nodeId: string,
+  label: string,
+): Promise<{ ok: boolean; nodeId: string; label: string }> {
+  return api.patch(`/api/ops/nodes/${encodeURIComponent(nodeId)}`, { label });
+}
+
+export interface PendingEnrollmentToken {
+  id: string;
+  label: string;
+  expiresAt: number;
+  createdAt: number;
+}
+
+export async function listPendingEnrollmentTokens(
+  api: ApiClient,
+): Promise<PendingEnrollmentToken[]> {
+  const res = await api.get<{ tokens: PendingEnrollmentToken[] }>("/api/ops/enrollment-tokens");
+  return res.tokens ?? [];
+}
+
+export async function revokePendingEnrollmentToken(
+  api: ApiClient,
+  tokenId: string,
+): Promise<void> {
+  await api.del(`/api/ops/enrollment-tokens/${encodeURIComponent(tokenId)}`);
+}
+
+export interface RolloutNodeItem {
+  nodeId: string;
+  label: string;
+  approvalId: string;
+  isCanary: boolean;
+  stage: string;
+  reason: string | null;
+  updatedAt: number;
+}
+
+export interface RolloutState {
+  id: string;
+  targetVersion: string;
+  status: "active" | "completed" | "stopped";
+  stopReason: string | null;
+  createdAt: number;
+  items: RolloutNodeItem[];
+}
+
+export async function getUpdateRollout(api: ApiClient): Promise<RolloutState | null> {
+  const res = await api.get<{ rollout: RolloutState | null }>("/api/ops/nodes/updates/rollout");
+  return res.rollout ?? null;
+}
+
+export async function startUpdateRollout(
+  api: ApiClient,
+  nodeIds?: string[],
+): Promise<RolloutState> {
+  const res = await api.post<{ rollout: RolloutState }>("/api/ops/nodes/updates/rollout", {
+    ...(nodeIds ? { nodeIds } : {}),
+  });
+  return res.rollout;
+}

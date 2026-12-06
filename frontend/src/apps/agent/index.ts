@@ -4,6 +4,7 @@
 import { ApiError } from "../../core/api";
 import type { AppContext, AppDefinition } from "../../core/app";
 import { clear, h } from "../../core/dom";
+import { getScope, subscribeScope } from "../../core/scope";
 import { relativeTime } from "../../core/format";
 import { createApprovalCard } from "../ops/approval-card";
 import { renderSafeMarkdown } from "../ops/markdown";
@@ -267,9 +268,45 @@ export class OpsAgentView {
         }),
       );
     }
-    this.ctx.onReopen(() => {
+    this.ctx.onReopen((params) => {
+      const pNode = typeof (params as Record<string, unknown> | undefined)?.nodeId === "string"
+        ? String((params as Record<string, unknown>).nodeId)
+        : "";
+      if (pNode) {
+        this.scopeMode = "single";
+        this.singleNodeId = pNode;
+        this.scopeModeSelect.value = "single";
+        this.renderScopeControls();
+      }
       void this.refreshUsage();
     });
+    const pInit = this.ctx.params as Record<string, unknown> | undefined;
+    const initNode = typeof pInit?.nodeId === "string" ? pInit.nodeId : "";
+    if (initNode) {
+      this.scopeMode = "single";
+      this.singleNodeId = initNode;
+      this.scopeModeSelect.value = "single";
+    } else {
+      const gs = getScope();
+      if (gs.kind === "node") {
+        this.scopeMode = "single";
+        this.singleNodeId = gs.nodeId;
+        this.scopeModeSelect.value = "single";
+      }
+    }
+    this.unsubEvents.push(
+      subscribeScope((gs) => {
+        if (gs.kind === "node") {
+          this.scopeMode = "single";
+          this.singleNodeId = gs.nodeId;
+          this.scopeModeSelect.value = "single";
+        } else if (gs.kind === "fleet") {
+          this.scopeMode = "all";
+          this.scopeModeSelect.value = "all";
+        }
+        this.renderScopeControls();
+      }),
+    );
     void this.loadInitial();
   }
 

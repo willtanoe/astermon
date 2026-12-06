@@ -2,7 +2,10 @@
 // panels (start menu / account / status / clock), context menus and shortcuts.
 
 import { appsForPermissions, findApp, isAppAllowed, isAppInstalled, permissionsSignature } from "../apps/registry";
+import { listOpsNodes } from "../apps/ops/api";
 import { APP_DRAG_TYPE, type AppContext, type AppDefinition, type AppRequestHandler, type DesktopActions } from "../core/app";
+import { encodeScopeValue, getScope, parseScopeValue, setScope, subscribeScope } from "../core/scope";
+import { createFleetOverview } from "./overview";
 import { rectToStage, stageSize } from "../core/display";
 import { h } from "../core/dom";
 import { formatClock } from "../core/format";
@@ -92,7 +95,18 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
   const taskbar = h("div", { class: "taskbar", role: "toolbar", ariaLabel: "Taskbar" });
   const toast = new ToastCenter(desktop);
   const notifications = new NotificationService(deps.api, deps.events, toast, (appId, params) => openApp(appId, params));
-  desktop.append(wallpaperLayer, iconLayer, widgetLayer, windowsLayer, taskbar);
+  const fleetOverview = options.solo
+    ? null
+    : createFleetOverview({
+        api: deps.api,
+        events: deps.events,
+        onOpenApp: (appId, params) => openApp(appId, params),
+      });
+  if (fleetOverview) {
+    desktop.append(wallpaperLayer, iconLayer, widgetLayer, fleetOverview.el, windowsLayer, taskbar);
+  } else {
+    desktop.append(wallpaperLayer, iconLayer, widgetLayer, windowsLayer, taskbar);
+  }
   if (options.solo) desktop.classList.add("desktop-solo");
   deps.root.appendChild(desktop);
 
@@ -126,6 +140,7 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
   /** Dialogs each window keeps (AppContext.dialog). */
   const windowDialogs = new Map<string, WindowDialogs>();
   const disposers: Array<() => void> = [() => notifications.dispose()];
+  if (fleetOverview) disposers.push(() => fleetOverview.dispose());
 
   const wm = new WindowManager(windowsLayer, {
     taskbarHeight: options.solo ? 0 : 58,
@@ -1066,10 +1081,62 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
     );
   }
 
+  const scopeSelect = h("select", {
+    class: "taskbar-scope-select",
+    ariaLabel: "Global scope",
+    title: "Global fleet/node/hub scope",
+  }) as HTMLSelectElement;
+  const refreshScopeOptions = () => {
+    void listOpsNodes(deps.api)
+      .then((nodes) => {
+        if (disposed) return;
+        const cur = encodeScopeValue(getScope());
+        scopeSelect.replaceChildren(
+          h("option", { value: "fleet" }, "Fleet (All nodes)"),
+          h("option", { value: "hub" }, "Hub (This server)"),
+          ...nodes
+            .filter((n) => n.status !== "revoked")
+            .map((n) =>
+              h("option", { value: `node:${n.id}` }, `${n.online ? "●" : "○"} ${n.label}`),
+            ),
+        );
+        const hasCur = Array.from(scopeSelect.options).some((o) => o.value === cur);
+        scopeSelect.value = hasCur ? cur : "fleet";
+      })
+      .catch(() => {
+        if (disposed) return;
+        if (scopeSelect.options.length === 0) {
+          scopeSelect.replaceChildren(
+            h("option", { value: "fleet" }, "Fleet (All nodes)"),
+            h("option", { value: "hub" }, "Hub (This server)"),
+          );
+          scopeSelect.value = encodeScopeValue(getScope());
+        }
+      });
+  };
+  scopeSelect.addEventListener("change", () => {
+    setScope(parseScopeValue(scopeSelect.value));
+  });
+  disposers.push(
+    subscribeScope((s) => {
+      const val = encodeScopeValue(s);
+      if (Array.from(scopeSelect.options).some((o) => o.value === val)) {
+        scopeSelect.value = val;
+      }
+    }),
+  );
+  if (!options.solo) {
+    refreshScopeOptions();
+    disposers.push(
+      deps.events.on("ops.fleet", refreshScopeOptions),
+      deps.events.on("ops.node", refreshScopeOptions),
+    );
+  }
+
   taskbar.append(
     startButton,
     taskbarApps,
-    h("div", { class: "taskbar-tray" }, connectionButton, approvalButton, notificationButton, themeButton, fullscreenButton, clockButton, userButton),
+    h("div", { class: "taskbar-tray" }, scopeSelect, connectionButton, approvalButton, notificationButton, themeButton, fullscreenButton, clockButton, userButton),
   );
 
   // ------------------------------------------------------ taskbar tooltips
@@ -1705,7 +1772,15 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
   updateTray();
 
   // Tiny debug handle used by integration checks and troubleshooting.
-  (window as unknown as { astermon?: unknown }).astermon = { store, wm, api: deps.api, openApp, toast };
+  (window as unknown as { astermon?: unknown }).astermon = {
+    store,
+    wm,
+    api: deps.api,
+    openApp,
+    toast,
+    getScope,
+    setScope,
+  };
 
   function snapshot(): SessionSnapshot {
     // Signing in again after the session was lost: the windows come back,

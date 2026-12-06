@@ -13,6 +13,7 @@ import { renderComponentsTab } from "./components";
 import { renderProfileTab } from "./profile";
 import { renderSecurityTab } from "./security";
 import { renderSettingsTab } from "./settings";
+import { renderUpdatesTab } from "./updates";
 import { renderUsersTab } from "./users";
 
 interface TabDefinition {
@@ -29,6 +30,7 @@ const TABS: TabDefinition[] = [
   { id: "appearance", label: "Appearance", icon: "wallpaper", adminOnly: false, render: renderAppearanceTab },
   { id: "users", label: "Users & Groups", userLabel: "My Groups", icon: "users", adminOnly: false, render: renderUsersTab },
   { id: "components", label: "Components", icon: "activity", adminOnly: false, render: renderComponentsTab },
+  { id: "updates", label: "Updates", icon: "refresh", adminOnly: false, render: renderUpdatesTab },
   { id: "alerts", label: "Alerts", icon: "bell", adminOnly: true, render: renderAlertsTab },
   { id: "security", label: "Security", icon: "lock", adminOnly: true, render: renderSecurityTab },
   { id: "settings", label: "Settings", icon: "settings", adminOnly: true, render: renderSettingsTab },
@@ -51,7 +53,8 @@ async function mountControlPanel(ctx: AppContext): Promise<void> {
   const params = (ctx.params ?? {}) as { tab?: string; section?: string };
   const isAdmin = ctx.store.isAdmin();
   const tabs = TABS.filter((tab) => !tab.adminOnly || isAdmin);
-  let active = tabs.find((tab) => tab.id === params.tab)?.id ?? "profile";
+  let active =
+    tabs.find((tab) => tab.id === (params.tab || params.section))?.id ?? "profile";
   let cleanup: (() => void) | void;
   let renderToken = 0;
 
@@ -162,6 +165,13 @@ async function mountControlPanel(ctx: AppContext): Promise<void> {
     const tab = (next ?? {}) as { tab?: unknown };
     if (typeof tab.tab === "string" && tab.tab !== active) void selectTab(tab.tab);
   });
+  ctx.onReopen((next) => {
+    const p = (next ?? {}) as { tab?: unknown; section?: unknown };
+    const target = typeof p.tab === "string" ? p.tab : typeof p.section === "string" ? p.section : "";
+    if (target && tabs.some((t) => t.id === target) && target !== active) {
+      void selectTab(target);
+    }
+  });
   await selectTab(active);
 
   ctx.onDispose(() => {
@@ -184,6 +194,10 @@ function tabDescription(tabId: string, isAdmin: boolean): string {
       return isAdmin
         ? "System health, host resources and database"
         : "System status and basic server information (read-only)";
+    case "updates":
+      return isAdmin
+        ? "Hub release status, node self-updates, compatibility checks and canary rollout"
+        : "Hub release and node update status (read-only)";
     case "settings":
       return "Server-wide preferences and read-only configuration";
     default:

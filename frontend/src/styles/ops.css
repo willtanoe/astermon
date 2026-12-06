@@ -786,3 +786,152 @@
     max-width: 100%;
   }
 }
+
+/* Global scope selector & Fleet Overview landing card */
+.taskbar-scope-select {
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(128, 140, 155, 0.35));
+  background: var(--surface, rgba(20, 26, 36, 0.85));
+  color: inherit;
+  max-width: 185px;
+}
+
+.fleet-overview-card {
+  position: absolute;
+  left: 140px;
+  top: 20px;
+  width: min(520px, calc(100% - 160px));
+  max-height: calc(100% - 88px);
+  overflow: auto;
+  z-index: 2;
+  padding: 14px;
+  border-radius: var(--radius-lg, 12px);
+  border: 1px solid var(--border-strong, rgba(128, 140, 155, 0.35));
+  background: var(--surface, rgba(16, 22, 32, 0.86));
+  backdrop-filter: blur(20px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fleet-overview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fleet-overview-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fleet-overview-stat {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(128, 140, 155, 0.35));
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  cursor: pointer;
+}
+
+.fleet-overview-stat.is-ok { border-color: rgba(34, 197, 94, 0.5); color: #86efac; }
+.fleet-overview-stat.is-warn { border-color: rgba(245, 158, 11, 0.55); color: #fcd34d; }
+.fleet-overview-stat.is-info { border-color: rgba(59, 130, 246, 0.55); color: #93c5fd; }
+
+.fleet-overview-subtitle {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.72;
+  margin-bottom: 4px;
+}
+
+.fleet-overview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fleet-overview-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(128, 140, 155, 0.22));
+  background: rgba(255, 255, 255, 0.03);
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.fleet-overview-item-meta,
+.fleet-overview-muted {
+  font-size: 11.5px;
+  opacity: 0.72;
+}
+
+.ops-fleet-count-btn {
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+}
+
+.ops-fleet-count-btn.is-active {
+  border-color: var(--accent, #2785d8);
+  background: rgba(39, 133, 216, 0.16);
+}
+
+.ops-sort-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ops-status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #9ca3af;
+}
+.ops-status-dot.is-online { background: #22c55e; }
+.ops-status-dot.is-stale { background: #f59e0b; }
+.ops-status-dot.is-offline { background: #6b7280; }
+
+.ops-row.is-dimmed {
+  opacity: 0.65;
+}
+
+.ops-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 72px;
+}
+
+.ops-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(128, 140, 155, 0.25);
+  overflow: hidden;
+}
+
+.ops-bar-fill {
+  height: 100%;
+  background: var(--accent, #2785d8);
+}
