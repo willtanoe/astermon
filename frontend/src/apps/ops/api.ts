@@ -42,6 +42,9 @@ export interface OpsApproval {
   expiresAt: number;
   decidedAt: number | null;
   consumedAt: number | null;
+  nodeLabel?: string;
+  nodeAgentVersion?: string;
+  nodeArch?: string;
   runStatus?: string | null;
   runError?: string | null;
 }

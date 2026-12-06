@@ -252,7 +252,9 @@ if [[ $ENABLE_SELF_UPDATE -eq 1 ]]; then
     sed \
       -e "s|/opt/astermon-node|${INSTALL_DIR}|g" \
       -e "s|/var/lib/astermon-node|${STATE_DIR}|g" \
+      -e "s|/etc/astermon-node|${CONFIG_DIR}|g" \
       -e "s|--service-name astermon-node|--service-name ${SERVICE_NAME}|g" \
+      -e "s|--node-user astermon-node|--node-user ${NODE_USER}|g" \
       -e "s|astermon-node.service|${SERVICE_NAME}.service|g" \
       "$SRC_DIR/astermon-node-update.service" >"$UNIT_DIR/${SERVICE_NAME}-update.service"
     chmod 0644 "$UNIT_DIR/${SERVICE_NAME}-update.service"

@@ -11,6 +11,8 @@ import {
 
 export interface ApprovalCardOptions {
   nodeLabel?: string;
+  currentVersion?: string;
+  arch?: string;
   inline?: boolean;
   now?: number;
   onApprove: () => Promise<void>;
@@ -22,8 +24,23 @@ export function createApprovalCard(
   opts: ApprovalCardOptions,
 ): HTMLElement {
   const now = opts.now ?? Date.now();
-  const nodeName = opts.nodeLabel ?? item.nodeId;
+  const nodeName = opts.nodeLabel ?? item.nodeLabel ?? item.nodeId;
   const countdown = item.status === "pending" ? formatCountdown(item.expiresAt, now) : item.status;
+
+  let selfUpdateSummary: HTMLElement | null = null;
+  if (item.tool === "node.self_update") {
+    const argsObj =
+      item.args && typeof item.args === "object" ? (item.args as Record<string, unknown>) : {};
+    const targetVersion = typeof argsObj.version === "string" ? argsObj.version : "unknown";
+    const sha256 = typeof argsObj.sha256 === "string" ? argsObj.sha256 : "unknown";
+    const currentVersion = opts.currentVersion ?? item.nodeAgentVersion ?? "unknown";
+    const arch = opts.arch ?? item.nodeArch ?? "x86_64";
+    selfUpdateSummary = h(
+      "div",
+      { class: "ops-muted ops-self-update-summary" },
+      `Node: ${nodeName} | Current: ${currentVersion} -> Target: ${targetVersion} | Arch: ${arch} | SHA-256: ${sha256}`,
+    );
+  }
 
   const card = h(
     "article",
@@ -59,6 +76,7 @@ export function createApprovalCard(
         item.status === "pending" ? `Expires in ${countdown}` : formatDateTime(item.createdAt),
       ),
     ),
+    selfUpdateSummary,
     h("pre", { class: "ops-pre" }, formatArgsSummary(item.args)),
   );
 

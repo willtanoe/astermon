@@ -4,7 +4,39 @@ After=astermon-node.service
 
 [Service]
 Type=oneshot
-ExecStart=/opt/astermon-node/apply-node-update.sh --install-dir /opt/astermon-node --state-dir /var/lib/astermon-node --service-name astermon-node
+ExecStart=/opt/astermon-node/apply-node-update.sh --install-dir /opt/astermon-node --state-dir /var/lib/astermon-node --service-name astermon-node --node-user astermon-node
+
+# Hardening: root helper writes only /opt/astermon-node and /var/lib/astermon-node,
+# drops privileges to astermon-node for --version, and communicates only over AF_UNIX (D-Bus).
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_SETUID CAP_SETGID
+AmbientCapabilities=
+UMask=0077
+
+ReadWritePaths=/opt/astermon-node /var/lib/astermon-node
+ReadOnlyPaths=/etc/astermon-node
+
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=astermon-node-update

@@ -48,3 +48,4 @@ For hub-managed `node.self_update` to discover, verify, and apply a release:
 - The release must be a non-draft GitHub Release tagged `v<VERSION>` (`X.Y.Z` for `stable`, or `X.Y.Z-rcN` for `rc`; commits and `main` are never accepted).
 - The release assets must include `SHA256SUMS` and `astermon-node-<VERSION>-linux-x86_64.tar.gz` / `astermon-node-<VERSION>-linux-aarch64.tar.gz`.
 - Each tarball must contain a static musl `astermon-node` binary whose `--version` output matches `<VERSION>` and is strictly higher than the node's running version.
+- **Update trust root:** Hub-managed updates trust GitHub Releases + `SHA256SUMS` from the same release, protected by GitHub tag protection and repository 2FA (the hub does not verify Sigstore attestations automatically).

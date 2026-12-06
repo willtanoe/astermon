@@ -356,3 +356,42 @@ test("createApprovalCard renders parity fields and Approve/Reject actions", asyn
     assert.equal(card.querySelectorAll("button").length, 2);
   });
 });
+
+test("createApprovalCard renders node, current/target version, arch, and sha256 for node.self_update", async () => {
+  await withDom(() => {
+    const sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const card = createApprovalCard(
+      {
+        id: "apr_upd_1",
+        runId: null,
+        nodeId: "node_upd_1",
+        tool: "node.self_update",
+        toolVersion: 1,
+        args: { version: "0.10.1", sha256: sha },
+        actionHash: "deadbeef12345678",
+        riskLevel: "high",
+        requestedBy: 1,
+        requestedByUsername: "willtanoe",
+        status: "pending",
+        decidedBy: null,
+        decisionReason: null,
+        createdAt: 1000,
+        expiresAt: Date.now() + 60_000,
+        decidedAt: null,
+        consumedAt: null,
+      },
+      {
+        nodeLabel: "prod-node-01",
+        currentVersion: "0.10.0",
+        arch: "x86_64",
+        onApprove: async () => {},
+        onReject: async () => {},
+      },
+    );
+    const txt = card.textContent ?? "";
+    assert.match(txt, /Node: prod-node-01/);
+    assert.match(txt, /Current: 0\.10\.0 -> Target: 0\.10\.1/);
+    assert.match(txt, /Arch: x86_64/);
+    assert.match(txt, new RegExp(`SHA-256: ${sha}`));
+  });
+});

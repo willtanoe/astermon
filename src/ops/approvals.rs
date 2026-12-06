@@ -41,6 +41,8 @@ pub struct ApprovalRecord {
     pub expires_at: i64,
     pub decided_at: Option<i64>,
     pub consumed_at: Option<i64>,
+    pub node_label: Option<String>,
+    pub node_agent_version: Option<String>,
     pub run_status: Option<String>,
     pub run_error: Option<String>,
 }
@@ -92,9 +94,10 @@ pub async fn list_approvals_for_user(
     let rows = match status_filter {
         Some(st) => {
             sqlx::query(
-                "SELECT a.*, u.username AS requested_by_username, r.status AS run_status, r.error AS run_error
+                "SELECT a.*, u.username AS requested_by_username, n.label AS node_label, n.agent_version AS node_agent_version, r.status AS run_status, r.error AS run_error
                  FROM approvals a
                  LEFT JOIN users u ON u.id = a.requested_by
+                 LEFT JOIN nodes n ON n.id = a.node_id
                  LEFT JOIN ops_runs r ON r.id = a.run_id
                  WHERE a.status = ?
                  ORDER BY a.created_at DESC
@@ -106,9 +109,10 @@ pub async fn list_approvals_for_user(
         }
         None => {
             sqlx::query(
-                "SELECT a.*, u.username AS requested_by_username, r.status AS run_status, r.error AS run_error
+                "SELECT a.*, u.username AS requested_by_username, n.label AS node_label, n.agent_version AS node_agent_version, r.status AS run_status, r.error AS run_error
                  FROM approvals a
                  LEFT JOIN users u ON u.id = a.requested_by
+                 LEFT JOIN nodes n ON n.id = a.node_id
                  LEFT JOIN ops_runs r ON r.id = a.run_id
                  ORDER BY a.created_at DESC
                  LIMIT 200",
@@ -153,6 +157,8 @@ pub async fn list_approvals_for_user(
             expires_at: row.get("expires_at"),
             decided_at: row.get("decided_at"),
             consumed_at: row.get("consumed_at"),
+            node_label: row.try_get("node_label").ok().flatten(),
+            node_agent_version: row.try_get("node_agent_version").ok().flatten(),
             run_status: row.try_get("run_status").ok().flatten(),
             run_error: row.try_get("run_error").ok().flatten(),
         });

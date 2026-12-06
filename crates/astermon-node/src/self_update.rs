@@ -26,6 +26,7 @@ pub const DEFAULT_ROLLBACK_TIMEOUT_SECS: u64 = 60;
 pub struct PendingUpdate {
     pub version: String,
     pub sha256: String,
+    pub binary_sha256: String,
     pub staged_binary: String,
     pub previous_version: String,
     pub rollback_timeout_secs: u64,
@@ -189,12 +190,16 @@ pub fn verify_and_stage_tarball(
         .map_err(|e| format!("chmod staged binary failed: {e}"))?;
     fs::rename(&staged_bin_tmp, &staged_bin)
         .map_err(|e| format!("rename staged binary failed: {e}"))?;
+    let staged_bin_bytes =
+        fs::read(&staged_bin).map_err(|e| format!("read staged binary failed: {e}"))?;
+    let binary_sha256 = sha256_hex(&staged_bin_bytes);
 
     let _ = fs::remove_dir_all(&stage_root);
 
     let pending = PendingUpdate {
         version: target_version.to_string(),
         sha256: expected_norm,
+        binary_sha256,
         staged_binary: staged_bin.display().to_string(),
         previous_version: running_version.to_string(),
         rollback_timeout_secs: std::env::var("ASTERMON_UPDATE_ROLLBACK_SECS")

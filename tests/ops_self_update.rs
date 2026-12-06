@@ -389,19 +389,43 @@ fn neg_rollback_on_crash_and_on_never_reconnect() {
     fs::create_dir_all(&install_dir).unwrap();
     fs::create_dir_all(&staged_dir).unwrap();
 
+    let cur_user = String::from_utf8(Command::new("id").arg("-un").output().unwrap().stdout)
+        .unwrap()
+        .trim()
+        .to_string();
+
     let prev_bin = install_dir.join("astermon-node");
     fs::write(&prev_bin, "#!/bin/sh\necho 'astermon-node 0.10.0'\n").unwrap();
     fs::set_permissions(&prev_bin, fs::Permissions::from_mode(0o755)).unwrap();
 
-    // Case 1: new binary crashes on start (--start-cmd fails)
+    // Compile a tiny real ELF binary that prints `astermon-node 0.10.1` on `--version`.
+    let staged_elf_src = dir.path().join("fake_node.rs");
+    fs::write(
+        &staged_elf_src,
+        "fn main() { println!(\"astermon-node 0.10.1\"); }\n",
+    )
+    .unwrap();
     let staged_bin = staged_dir.join("astermon-node");
-    fs::write(&staged_bin, "#!/bin/sh\necho 'astermon-node 0.10.1'\n").unwrap();
+    let rustc_st = Command::new("rustc")
+        .args([
+            &staged_elf_src.to_string_lossy(),
+            "-o",
+            &staged_bin.to_string_lossy(),
+        ])
+        .status()
+        .unwrap();
+    assert!(rustc_st.success());
+    let bin_bytes = fs::read(&staged_bin).unwrap();
+    let bin_sha = sha256_hex(&bin_bytes);
+
+    // Case 1: new binary crashes on start (--start-cmd fails)
     fs::set_permissions(&staged_bin, fs::Permissions::from_mode(0o755)).unwrap();
     fs::write(
         state_dir.join("pending-update.json"),
         json!({
             "version": "0.10.1",
             "sha256": "a".repeat(64),
+            "binary_sha256": bin_sha,
             "staged_binary": staged_bin.display().to_string(),
             "previous_version": "0.10.0",
             "rollback_timeout_secs": 2,
@@ -418,6 +442,8 @@ fn neg_rollback_on_crash_and_on_never_reconnect() {
             &install_dir.to_string_lossy(),
             "--state-dir",
             &state_dir.to_string_lossy(),
+            "--node-user",
+            &cur_user,
             "--skip-systemd",
             "--stop-cmd",
             "true",
@@ -444,13 +470,14 @@ fn neg_rollback_on_crash_and_on_never_reconnect() {
     );
 
     // Case 2: new binary starts and stays running, but never writes healthy-version (never reconnects)
-    fs::write(&staged_bin, "#!/bin/sh\necho 'astermon-node 0.10.1'\n").unwrap();
+    fs::write(&staged_bin, &bin_bytes).unwrap();
     fs::set_permissions(&staged_bin, fs::Permissions::from_mode(0o755)).unwrap();
     fs::write(
         state_dir.join("pending-update.json"),
         json!({
             "version": "0.10.1",
             "sha256": "a".repeat(64),
+            "binary_sha256": bin_sha,
             "staged_binary": staged_bin.display().to_string(),
             "previous_version": "0.10.0",
             "rollback_timeout_secs": 1,
@@ -467,6 +494,8 @@ fn neg_rollback_on_crash_and_on_never_reconnect() {
             &install_dir.to_string_lossy(),
             "--state-dir",
             &state_dir.to_string_lossy(),
+            "--node-user",
+            &cur_user,
             "--skip-systemd",
             "--stop-cmd",
             "true",
@@ -494,5 +523,172 @@ fn neg_rollback_on_crash_and_on_never_reconnect() {
     assert!(
         restored2.contains("0.10.0"),
         "expected 0.10.0 restored: {restored2}"
+    );
+}
+
+#[test]
+fn neg_apply_helper_rejects_untrusted_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let install_dir = dir.path().join("opt");
+    let state_dir = dir.path().join("var");
+    let staged_dir = state_dir.join("staged");
+    fs::create_dir_all(&install_dir).unwrap();
+    fs::create_dir_all(&staged_dir).unwrap();
+
+    let cur_user = String::from_utf8(Command::new("id").arg("-un").output().unwrap().stdout)
+        .unwrap()
+        .trim()
+        .to_string();
+    let staged_bin = staged_dir.join("astermon-node");
+
+    let run_helper = |user: &str| {
+        Command::new("bash")
+            .args([
+                "deploy/apply-node-update.sh",
+                "--install-dir",
+                &install_dir.to_string_lossy(),
+                "--state-dir",
+                &state_dir.to_string_lossy(),
+                "--node-user",
+                user,
+                "--skip-systemd",
+                "--stop-cmd",
+                "true",
+                "--start-cmd",
+                "true",
+                "--status-cmd",
+                "true",
+            ])
+            .output()
+            .unwrap()
+    };
+
+    // 1. Staged path is a symlink to /etc/passwd
+    std::os::unix::fs::symlink("/etc/passwd", &staged_bin).unwrap();
+    let passwd_sha = sha256_hex(&fs::read("/etc/passwd").unwrap());
+    fs::write(
+        state_dir.join("pending-update.json"),
+        json!({
+            "version": "0.10.1",
+            "sha256": "a".repeat(64),
+            "binary_sha256": passwd_sha,
+            "staged_binary": staged_bin.display().to_string(),
+            "previous_version": "0.10.0",
+            "rollback_timeout_secs": 2,
+            "requested_at_ms": 1000
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let out_sym = run_helper(&cur_user);
+    assert!(!out_sym.status.success());
+    let err_sym = String::from_utf8_lossy(&out_sym.stderr);
+    assert!(
+        err_sym.contains("must not be a symlink"),
+        "expected symlink rejection, got: {err_sym}"
+    );
+    let _ = fs::remove_file(&staged_bin);
+
+    // 2. Malicious version string (path traversal / shell metacharacters)
+    for bad_ver in ["../0.10.1", "0.10.1;id"] {
+        fs::write(&staged_bin, b"\x7fELFdummy").unwrap();
+        fs::set_permissions(&staged_bin, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(
+            state_dir.join("pending-update.json"),
+            json!({
+                "version": bad_ver,
+                "sha256": "a".repeat(64),
+                "binary_sha256": sha256_hex(b"\x7fELFdummy"),
+                "staged_binary": staged_bin.display().to_string(),
+                "previous_version": "0.10.0",
+                "rollback_timeout_secs": 2,
+                "requested_at_ms": 1000
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let out_ver = run_helper(&cur_user);
+        assert!(!out_ver.status.success());
+        let err_ver = String::from_utf8_lossy(&out_ver.stderr);
+        assert!(
+            err_ver.contains("invalid version"),
+            "expected invalid version rejection for {bad_ver}, got: {err_ver}"
+        );
+    }
+
+    // 3. Staged file replaced after validation (binary_sha256 mismatch)
+    fs::write(&staged_bin, b"\x7fELFtampered").unwrap();
+    fs::set_permissions(&staged_bin, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        state_dir.join("pending-update.json"),
+        json!({
+            "version": "0.10.1",
+            "sha256": "a".repeat(64),
+            "binary_sha256": "b".repeat(64),
+            "staged_binary": staged_bin.display().to_string(),
+            "previous_version": "0.10.0",
+            "rollback_timeout_secs": 2,
+            "requested_at_ms": 1000
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let out_hash = run_helper(&cur_user);
+    assert!(!out_hash.status.success());
+    let err_hash = String::from_utf8_lossy(&out_hash.stderr);
+    assert!(
+        err_hash.contains("copied binary sha256 mismatch"),
+        "expected sha256 mismatch rejection, got: {err_hash}"
+    );
+
+    // 4. Staged file is not an ELF executable
+    let script = b"#!/bin/sh\necho 'astermon-node 0.10.1'\n";
+    fs::write(&staged_bin, script).unwrap();
+    fs::set_permissions(&staged_bin, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        state_dir.join("pending-update.json"),
+        json!({
+            "version": "0.10.1",
+            "sha256": "a".repeat(64),
+            "binary_sha256": sha256_hex(script),
+            "staged_binary": staged_bin.display().to_string(),
+            "previous_version": "0.10.0",
+            "rollback_timeout_secs": 2,
+            "requested_at_ms": 1000
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let out_elf = run_helper(&cur_user);
+    assert!(!out_elf.status.success());
+    let err_elf = String::from_utf8_lossy(&out_elf.stderr);
+    assert!(
+        err_elf.contains("not an ELF executable"),
+        "expected ELF rejection, got: {err_elf}"
+    );
+
+    // 5. pending-update.json owned by another user
+    fs::write(&staged_bin, b"\x7fELFdummy").unwrap();
+    fs::set_permissions(&staged_bin, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        state_dir.join("pending-update.json"),
+        json!({
+            "version": "0.10.1",
+            "sha256": "a".repeat(64),
+            "binary_sha256": sha256_hex(b"\x7fELFdummy"),
+            "staged_binary": staged_bin.display().to_string(),
+            "previous_version": "0.10.0",
+            "rollback_timeout_secs": 2,
+            "requested_at_ms": 1000
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let out_own = run_helper("nobody");
+    assert!(!out_own.status.success());
+    let err_own = String::from_utf8_lossy(&out_own.stderr);
+    assert!(
+        err_own.contains("owner uid"),
+        "expected owner uid rejection, got: {err_own}"
     );
 }
