@@ -400,7 +400,7 @@ async function main() {
       const el = document.querySelector(".ops-fleet-app");
       if (el instanceof HTMLElement) el.scrollTop = 0;
     });
-    await page.click(".ops-fleet-app .ops-fleet-summary");
+    await page.click(".ops-fleet-app .ops-fleet-count-btn:first-child");
     await page.keyboard.press("PageDown");
     await page.keyboard.press("End");
     await page.waitForFunction(() => {
@@ -487,14 +487,14 @@ async function main() {
       }, [w, h]);
       const vis = await page.evaluate(() => {
         const app = document.querySelector(".ops-fleet-app");
-        const card = document.querySelector(".ops-fleet-app .ops-fleet-status .ops-card");
-        if (!app || !card) return null;
+        const row = document.querySelector(".ops-fleet-app table.ops-fleet-table tbody tr");
+        if (!app || !row) return null;
         const ar = app.getBoundingClientRect();
-        const cr = card.getBoundingClientRect();
-        return { scrollTop: app.scrollTop, cardTop: cr.top, cardBottom: cr.bottom, appTop: ar.top, appBottom: ar.bottom };
+        const rr = row.getBoundingClientRect();
+        return { scrollTop: app.scrollTop, rowTop: rr.top, rowBottom: rr.bottom, appTop: ar.top, appBottom: ar.bottom };
       });
       assert.ok(vis && vis.scrollTop === 0, `Fleet must start at scrollTop=0 at ${w}x${h}`);
-      assert.ok(vis.cardTop >= vis.appTop - 2 && vis.cardBottom <= vis.appBottom + 2, `Fleet status card must be visible without scrolling at ${w}x${h}: ${JSON.stringify(vis)}`);
+      assert.ok(vis.rowTop >= vis.appTop - 2 && vis.rowBottom <= vis.appBottom + 2, `Fleet primary node row must be visible without scrolling at ${w}x${h}: ${JSON.stringify(vis)}`);
     }
 
     // Seed extra nodes, long Ops Agent conversation, and many Approvals for Part 0 layout/scroll/focus tests
@@ -521,7 +521,7 @@ async function main() {
 
     // Part 0 Item 4b: Many-node reachability by wheel and keyboard at 800x560
     await page.locator('.ops-fleet-app .ops-toolbar button:has-text("Refresh")').click();
-    await page.waitForFunction(() => document.querySelectorAll(".ops-fleet-app > .ops-cards .ops-card").length >= 9, null, { timeout: 10000 });
+    await page.waitForFunction(() => document.querySelectorAll(".ops-fleet-app table.ops-fleet-table tbody tr").length >= 9, null, { timeout: 10000 });
     // Many-node reachability by wheel and keyboard at 800x560
     await page.evaluate(() => {
       const win = document.querySelector(".ops-fleet-app")?.closest(".window");
@@ -541,16 +541,11 @@ async function main() {
       const app = document.querySelector(".ops-fleet-app");
       if (app) app.scrollTop = 0;
     });
-    await page.click(".ops-fleet-app .ops-fleet-summary");
+    await page.click(".ops-fleet-app .ops-fleet-count-btn:first-child");
     await page.keyboard.press("End");
     await page.waitForFunction(() => {
       const app = document.querySelector(".ops-fleet-app");
-      const cards = document.querySelectorAll(".ops-fleet-app > .ops-cards .ops-card");
-      const last = cards[cards.length - 1];
-      if (!app || !last || app.scrollTop <= 0) return false;
-      const ar = app.getBoundingClientRect();
-      const lr = last.getBoundingClientRect();
-      return lr.bottom <= ar.bottom + 2 && lr.top >= ar.top - 2;
+      return Boolean(app && app.scrollTop > 0 && app.scrollTop + app.clientHeight >= app.scrollHeight - 4);
     }, null, { timeout: 5000 });
 
     // Part 0 Item 5: Focus indicator on interactive controls, input typing, global shortcut, text selection
@@ -558,7 +553,7 @@ async function main() {
       const app = document.querySelector(".ops-fleet-app");
       if (app) app.scrollTop = 0;
     });
-    await page.click(".ops-fleet-app .ops-fleet-summary");
+    await page.click(".ops-fleet-app .ops-fleet-count-btn:first-child");
     await page.keyboard.press("Tab");
     const focusInfo = await page.evaluate(() => {
       const active = document.activeElement;
@@ -576,7 +571,7 @@ async function main() {
     assert.equal(focusInfo.userSelect, "text", "Window body must allow text selection");
     await page.fill(".ops-fleet-app input", "focus-test-label");
     assert.equal(await page.inputValue(".ops-fleet-app input"), "focus-test-label", "Input inside window must accept typing");
-    await page.click(".ops-fleet-app .ops-fleet-summary");
+    await page.click(".ops-fleet-app .ops-fleet-count-btn:first-child");
     await page.keyboard.press("?");
     await page.waitForSelector(".modal", { timeout: 5000 });
     await page.keyboard.press("Escape");
@@ -663,6 +658,398 @@ async function main() {
         return (cards?.scrollTop || 0) > 0;
       }, null, { timeout: 5000 });
     }
+
+    // Part E Item 3: Fleet-first Overview, global scope, Resource Monitor, Fleet redesign, Control Panel > Updates
+    const scopeSel = page.locator("select.taskbar-scope-select");
+    await scopeSel.waitFor({ timeout: 5000 });
+    assert.equal(await scopeSel.inputValue(), "fleet", "Default global scope must be fleet");
+    const overviewCard = page.locator('[data-testid="fleet-overview"]');
+    await overviewCard.waitFor({ timeout: 5000 });
+    const overviewText = await overviewCard.innerText();
+    assert.match(overviewText, /\d+\s+online/i, "Fleet Overview must show online node count");
+    assert.equal(
+      await overviewCard.locator('button:text-is("Approve"), button:text-is("Reject"), button:text-is("Request Update"), button:text-is("Revoke")').count(),
+      0,
+      "Fleet Overview landing card must be read-only without mutating action buttons",
+    );
+
+    // Seed an old-agent node (0.9.0, no metrics) for uniform absent-metric checks
+    const oldNodeSeed = [
+      "import sqlite3, sys, time",
+      "db = sqlite3.connect(sys.argv[1], timeout=15.0)",
+      "now = int(time.time() * 1000)",
+      "db.execute(\"INSERT OR IGNORE INTO nodes (id, label, status, agent_version, supported_tools, last_seen_at, created_at) VALUES ('node_pw_old', 'legacy-node-090', 'enrolled', '0.9.0', '[\\\"overview\\\"]', ?, ?)\", (now - 180000, now - 600000))",
+      "db.commit()",
+    ].join("\n");
+    execFileSync("python3", ["-", seedDbPath], { input: oldNodeSeed, stdio: ["pipe", "inherit", "inherit"] });
+
+    // Resource Monitor: fleet view -> node view -> close stops polling
+    await openApp("monitor");
+    await page.waitForSelector(".monitor-app table", { timeout: 10000 });
+    const onlineOpt = await scopeSel.evaluate((el) => {
+      const opts = Array.from(el.options).map((o) => o.value);
+      return opts.find((v) => v.startsWith("node:") && !v.includes("extra") && !v.includes("old")) || "";
+    });
+    assert.ok(onlineOpt, "Taskbar scope selector must include the online node");
+    await scopeSel.selectOption(onlineOpt);
+    await page.waitForFunction(() => (document.querySelector(".monitor-app")?.textContent || "").includes("CPU"), null, { timeout: 5000 });
+
+    // Control Panel > Profile remains hub-scoped regardless of global node scope
+    await openApp("controlpanel");
+    await page.waitForSelector(".app-controlpanel", { timeout: 5000 });
+    const cpText = await page.locator(".app-controlpanel").innerText();
+    assert.ok(cpText.includes("Profile") || cpText.includes("Account"), "Control Panel Profile must stay hub-scoped");
+    await page.locator('section.window[data-app-id="controlpanel"] button.win-control[aria-label="Close"]').click({ force: true });
+
+    // Switch scope to old-agent node and verify "not reported by this agent version" in Monitor
+    await scopeSel.selectOption("node:node_pw_old");
+    await page.waitForFunction(
+      () => (document.querySelector(".monitor-app")?.textContent || "").includes("not reported by this agent version"),
+      null,
+      { timeout: 5000 },
+    );
+    await scopeSel.selectOption("fleet");
+
+    // Close Monitor and all open windows cleanly, then assert periodic /api/ops/fleet/summaries polling stops
+    await page.evaluate(() => {
+      document.querySelectorAll('section.window button.win-control[aria-label="Close"]').forEach((b) => {
+        if (b instanceof HTMLElement) b.click();
+      });
+    });
+    let summaryRequests = 0;
+    const onReq = (req) => {
+      if (req.url().includes("/api/ops/fleet/summaries") || req.url().includes("/api/monitor")) {
+        summaryRequests += 1;
+      }
+    };
+    page.on("request", onReq);
+    await page.waitForTimeout(2500);
+    page.off("request", onReq);
+    assert.equal(summaryRequests, 0, `Polling must stop after Resource Monitor closes (saw ${summaryRequests} requests)`);
+
+    // Fleet redesign: header counts, filters, sorting, no update button, 5 detail tabs, old-agent state, add-node, rename, revoke
+    await openApp("fleet");
+    await page.waitForSelector(".ops-fleet-app table.ops-fleet-table tbody tr", { timeout: 10000 });
+    assert.equal(
+      await page.locator('.ops-fleet-app button:has-text("Request Update")').count(),
+      0,
+      "Fleet must not contain update buttons",
+    );
+
+    // Offline dimmed state + Offline header filter
+    assert.ok(
+      (await page.locator(".ops-fleet-app table.ops-fleet-table tbody tr.is-dimmed").count()) >= 8,
+      "Offline/stale nodes must have dimmed row state",
+    );
+    await page.click('.ops-fleet-app .ops-fleet-count-btn:has-text("Offline")');
+    await page.waitForFunction(
+      () => document.querySelectorAll(".ops-fleet-app table.ops-fleet-table tbody tr.is-dimmed").length >= 8,
+      null,
+      { timeout: 5000 },
+    );
+    await page.click('.ops-fleet-app .ops-fleet-count-btn:has-text("All")');
+    await page.waitForFunction(
+      () => document.querySelectorAll(".ops-fleet-app table.ops-fleet-table tbody tr").length >= 10,
+      null,
+      { timeout: 5000 },
+    );
+
+    // Sorting by Label
+    const firstBeforeSort = await page.locator(".ops-fleet-app table.ops-fleet-table tbody tr").first().innerText();
+    await page.click('.ops-fleet-app table.ops-fleet-table thead th button:has-text("Label")');
+    const firstAfterSort = await page.locator(".ops-fleet-app table.ops-fleet-table tbody tr").first().innerText();
+    assert.notEqual(firstBeforeSort, firstAfterSort, "Clicking Label header must sort Fleet table");
+
+    // Old-agent detail tabs ("Overview", "Resources", "Services", "Activity", "Policy")
+    await page.locator('.ops-fleet-app table.ops-fleet-table tbody tr:has-text("legacy-node-090")').click();
+    for (const tabLabel of ["Overview", "Resources", "Services", "Activity", "Policy"]) {
+      await page.click(`.ops-fleet-app .ops-fleet-status button:has-text("${tabLabel}")`);
+    }
+    await page.click('.ops-fleet-app .ops-fleet-status button:has-text("Overview")');
+    assert.ok(
+      (await page.locator(".ops-fleet-app .ops-fleet-status").innerText()).includes("not reported by this agent version"),
+      "Old-agent Fleet detail must render uniform absent-metric state",
+    );
+
+    // Add-node --enable-self-update + token shown once + pending tokens list/revoke
+    await page.fill(".ops-fleet-app .ops-toolbar input[type='text']", "pw-selfup-01");
+    await page.locator('.ops-fleet-app .ops-toolbar label:has-text("Enable self-update") input[type="checkbox"]').check();
+    await page.click('.ops-fleet-app button:has-text("Create Enrollment Token")');
+    await page.waitForSelector(".ops-fleet-app .ops-install-cmd", { timeout: 10000 });
+    const selfUpCmd = await page.locator(".ops-fleet-app .ops-install-cmd").innerText();
+    assert.ok(selfUpCmd.includes("--enable-self-update"), "Install command must include --enable-self-update when checked");
+    await page.click('.ops-fleet-app button:has-text("Dismiss")');
+    assert.equal(
+      /enr_[0-9a-f]+/.test(await page.locator(".ops-fleet-app").innerText()),
+      false,
+      "Enrollment token must be cleared from DOM after Dismiss",
+    );
+    await page.waitForFunction(
+      () => /Pending Unused Enrollment Tokens/i.test(document.querySelector(".ops-fleet-app")?.textContent || ""),
+      null,
+      { timeout: 5000 },
+    );
+    const pendingRow = page.locator('.ops-fleet-app .ops-fleet-pending-tokens .ops-item-top:has-text("pw-selfup-01")');
+    await pendingRow.locator('button:has-text("Revoke")').click();
+    await page.waitForFunction(
+      () => !(document.querySelector(".ops-fleet-app")?.innerText || "").includes("pw-selfup-01"),
+      null,
+      { timeout: 5000 },
+    );
+
+    // Rename & Revoke confirmation on seeded node
+    const extra0Row = page.locator('.ops-fleet-app table.ops-fleet-table tbody tr:has-text("extra-node-0")');
+    await extra0Row.locator('button:has-text("Rename")').click();
+    await page.fill('.ops-fleet-app input[value="extra-node-0"], .ops-fleet-app .ops-banner input[type="text"]', "extra-node-0-renamed");
+    await page.click('.ops-fleet-app .ops-banner button:has-text("Save")');
+    await page.waitForFunction(
+      () => (document.querySelector(".ops-fleet-app table.ops-fleet-table")?.innerText || "").includes("extra-node-0-renamed"),
+      null,
+      { timeout: 5000 },
+    );
+    const extra1Row = page.locator('.ops-fleet-app table.ops-fleet-table tbody tr:has-text("extra-node-1")');
+    await extra1Row.locator('button:has-text("Revoke")').click();
+    await page.click('.ops-fleet-app .ops-banner button:has-text("Confirm Revoke")');
+    await page.waitForFunction(
+      () => !(document.querySelector(".ops-fleet-app table.ops-fleet-table")?.innerText || "").includes("extra-node-1"),
+      null,
+      { timeout: 5000 },
+    );
+
+    // Control Panel > Updates: read-only Hub row, disabled reasons, compatibility gating, single update & canary rollout
+    let latestVersionMock = "0.10.2";
+    let rolloutCalls = 0;
+    let singleUpdateCalls = 0;
+    const mockEligibleSummaries = [
+      {
+        nodeId: "node_canary",
+        label: "canary-01",
+        status: "online",
+        online: true,
+        isLocal: false,
+        enrolledAt: Date.now() - 3600000,
+        lastSeenAt: Date.now(),
+        agentVersion: "0.10.0",
+        latestVersion: "0.10.2",
+        updateAvailable: true,
+        osShort: "AlmaLinux 10",
+        kernelShort: "6.12",
+        arch: "x86_64",
+        cores: 2,
+        uptimeSecs: 1000,
+        cpuPercent: 10,
+        load1: 0.1,
+        load5: 0.1,
+        load15: 0.1,
+        memUsedBytes: 1024,
+        memTotalBytes: 4096,
+        memUsedPercent: 25,
+        swapUsedBytes: 0,
+        swapTotalBytes: 0,
+        mounts: [],
+        maxDiskPercent: 20,
+        failedServiceCount: 0,
+        allowSelfUpdate: true,
+        mutateEnabled: true,
+        allowedToolsCount: 5,
+        lastUpdateAt: null,
+        lastUpdateStatus: null,
+        hubFingerprint: null,
+        history: [],
+      },
+      {
+        nodeId: "node_rest",
+        label: "web-02",
+        status: "online",
+        online: true,
+        isLocal: false,
+        enrolledAt: Date.now() - 3600000,
+        lastSeenAt: Date.now(),
+        agentVersion: "0.10.0",
+        latestVersion: "0.10.2",
+        updateAvailable: true,
+        osShort: "AlmaLinux 10",
+        kernelShort: "6.12",
+        arch: "x86_64",
+        cores: 2,
+        uptimeSecs: 1000,
+        cpuPercent: 15,
+        load1: 0.2,
+        load5: 0.2,
+        load15: 0.2,
+        memUsedBytes: 1024,
+        memTotalBytes: 4096,
+        memUsedPercent: 25,
+        swapUsedBytes: 0,
+        swapTotalBytes: 0,
+        mounts: [],
+        maxDiskPercent: 20,
+        failedServiceCount: 0,
+        allowSelfUpdate: true,
+        mutateEnabled: true,
+        allowedToolsCount: 5,
+        lastUpdateAt: null,
+        lastUpdateStatus: null,
+        hubFingerprint: null,
+        history: [],
+      },
+      {
+        nodeId: "node_blocked",
+        label: "blocked-03",
+        status: "online",
+        online: true,
+        isLocal: false,
+        enrolledAt: Date.now() - 3600000,
+        lastSeenAt: Date.now(),
+        agentVersion: "0.10.0",
+        latestVersion: "0.10.2",
+        updateAvailable: true,
+        osShort: "AlmaLinux 10",
+        kernelShort: "6.12",
+        arch: "x86_64",
+        cores: 2,
+        uptimeSecs: 1000,
+        cpuPercent: 5,
+        load1: 0.1,
+        load5: 0.1,
+        load15: 0.1,
+        memUsedBytes: 1024,
+        memTotalBytes: 4096,
+        memUsedPercent: 25,
+        swapUsedBytes: 0,
+        swapTotalBytes: 0,
+        mounts: [],
+        maxDiskPercent: 20,
+        failedServiceCount: 0,
+        allowSelfUpdate: false,
+        mutateEnabled: false,
+        allowedToolsCount: 5,
+        lastUpdateAt: null,
+        lastUpdateStatus: null,
+        hubFingerprint: null,
+        history: [],
+      },
+    ];
+    await page.route("**/api/ops/fleet/summaries*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: mockEligibleSummaries,
+          hubVersion: "0.10.1",
+          channel: "stable",
+          latestVersion: latestVersionMock,
+        }),
+      });
+    });
+    await page.route("**/api/system/updates*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          currentVersion: "0.10.1",
+          latestVersion: latestVersionMock,
+          updateAvailable: false,
+          channel: "stable",
+          checkedAt: Date.now(),
+        }),
+      });
+    });
+    await page.route("**/api/ops/nodes/updates/latest*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          channel: "stable",
+          release: {
+            channel: "stable",
+            latestVersion: latestVersionMock,
+            tagName: `v${latestVersionMock}`,
+            releaseUrl: `https://github.com/willtanoe/astermon/releases/tag/v${latestVersionMock}`,
+            fetchedAtMs: Date.now(),
+            assets: {
+              x86_64: { filename: `astermon-node-${latestVersionMock}-linux-x86_64.tar.gz`, sha256: "deadbeef", sizeBytes: 1234 },
+            },
+          },
+          error: null,
+        }),
+      });
+    });
+    await page.route("**/api/ops/nodes/*/self-update", async (route) => {
+      singleUpdateCalls += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ approvalId: "apr_mock_up_1", actionHash: "hash_1", version: latestVersionMock }),
+      });
+    });
+    await page.route("**/api/ops/nodes/updates/rollout", async (route) => {
+      if (route.request().method() === "POST") {
+        rolloutCalls += 1;
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            rollout: {
+              id: "roll_pw_1",
+              targetVersion: latestVersionMock,
+              status: "stopped",
+              stopReason: "canary health check failed",
+              createdAt: Date.now(),
+              items: [
+                { nodeId: "node_canary", label: "canary-01", isCanary: true, stage: "failed", reason: "canary health check failed" },
+                { nodeId: "node_rest", label: "web-02", isCanary: false, stage: "skipped", reason: "stopped after canary failure" },
+              ],
+            },
+          }),
+        });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ rollout: null }) });
+    });
+
+    // Fleet "update available" badge opens Control Panel > Updates
+    await page.locator('.ops-fleet-app .ops-toolbar button:has-text("Refresh")').click();
+    await page.waitForSelector(".ops-fleet-app .ops-update-link-badge", { timeout: 5000 });
+    await page.locator(".ops-fleet-app .ops-update-link-badge").first().click();
+    await page.waitForFunction(
+      () => (document.querySelector(".app-controlpanel")?.innerText || "").includes("Astermon Hub (Read-only)"),
+      null,
+      { timeout: 10000 },
+    );
+    const updatesText = await page.locator(".app-controlpanel").innerText();
+    assert.ok(updatesText.includes("Astermon Hub (Read-only)"), "Hub row must be read-only");
+    assert.ok(updatesText.includes("Unavailable"), "Nodes with self-update disabled must show Unavailable");
+    assert.ok(updatesText.includes("Update All Eligible (2)"), "Two eligible nodes must be offered for rollout");
+
+    // Single node update request
+    await page.locator('.app-controlpanel button:has-text("Request Update")').first().click();
+    await page.waitForFunction(() => true);
+    assert.equal(singleUpdateCalls, 1, "Single Request Update must call self-update endpoint");
+
+    // Sequential canary rollout stopping on failure
+    await page.locator('.app-controlpanel button:has-text("Update All Eligible (2)")').click();
+    await page.waitForFunction(
+      () => (document.querySelector(".app-controlpanel")?.innerText || "").includes("canary health check failed"),
+      null,
+      { timeout: 5000 },
+    );
+    assert.equal(rolloutCalls, 1, "Update All Eligible must call rollout endpoint");
+
+    // Compatibility gating: minor > hub disables all node updates
+    latestVersionMock = "0.11.0";
+    await page.locator('.app-controlpanel button:has-text("Check now")').first().click();
+    await page.waitForFunction(
+      () => (document.querySelector(".app-controlpanel")?.innerText || "").includes("Update All Eligible (0)"),
+      null,
+      { timeout: 5000 },
+    );
+
+    await page.unroute("**/api/ops/fleet/summaries*");
+    await page.unroute("**/api/system/updates*");
+    await page.unroute("**/api/ops/nodes/updates/latest*");
+    await page.unroute("**/api/ops/nodes/*/self-update");
+    await page.unroute("**/api/ops/nodes/updates/rollout");
 
     // Consuming token once with astermon-node enroll works, reusing it fails with a clear rejection message
     const pwTokFile = path.join(tmp, "pw-enr.tok");
