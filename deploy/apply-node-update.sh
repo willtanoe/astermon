@@ -146,7 +146,10 @@ check_untrusted_file "$STAGED_BIN" "staged binary" || cleanup_pending_and_fail "
 # or execution, eliminating TOCTOU races between validation and use.
 WORK_DIR="$INSTALL_DIR/.update-work.$$"
 rm -rf "$WORK_DIR"
-install -d -m 0755 -o root -g root "$WORK_DIR"
+install -d -m 0755 "$WORK_DIR"
+if [[ $EUID -eq 0 ]]; then
+  chown root:root "$WORK_DIR"
+fi
 COPIED_BIN="$WORK_DIR/astermon-node"
 trap 'rm -f "$PENDING_COPY"; rm -rf "$WORK_DIR"' EXIT
 
@@ -154,7 +157,9 @@ cp -P "$STAGED_BIN" "$COPIED_BIN"
 if [[ -L "$COPIED_BIN" || ! -f "$COPIED_BIN" ]]; then
   cleanup_pending_and_fail "staged binary became a symlink or non-regular file during copy"
 fi
-chown root:root "$COPIED_BIN"
+if [[ $EUID -eq 0 ]]; then
+  chown root:root "$COPIED_BIN"
+fi
 chmod 0755 "$COPIED_BIN"
 
 ACTUAL_BIN_SHA256="$(sha256sum "$COPIED_BIN" | awk '{print $1}')"
@@ -219,7 +224,9 @@ rollback_to_prev() {
   stop_service
   if [[ -f "$PREV_BIN" ]]; then
     cp -f "$PREV_BIN" "$NEW_TMP"
-    chown root:root "$NEW_TMP"
+    if [[ $EUID -eq 0 ]]; then
+      chown root:root "$NEW_TMP"
+    fi
     chmod 0755 "$NEW_TMP"
     mv -f "$NEW_TMP" "$TARGET_BIN"
   fi
@@ -234,14 +241,18 @@ stop_service
 
 if [[ -f "$TARGET_BIN" ]]; then
   cp -f "$TARGET_BIN" "$PREV_TMP"
-  chown root:root "$PREV_TMP"
+  if [[ $EUID -eq 0 ]]; then
+    chown root:root "$PREV_TMP"
+  fi
   chmod 0755 "$PREV_TMP"
   mv -f "$PREV_TMP" "$PREV_BIN"
 fi
 
 # Swap strictly from the verified root-owned COPIED_BIN (never from $STAGED_BIN).
 cp -f "$COPIED_BIN" "$NEW_TMP"
-chown root:root "$NEW_TMP"
+if [[ $EUID -eq 0 ]]; then
+  chown root:root "$NEW_TMP"
+fi
 chmod 0755 "$NEW_TMP"
 mv -f "$NEW_TMP" "$TARGET_BIN"
 
