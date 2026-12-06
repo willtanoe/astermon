@@ -355,7 +355,13 @@ pub struct RolloutState {
 impl RolloutState {
     /// Advance or stop the rollout when a node transitions stage.
     /// If the canary or any active node fails/rolls back, stops the rollout immediately.
-    pub fn record_node_outcome(&mut self, node_id: &str, stage: &str, reason: Option<String>, ts: i64) {
+    pub fn record_node_outcome(
+        &mut self,
+        node_id: &str,
+        stage: &str,
+        reason: Option<String>,
+        ts: i64,
+    ) {
         if let Some(item) = self.items.iter_mut().find(|i| i.node_id == node_id) {
             item.stage = stage.to_string();
             item.reason = reason.clone();

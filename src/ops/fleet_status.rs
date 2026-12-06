@@ -123,7 +123,8 @@ pub struct FleetNodeSummary {
 }
 
 static STATUS_CACHE: OnceLock<Mutex<HashMap<String, NodeStatusReport>>> = OnceLock::new();
-static HISTORY_CACHE: OnceLock<Mutex<HashMap<String, VecDeque<NodeMetricSample>>>> = OnceLock::new();
+static HISTORY_CACHE: OnceLock<Mutex<HashMap<String, VecDeque<NodeMetricSample>>>> =
+    OnceLock::new();
 static REFRESH_LIMITER: OnceLock<Mutex<RefreshRateLimiter>> = OnceLock::new();
 
 #[derive(Default)]
@@ -323,9 +324,10 @@ pub async fn fetch_node_status(
         let ring = hist.entry(node.id.clone()).or_default();
         push_history_sample(ring, sample, NODE_HISTORY_CAPACITY);
     }
-    state
-        .events
-        .publish("ops.fleet", json!({ "nodeId": node.id, "cachedAt": cached_now }));
+    state.events.publish(
+        "ops.fleet",
+        json!({ "nodeId": node.id, "cachedAt": cached_now }),
+    );
     Ok(report)
 }
 
@@ -434,7 +436,8 @@ pub async fn fetch_fleet_summaries(
         .get_cached_meta()
         .await
         .map(|m| m.latest_version);
-    let hub_fp = astermon_proto::protocol::hub_pubkey_fingerprint(&state.hub_keys.pubkey_b64()).ok();
+    let hub_fp =
+        astermon_proto::protocol::hub_pubkey_fingerprint(&state.hub_keys.pubkey_b64()).ok();
     let now = now_ms();
 
     let mut out = Vec::with_capacity(visible.len());
@@ -590,11 +593,7 @@ pub fn node_summary_from_parts(
     let allow_self_update = if node.supported_tools.is_empty() {
         None
     } else {
-        Some(
-            node.supported_tools
-                .iter()
-                .any(|t| t == "node.self_update"),
-        )
+        Some(node.supported_tools.iter().any(|t| t == "node.self_update"))
     };
     let allowed_tools_count = if node.supported_tools.is_empty() {
         None
@@ -606,18 +605,16 @@ pub fn node_summary_from_parts(
     } else if node.supported_tools.is_empty() {
         None
     } else {
-        Some(
-            node.supported_tools.iter().any(|t| {
-                matches!(
-                    t.as_str(),
-                    "service.restart"
-                        | "service.reload"
-                        | "fail2ban.ban"
-                        | "fail2ban.unban"
-                        | "firewall.block_ip"
-                )
-            }),
-        )
+        Some(node.supported_tools.iter().any(|t| {
+            matches!(
+                t.as_str(),
+                "service.restart"
+                    | "service.reload"
+                    | "fail2ban.ban"
+                    | "fail2ban.unban"
+                    | "firewall.block_ip"
+            )
+        }))
     };
 
     FleetNodeSummary {
@@ -631,7 +628,10 @@ pub fn node_summary_from_parts(
         update_available,
         latest_version: latest_version.map(str::to_string),
         allow_self_update,
-        os_short: ov.and_then(|v| v.get("os")).and_then(Value::as_str).map(str::to_string),
+        os_short: ov
+            .and_then(|v| v.get("os"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
         kernel_short: ov
             .and_then(|v| v.get("kernel"))
             .and_then(Value::as_str)
@@ -714,7 +714,8 @@ mod tests {
             is_local: false,
             local_mutate_enabled: false,
         };
-        let summary = node_summary_from_parts(&node, None, Some("0.10.1"), Some("abc"), vec![], 500_000);
+        let summary =
+            node_summary_from_parts(&node, None, Some("0.10.1"), Some("abc"), vec![], 500_000);
         assert_eq!(summary.status, "offline");
         assert!(summary.update_available);
         assert_eq!(summary.cpu_percent, None);

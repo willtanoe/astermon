@@ -304,7 +304,7 @@ class FleetView {
       this.renderPendingTokens();
       this.renderTable();
       if (this.selectedNodeId) {
-        void this.loadNodeDetail(this.selectedNodeId, forceRefresh);
+        void this.loadNodeDetail(this.selectedNodeId, false);
       }
     } catch (err) {
       if (this.destroyed) return;

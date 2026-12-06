@@ -741,15 +741,15 @@ async fn auth_controls_for_rename_tokens_rollout_and_fleet_scope() {
                 .header("host", "localhost")
                 .header("origin", "http://localhost")
                 .header("sec-fetch-site", "same-origin");
-        if body.is_some() {
-            builder = builder.header("content-type", "application/json");
-        }
-        let b = match body {
-            Some(v) => axum::body::Body::from(v.to_string()),
-            None => axum::body::Body::empty(),
+            if body.is_some() {
+                builder = builder.header("content-type", "application/json");
+            }
+            let b = match body {
+                Some(v) => axum::body::Body::from(v.to_string()),
+                None => axum::body::Body::empty(),
+            };
+            builder.body(b).unwrap()
         };
-        builder.body(b).unwrap()
-    };
 
     // 1. Viewer cannot rename node, list pending tokens, or start rollout
     let r_rename = app
