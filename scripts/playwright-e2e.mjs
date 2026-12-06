@@ -398,11 +398,9 @@ async function main() {
 
     await page.evaluate(() => {
       const el = document.querySelector(".ops-fleet-app");
-      if (el instanceof HTMLElement) {
-        el.scrollTop = 0;
-        el.focus();
-      }
+      if (el instanceof HTMLElement) el.scrollTop = 0;
     });
+    await page.locator('.ops-fleet-app button:has-text("Refresh")').focus();
     await page.keyboard.press("PageDown");
     await page.keyboard.press("End");
     const fleetAfterKey = await page.evaluate(() => {

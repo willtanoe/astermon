@@ -305,7 +305,7 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
           windowDialogs.delete(windowId);
         });
         if (restore?.dialogs) dialogs.apply(restore.dialogs, false);
-        const appHost = h("div", { class: "app" });
+        const appHost = h("div", { class: "app", tabIndex: -1 });
         mount.contentEl.appendChild(appHost);
         const busyLabel = h("span", { class: "busy-label" }, "Working…");
         const busy = h(

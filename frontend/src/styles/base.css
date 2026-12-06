@@ -1025,6 +1025,10 @@ pre {
   min-height: 0;
 }
 
+.app:focus {
+  outline: none;
+}
+
 /* A web page window (an App Center app's own page): the page fills it. */
 .app.package-web-root {
   overflow: hidden;
