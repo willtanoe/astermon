@@ -676,3 +676,189 @@ fn neg_apply_helper_rejects_untrusted_inputs() {
         "expected owner uid rejection, got: {err_own}"
     );
 }
+
+#[tokio::test]
+async fn auth_controls_for_rename_tokens_rollout_and_fleet_scope() {
+    use tower::ServiceExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = Config::from_parts(None, Default::default(), |_| None).unwrap();
+    cfg.data_dir = dir.path().to_path_buf();
+    let state = AppState::new(cfg).await.unwrap();
+
+    let pw = hash_password("pass-123456").unwrap();
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role, created_at, updated_at)
+         VALUES (1, 'admin', ?, 'admin', 1, 1), (2, 'viewer', ?, 'user', 1, 1)",
+    )
+    .bind(&pw)
+    .bind(&pw)
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    let sess_admin = astermon::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
+        .await
+        .unwrap();
+    let sess_viewer = astermon::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
+        .await
+        .unwrap();
+    let csrf_admin = astermon::auth::csrf::token(&state.secrets, &sess_admin.session_id);
+    let csrf_viewer = astermon::auth::csrf::token(&state.secrets, &sess_viewer.session_id);
+
+    let tok1 = nodes::create_enrollment_token(&state.db, 1, "node-a")
+        .await
+        .unwrap();
+    let tok2 = nodes::create_enrollment_token(&state.db, 1, "node-b")
+        .await
+        .unwrap();
+    let sk = SigningKey::from_bytes(&[9u8; 32]);
+    let pk_b64 = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        sk.verifying_key().to_bytes(),
+    );
+    let n_a = nodes::redeem_enrollment_token(&state.db, &tok1.token, &pk_b64)
+        .await
+        .unwrap();
+    let n_b = nodes::redeem_enrollment_token(&state.db, &tok2.token, &pk_b64)
+        .await
+        .unwrap();
+
+    // Viewer has OpsPerm::Run on node-a ONLY (not node-b)
+    set_node_scope(&state.db, "user", 2, &n_a.node_id, OpsPerm::Run, "allow")
+        .await
+        .unwrap();
+
+    let app = api::router(state.clone());
+
+    let req_with_cookie =
+        |method: &str, uri: &str, cookie: &str, csrf: &str, body: Option<serde_json::Value>| {
+            let mut builder = axum::http::Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("cookie", format!("astermon_session={cookie}"))
+                .header("x-csrf-token", csrf)
+                .header("host", "localhost")
+                .header("origin", "http://localhost")
+                .header("sec-fetch-site", "same-origin");
+        if body.is_some() {
+            builder = builder.header("content-type", "application/json");
+        }
+        let b = match body {
+            Some(v) => axum::body::Body::from(v.to_string()),
+            None => axum::body::Body::empty(),
+        };
+        builder.body(b).unwrap()
+    };
+
+    // 1. Viewer cannot rename node, list pending tokens, or start rollout
+    let r_rename = app
+        .clone()
+        .oneshot(req_with_cookie(
+            "PATCH",
+            &format!("/api/ops/nodes/{}", n_a.node_id),
+            &sess_viewer.token,
+            &csrf_viewer,
+            Some(json!({ "label": "hacked" })),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(r_rename.status(), axum::http::StatusCode::FORBIDDEN);
+
+    let r_tokens = app
+        .clone()
+        .oneshot(req_with_cookie(
+            "GET",
+            "/api/ops/enrollment-tokens",
+            &sess_viewer.token,
+            &csrf_viewer,
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(r_tokens.status(), axum::http::StatusCode::FORBIDDEN);
+
+    let r_rollout = app
+        .clone()
+        .oneshot(req_with_cookie(
+            "POST",
+            "/api/ops/nodes/updates/rollout",
+            &sess_viewer.token,
+            &csrf_viewer,
+            Some(json!({})),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(r_rollout.status(), axum::http::StatusCode::FORBIDDEN);
+
+    // 2. Model/MCP token is rejected on admin/human endpoints
+    let admin_user = AuthUser {
+        id: 1,
+        username: "admin".into(),
+        display_name: "Admin".into(),
+        role: Role::Admin,
+        session_id: "sess_admin".into(),
+        must_change_password: false,
+        quota_bytes: 0,
+    };
+    let mcp_tok = state
+        .run_tokens
+        .issue(admin_user, "run_test".into(), n_a.node_id.clone(), 10_000)
+        .await;
+    let r_mcp_rename = app
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/ops/nodes/{}", n_a.node_id))
+                .header("authorization", format!("Bearer {mcp_tok}"))
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(r#"{"label":"mcp-hack"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        r_mcp_rename.status() == axum::http::StatusCode::UNAUTHORIZED
+            || r_mcp_rename.status() == axum::http::StatusCode::FORBIDDEN
+    );
+
+    // 3. Viewer GET /api/ops/fleet/summaries sees only node-a (not node-b)
+    let r_sum = app
+        .clone()
+        .oneshot(req_with_cookie(
+            "GET",
+            "/api/ops/fleet/summaries",
+            &sess_viewer.token,
+            &csrf_viewer,
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(r_sum.status(), axum::http::StatusCode::OK);
+    let body_bytes = axum::body::to_bytes(r_sum.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
+    let ids: Vec<&str> = v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x["nodeId"].as_str())
+        .collect();
+    assert!(ids.contains(&n_a.node_id.as_str()));
+    assert!(!ids.contains(&n_b.node_id.as_str()));
+
+    // 4. Admin can rename node-a
+    let r_admin_rename = app
+        .oneshot(req_with_cookie(
+            "PATCH",
+            &format!("/api/ops/nodes/{}", n_a.node_id),
+            &sess_admin.token,
+            &csrf_admin,
+            Some(json!({ "label": "web-renamed" })),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(r_admin_rename.status(), axum::http::StatusCode::OK);
+}

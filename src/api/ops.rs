@@ -38,8 +38,16 @@ use crate::{
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/ops/enrollment-tokens", post(create_enrollment_token))
+        .route(
+            "/api/ops/enrollment-tokens",
+            get(list_enrollment_tokens).post(create_enrollment_token),
+        )
+        .route(
+            "/api/ops/enrollment-tokens/{id}",
+            axum::routing::delete(delete_enrollment_token),
+        )
         .route("/api/ops/nodes", get(list_nodes))
+        .route("/api/ops/nodes/{id}", axum::routing::patch(rename_node))
         .route("/api/ops/local-node", get(get_local_node))
         .route(
             "/api/ops/local-node/settings",
@@ -49,10 +57,15 @@ pub fn routes() -> Router<AppState> {
         .route("/api/ops/nodes/{id}/status", get(get_node_status))
         .route("/api/ops/nodes/updates/latest", get(get_latest_node_update))
         .route(
+            "/api/ops/nodes/updates/rollout",
+            get(get_update_rollout).post(start_update_rollout),
+        )
+        .route(
             "/api/ops/nodes/{id}/self-update",
             post(request_node_self_update),
         )
         .route("/api/ops/fleet/status", get(get_fleet_status))
+        .route("/api/ops/fleet/summaries", get(get_fleet_summaries))
         .route("/api/ops/nodes/{id}/revoke", post(revoke_node))
         .route("/api/ops/approvals", get(list_approvals))
         .route("/api/ops/approvals/{id}/decision", post(decide_approval))
@@ -998,6 +1011,11 @@ async fn request_node_self_update(
             "node is already at '{cur_ver}' (not older than '{target_ver}')"
         )));
     }
+    crate::ops::node_updates::check_hub_node_compatibility(
+        env!("CARGO_PKG_VERSION"),
+        &target_ver,
+    )
+    .map_err(AppError::BadRequest)?;
 
     let arch = body.arch.as_deref().unwrap_or("x86_64").trim().to_string();
     let asset = meta.assets.get(&arch).ok_or_else(|| {
@@ -1061,4 +1079,216 @@ async fn get_fleet_status(
     let summary =
         fleet_status::fetch_fleet_summary(&state, &user, q.refresh.unwrap_or(0) != 0).await?;
     Ok(Json(json!({ "nodes": summary })))
+}
+
+async fn get_fleet_summaries(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<RefreshQuery>,
+) -> AppResult<Json<Value>> {
+    let items =
+        fleet_status::fetch_fleet_summaries(&state, &user, q.refresh.unwrap_or(0) != 0).await?;
+    let meta = state.node_updates.get_cached_meta().await;
+    let latest_version = meta.as_ref().map(|m| m.latest_version.clone());
+    Ok(Json(json!({
+        "items": items,
+        "hubVersion": env!("CARGO_PKG_VERSION"),
+        "channel": state.config.update_channel.as_str(),
+        "latestVersion": latest_version,
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RenameNodeBody {
+    label: String,
+}
+
+async fn rename_node(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<RenameNodeBody>,
+) -> AppResult<Json<Value>> {
+    user.require_admin()?;
+    require_node_permission(&state.db, &user, &id, OpsPerm::NodesManage).await?;
+    let label = nodes::rename_node(&state.db, &id, &body.label).await?;
+    let _ = crate::ops::audit::append_audit(
+        &state.db,
+        crate::ops::audit::NewAuditEntry {
+            user_id: Some(user.id),
+            run_id: None,
+            node_id: Some(&id),
+            tool: None,
+            action_hash: None,
+            approval_id: None,
+            event_type: "node.renamed",
+            status: "ok",
+            summary: &format!("renamed node {id} to {label}"),
+        },
+    )
+    .await;
+    state
+        .events
+        .publish("ops.node", json!({ "nodeId": id, "label": label }));
+    Ok(Json(json!({ "ok": true, "nodeId": id, "label": label })))
+}
+
+async fn list_enrollment_tokens(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> AppResult<Json<Value>> {
+    user.require_admin()?;
+    let tokens = nodes::list_pending_enrollment_tokens(&state.db).await?;
+    Ok(Json(json!({ "tokens": tokens })))
+}
+
+async fn delete_enrollment_token(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<Value>> {
+    user.require_admin()?;
+    nodes::revoke_enrollment_token(&state.db, &id).await?;
+    Ok(Json(json!({ "ok": true, "id": id })))
+}
+
+static ROLLOUT_STATE: std::sync::OnceLock<
+    tokio::sync::Mutex<Option<crate::ops::node_updates::RolloutState>>,
+> = std::sync::OnceLock::new();
+
+fn rollout_store(
+) -> &'static tokio::sync::Mutex<Option<crate::ops::node_updates::RolloutState>> {
+    ROLLOUT_STATE.get_or_init(|| tokio::sync::Mutex::new(None))
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct StartRolloutBody {
+    node_ids: Option<Vec<String>>,
+    arch: Option<String>,
+}
+
+async fn get_update_rollout(
+    State(_state): State<AppState>,
+    _user: AuthUser,
+) -> AppResult<Json<Value>> {
+    let guard = rollout_store().lock().await;
+    Ok(Json(json!({ "rollout": guard.as_ref() })))
+}
+
+async fn start_update_rollout(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<StartRolloutBody>,
+) -> AppResult<Json<Value>> {
+    user.require_admin()?;
+    let meta = state
+        .node_updates
+        .refresh_if_needed(&state.config, false)
+        .await
+        .map_err(|e| AppError::BadRequest(format!("release metadata unavailable: {e}")))?
+        .ok_or(AppError::NotFound(
+            "no matching release available on update channel",
+        ))?;
+
+    crate::ops::node_updates::check_hub_node_compatibility(
+        env!("CARGO_PKG_VERSION"),
+        &meta.latest_version,
+    )
+    .map_err(AppError::BadRequest)?;
+
+    let arch = body.arch.as_deref().unwrap_or("x86_64").trim().to_string();
+    let asset = meta.assets.get(&arch).ok_or_else(|| {
+        AppError::BadRequest(format!("no release tarball cached for arch '{arch}'"))
+    })?;
+
+    let online_ids = state.node_registry.online_node_ids().await;
+    let all_nodes = nodes::list_nodes_for_user(&state.db, &user, &online_ids).await?;
+    let filter_set: Option<std::collections::HashSet<String>> =
+        body.node_ids.map(|ids| ids.into_iter().collect());
+
+    let mut eligible = Vec::new();
+    for n in all_nodes {
+        if n.revoked_at.is_some() || !n.online {
+            continue;
+        }
+        if let Some(ref set) = filter_set {
+            if !set.contains(&n.id) {
+                continue;
+            }
+        }
+        if !n.supported_tools.iter().any(|t| t == "node.self_update") {
+            continue;
+        }
+        let cur = if n.agent_version.trim().is_empty() {
+            "0.0.0"
+        } else {
+            n.agent_version.as_str()
+        };
+        if astermon_proto::protocol::is_semver_newer(&meta.latest_version, cur).unwrap_or(false) {
+            eligible.push(n);
+        }
+    }
+
+    if eligible.is_empty() {
+        return Err(AppError::bad_request(
+            "no eligible online nodes with self-update enabled need updating",
+        ));
+    }
+
+    let mut items = Vec::with_capacity(eligible.len());
+    let now = crate::db::now_ms();
+    for (idx, n) in eligible.iter().enumerate() {
+        let outcome = crate::ops::dispatch::dispatch_action(
+            crate::ops::dispatch::DispatchContext {
+                db: &state.db,
+                hub_keys: &state.hub_keys,
+                registry: &state.node_registry,
+                user: &user,
+                run_id: None,
+                timeout: crate::ops::dispatch::DEFAULT_ACTION_TIMEOUT,
+            },
+            &n.id,
+            "node.self_update",
+            json!({
+                "version": meta.latest_version,
+                "sha256": asset.sha256,
+            }),
+        )
+        .await?;
+        let approval_id = match outcome {
+            crate::ops::dispatch::DispatchOutcome::ApprovalRequired { approval_id, .. } => {
+                approval_id
+            }
+            crate::ops::dispatch::DispatchOutcome::Executed { .. } => {
+                return Err(AppError::Internal(
+                    "node.self_update unexpectedly bypassed approval".into(),
+                ));
+            }
+        };
+        items.push(crate::ops::node_updates::RolloutNodeItem {
+            node_id: n.id.clone(),
+            label: n.label.clone(),
+            approval_id,
+            is_canary: idx == 0,
+            stage: "awaiting_approval".to_string(),
+            reason: None,
+            updated_at: now,
+        });
+    }
+
+    let rollout = crate::ops::node_updates::RolloutState {
+        id: format!("ro_{now}"),
+        target_version: meta.latest_version,
+        status: "active".to_string(),
+        stop_reason: None,
+        created_at: now,
+        items,
+    };
+    *rollout_store().lock().await = Some(rollout.clone());
+    state
+        .events
+        .publish("ops.rollout", json!({ "rolloutId": rollout.id, "status": rollout.status }));
+    Ok(Json(json!({ "rollout": rollout })))
 }

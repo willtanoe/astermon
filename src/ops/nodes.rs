@@ -301,6 +301,68 @@ pub async fn revoke_node(pool: &SqlitePool, node_id: &str) -> AppResult<()> {
     Ok(())
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingEnrollmentToken {
+    pub id: String,
+    pub label: String,
+    pub expires_at: i64,
+    pub created_at: i64,
+}
+
+pub async fn rename_node(pool: &SqlitePool, node_id: &str, new_label: &str) -> AppResult<String> {
+    let trimmed = new_label.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 || trimmed.chars().any(|c| c.is_control()) {
+        return Err(AppError::bad_request(
+            "node label must be 1 to 64 printable characters",
+        ));
+    }
+    let res = sqlx::query("UPDATE nodes SET label = ? WHERE id = ? AND revoked_at IS NULL")
+        .bind(trimmed)
+        .bind(node_id)
+        .execute(pool)
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("node not found"));
+    }
+    Ok(trimmed.to_string())
+}
+
+pub async fn list_pending_enrollment_tokens(
+    pool: &SqlitePool,
+) -> AppResult<Vec<PendingEnrollmentToken>> {
+    let now = now_ms();
+    let rows = sqlx::query(
+        "SELECT id, label, expires_at, created_at
+         FROM enrollment_tokens
+         WHERE used_at IS NULL AND expires_at > ?
+         ORDER BY created_at DESC",
+    )
+    .bind(now)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| PendingEnrollmentToken {
+            id: row.get("id"),
+            label: row.get("label"),
+            expires_at: row.get("expires_at"),
+            created_at: row.get("created_at"),
+        })
+        .collect())
+}
+
+pub async fn revoke_enrollment_token(pool: &SqlitePool, token_id: &str) -> AppResult<()> {
+    let res = sqlx::query("DELETE FROM enrollment_tokens WHERE id = ? AND used_at IS NULL")
+        .bind(token_id)
+        .execute(pool)
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("pending enrollment token not found"));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

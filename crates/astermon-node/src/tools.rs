@@ -490,6 +490,14 @@ async fn exec_node_overview(action_id: String) -> ActionResultPayload {
         if let Some(a) = avail {
             obj.insert("memAvailableKb".into(), json!(a));
         }
+        obj.insert("arch".into(), json!(std::env::consts::ARCH));
+        let (swap_total, swap_free) = parse_swap_meminfo_kb(&meminfo_full);
+        if let Some(st) = swap_total {
+            obj.insert("swapTotalKb".into(), json!(st));
+            if let Some(sf) = swap_free {
+                obj.insert("swapUsedKb".into(), json!(st.saturating_sub(sf)));
+            }
+        }
     }
     ActionResultPayload {
         action_id,
@@ -513,6 +521,19 @@ pub fn parse_os_release_pretty(content: &str) -> Option<String> {
         let rest = line.strip_prefix("PRETTY_NAME=")?;
         Some(rest.trim().trim_matches('"').to_string())
     })
+}
+
+fn parse_swap_meminfo_kb(content: &str) -> (Option<u64>, Option<u64>) {
+    let mut total = None;
+    let mut free = None;
+    for line in content.lines() {
+        if let Some(rest) = line.strip_prefix("SwapTotal:") {
+            total = rest.split_whitespace().next().and_then(|v| v.parse().ok());
+        } else if let Some(rest) = line.strip_prefix("SwapFree:") {
+            free = rest.split_whitespace().next().and_then(|v| v.parse().ok());
+        }
+    }
+    (total, free)
 }
 
 pub fn classify_service_category(name: &str, fragment_path: Option<&str>) -> &'static str {

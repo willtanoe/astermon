@@ -297,3 +297,135 @@ fn atomic_write(dest: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::rename(&tmp, dest).map_err(|e| format!("rename {}: {e}", dest.display()))?;
     Ok(())
 }
+
+fn parse_major_minor(v: &str) -> Result<(u64, u64), String> {
+    let clean = v.trim().trim_start_matches('v');
+    let base = clean.split('-').next().unwrap_or(clean);
+    let mut parts = base.split('.');
+    let maj: u64 = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| format!("invalid version '{v}'"))?;
+    let min: u64 = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| format!("invalid version '{v}'"))?;
+    Ok((maj, min))
+}
+
+/// Enforce protocol compatibility: a node must never be offered a version whose
+/// major.minor exceeds the running hub version (the hub must be upgraded first).
+pub fn check_hub_node_compatibility(hub_version: &str, target_version: &str) -> Result<(), String> {
+    let hub_mm = parse_major_minor(hub_version)?;
+    let tgt_mm = parse_major_minor(target_version)?;
+    if tgt_mm > hub_mm {
+        return Err(format!(
+            "Hub {hub_version} does not support node {target_version}: upgrade the hub to >= {}.{} first",
+            tgt_mm.0, tgt_mm.1
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RolloutNodeItem {
+    pub node_id: String,
+    pub label: String,
+    pub approval_id: String,
+    pub is_canary: bool,
+    /// awaiting_approval | queued | downloading | staged | applying | verified | rolled_back | failed | stopped
+    pub stage: String,
+    pub reason: Option<String>,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RolloutState {
+    pub id: String,
+    pub target_version: String,
+    /// active | completed | stopped
+    pub status: String,
+    pub stop_reason: Option<String>,
+    pub created_at: i64,
+    pub items: Vec<RolloutNodeItem>,
+}
+
+impl RolloutState {
+    /// Advance or stop the rollout when a node transitions stage.
+    /// If the canary or any active node fails/rolls back, stops the rollout immediately.
+    pub fn record_node_outcome(&mut self, node_id: &str, stage: &str, reason: Option<String>, ts: i64) {
+        if let Some(item) = self.items.iter_mut().find(|i| i.node_id == node_id) {
+            item.stage = stage.to_string();
+            item.reason = reason.clone();
+            item.updated_at = ts;
+        }
+        if matches!(stage, "failed" | "rolled_back" | "denied" | "expired") {
+            self.status = "stopped".to_string();
+            self.stop_reason = Some(
+                reason.unwrap_or_else(|| format!("rollout stopped because {node_id} {stage}")),
+            );
+            for item in &mut self.items {
+                if item.stage == "queued" || item.stage == "awaiting_approval" {
+                    item.stage = "stopped".to_string();
+                    item.updated_at = ts;
+                }
+            }
+            return;
+        }
+        if self.items.iter().all(|i| i.stage == "verified") {
+            self.status = "completed".to_string();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compatibility_gating_refuses_newer_minor_than_hub() {
+        assert!(check_hub_node_compatibility("0.10.1", "0.10.2").is_ok());
+        assert!(check_hub_node_compatibility("0.10.1", "0.10.1").is_ok());
+        let err = check_hub_node_compatibility("0.10.1", "0.11.0").unwrap_err();
+        assert!(err.contains("upgrade the hub"), "got {err}");
+        let err2 = check_hub_node_compatibility("0.10.1", "1.0.0").unwrap_err();
+        assert!(err2.contains("upgrade the hub"), "got {err2}");
+    }
+
+    #[test]
+    fn rollout_stops_when_canary_fails_or_rolls_back() {
+        let mut r = RolloutState {
+            id: "ro_1".into(),
+            target_version: "0.10.2".into(),
+            status: "active".into(),
+            stop_reason: None,
+            created_at: 100,
+            items: vec![
+                RolloutNodeItem {
+                    node_id: "n1".into(),
+                    label: "canary".into(),
+                    approval_id: "a1".into(),
+                    is_canary: true,
+                    stage: "applying".into(),
+                    reason: None,
+                    updated_at: 100,
+                },
+                RolloutNodeItem {
+                    node_id: "n2".into(),
+                    label: "web-2".into(),
+                    approval_id: "a2".into(),
+                    is_canary: false,
+                    stage: "queued".into(),
+                    reason: None,
+                    updated_at: 100,
+                },
+            ],
+        };
+        r.record_node_outcome("n1", "rolled_back", Some("reconnect timeout".into()), 200);
+        assert_eq!(r.status, "stopped");
+        assert_eq!(r.stop_reason.as_deref(), Some("reconnect timeout"));
+        assert_eq!(r.items[1].stage, "stopped");
+    }
+}
