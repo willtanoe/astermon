@@ -22,6 +22,57 @@ this file by `scripts/changelog-section.sh`.
 - Static musl builds are **not** planned for 0.1.x (see
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
+## [0.10.1] - 2026-12-06
+
+### Added
+
+- **Opt-in node self-update (`node.self_update`).** Added the high-risk,
+  approval-gated `node.self_update` action (`version` and `sha256` parameters)
+  with a hub release cache (`stable` and optional `rc` channels) that downloads
+  and verifies release tarballs against `SHA256SUMS` and streams them to nodes
+  over their authenticated WebSocket session. On the node side, `policy.toml`
+  adds `allow_self_update` (default `false`, enabled via
+  `install-node.sh --enable-self-update`), stages and verifies the static musl
+  binary, swaps it via `astermon-node-update.path` and
+  `astermon-node-update.service`, and rolls back automatically if the node fails
+  to reconnect within 60 seconds. Fleet displays each node's current and latest
+  versions with an **Update** action, and the approval card displays the target
+  node, current-to-target version, architecture, and SHA-256 digest. Added
+  negative controls and mock eval coverage for `node.self_update`.
+- **Optional out-of-band hub key fingerprint pin (`--hub-fingerprint`).**
+  Fleet now shows the hub public key SHA-256 fingerprint alongside the node
+  install command, `install-node.sh` accepts `--hub-fingerprint`, and
+  `astermon-node` rejects enrollment when the received hub public key does not
+  match. Plain `http://` enrollments without `--hub-fingerprint` emit a warning.
+- **Release helper script and documentation.** Added `scripts/release.sh` and
+  updated `docs/RELEASING.md` to validate preconditions, bump workspace and
+  documentation versions, regenerate third-party license notices, run
+  `scripts/pre-push-check.sh`, and create the release commit and annotated tag.
+
+### Security
+
+- **Hardened `apply-node-update.sh` and `astermon-node-update.service`.**
+  The root helper rejects symlinks and non-regular files, verifies owner UID
+  and non-group/world-writable modes (`pending-update.json` enforced `0600`),
+  copies staged artifacts with `cp -P` before re-hashing and ELF-checking the
+  copied binary to prevent TOCTOU races, and executes `--version` only after
+  dropping privileges to the unprivileged node user. `astermon-node-update.service`
+  restricts filesystem writes to `/opt/astermon-node` and
+  `/var/lib/astermon-node` and enables systemd sandboxing (`NoNewPrivileges`,
+  `ProtectSystem=strict`, `IPAddressDeny=any`, and bounded capabilities).
+
+### Fixed
+
+- **Fleet node install command.** Aligned the Fleet UI install command with
+  `docs/NODE-DEPLOY.md` and `docs/CONNECTING-NODES.md` to use the release
+  tarball plus `SHA256SUMS` verification flow, support running as root or via
+  `sudo`, document plain `http://`/`ws://` limits, and explain why non-release
+  hub builds omit the install command.
+- **Release workflow without git checkout.** Set `GH_REPO` and `--repo` on
+  `gh` calls in `.github/workflows/release.yml` so release verification works
+  without `actions/checkout`, and extended `scripts/check-workflow-pins.py` to
+  reject checkout-free jobs that invoke `gh` without repository context.
+
 ## [0.10.0] - 2026-11-30
 
 ### Added

@@ -7,13 +7,20 @@ This guide explains how to prepare, verify, and publish a release using `scripts
 `scripts/release.sh <VERSION>` refuses to run unless all of the following are true:
 
 - `<VERSION>` matches `X.Y.Z` or `X.Y.Z-rcN` (`N >= 1`) and is strictly higher than the current version in `Cargo.toml`.
+- `CHANGELOG.md` already has a `## [<VERSION>] - YYYY-MM-DD` section (verified with `scripts/changelog-section.sh <VERSION>`).
 - The git working tree is completely clean (`git status --porcelain` is empty).
 - The current branch is `main` and `HEAD` equals `origin/main` after `git fetch origin main --tags`.
 - Neither a local tag `v<VERSION>` nor a remote tag `v<VERSION>` on `origin` exists.
 
+If `CHANGELOG.md` does not yet have a section for `<VERSION>`, insert a draft from `git log` and stop so you can edit and commit it:
+
+```bash
+./scripts/release.sh --scaffold-changelog 0.10.1
+```
+
 ## 2. Dry Run
 
-Preview all version updates and checks without modifying any files, commits, or tags:
+Preview all version updates and checks (including `CHANGELOG.md` verification) without modifying any files, commits, or tags:
 
 ```bash
 ./scripts/release.sh --dry-run 0.10.1

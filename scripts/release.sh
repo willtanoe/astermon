@@ -3,25 +3,31 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: scripts/release.sh [--dry-run] [--push] <VERSION>
+Usage: scripts/release.sh [--dry-run] [--push] [--scaffold-changelog] <VERSION>
 
 Prepare a release commit and annotated tag for <VERSION> (X.Y.Z or X.Y.Z-rcN).
 
 Options:
-  --dry-run   Validate preconditions and print planned edits without modifying git/files
-  --push      Push main and the v<VERSION> tag to origin after pre-push checks pass
-  -h, --help  Show this help
+  --dry-run             Validate preconditions (including CHANGELOG.md) and print planned edits
+  --scaffold-changelog  Insert a draft CHANGELOG.md section for <VERSION> from git log and exit
+  --push                Push main and the v<VERSION> tag to origin after pre-push checks pass
+  -h, --help            Show this help
 EOF
 }
 
 DRY_RUN=0
 DO_PUSH=0
+SCAFFOLD_CHANGELOG=0
 VERSION=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run)
       DRY_RUN=1
+      shift
+      ;;
+    --scaffold-changelog)
+      SCAFFOLD_CHANGELOG=1
       shift
       ;;
     --push)
@@ -109,6 +115,54 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
+if [[ "$SCAFFOLD_CHANGELOG" -eq 1 ]]; then
+  if [[ "$DO_PUSH" -eq 1 || "$DRY_RUN" -eq 1 ]]; then
+    echo "ERROR: --scaffold-changelog cannot be combined with --dry-run or --push." >&2
+    exit 2
+  fi
+  if [[ ! -f CHANGELOG.md ]]; then
+    echo "ERROR: CHANGELOG.md not found." >&2
+    exit 1
+  fi
+  if ./scripts/changelog-section.sh "$VERSION" >/dev/null 2>&1; then
+    echo "ERROR: CHANGELOG.md already has a section for '${VERSION}'." >&2
+    exit 1
+  fi
+
+  PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
+  RELEASE_DATE=$(date -u +%Y-%m-%d)
+  if [[ -n "$PREV_TAG" ]]; then
+    COMMIT_LINES=$(git log --no-merges --pretty=format:"- %s" "${PREV_TAG}..HEAD")
+  else
+    COMMIT_LINES=$(git log --no-merges --pretty=format:"- %s" HEAD)
+  fi
+  if [[ -z "$COMMIT_LINES" ]]; then
+    COMMIT_LINES="- TODO: summarize user-visible changes."
+  fi
+
+  python3 - "$VERSION" "$RELEASE_DATE" "$COMMIT_LINES" <<'PY'
+import pathlib, re, sys
+
+version, rel_date, commits = sys.argv[1], sys.argv[2], sys.argv[3]
+p = pathlib.Path("CHANGELOG.md")
+txt = p.read_text(encoding="utf-8")
+
+draft = f"## [{version}] - {rel_date}\n\n### Added\n\n{commits.strip()}\n\n"
+m = re.search(r'^## \[(?!Unreleased\])', txt, re.M)
+if m:
+    idx = m.start()
+    updated = txt[:idx] + draft + txt[idx:]
+else:
+    updated = txt.rstrip() + "\n\n" + draft
+
+p.write_text(updated, encoding="utf-8")
+PY
+
+  echo "Inserted draft section for ${VERSION} into CHANGELOG.md${PREV_TAG:+ (from ${PREV_TAG}..HEAD)}."
+  echo "Edit CHANGELOG.md, commit it, and re-run scripts/release.sh ${VERSION}."
+  exit 0
+fi
+
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 if [[ "$BRANCH" != "main" ]]; then
   echo "ERROR: current branch is '$BRANCH'; must be on 'main'." >&2
@@ -135,7 +189,13 @@ if [[ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]]; then
   exit 1
 fi
 
-echo "Preconditions OK: ${CURRENT_VERSION} -> ${VERSION} on main (${HEAD_SHA:0:7})"
+if ! ./scripts/changelog-section.sh "$VERSION" >/dev/null 2>&1; then
+  echo "ERROR: CHANGELOG.md has no section for '${VERSION}'." >&2
+  echo "Run 'scripts/release.sh --scaffold-changelog ${VERSION}' to insert a draft, edit it, commit CHANGELOG.md, and re-run." >&2
+  exit 1
+fi
+
+echo "Preconditions OK: ${CURRENT_VERSION} -> ${VERSION} on main (${HEAD_SHA:0:7}) (CHANGELOG.md verified)"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   cat <<EOF
