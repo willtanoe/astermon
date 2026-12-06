@@ -416,9 +416,10 @@ async function main() {
 
     // Verify a second window (Audit) also avoids overflow:hidden on .win-body and scrolls at small size (750x220)
     await openApp("audit");
-    await page.waitForSelector(".ops-audit-app table tbody tr", { timeout: 10000 });
+    await page.locator(".ops-audit-app table tbody tr").last().waitFor({ timeout: 10000 });
     await page.evaluate(() => {
-      const auditWin = document.querySelector(".ops-audit-app")?.closest(".window");
+      const apps = document.querySelectorAll(".ops-audit-app");
+      const auditWin = apps[apps.length - 1]?.closest(".window");
       if (auditWin instanceof HTMLElement) {
         auditWin.style.left = "24px";
         auditWin.style.top = "24px";
@@ -427,8 +428,9 @@ async function main() {
       }
     });
     const auditInitial = await page.evaluate(() => {
-      const body = document.querySelector(".ops-audit-app");
-      const wrap = document.querySelector(".ops-audit-app .ops-table-wrap");
+      const apps = document.querySelectorAll(".ops-audit-app");
+      const body = apps[apps.length - 1];
+      const wrap = body?.querySelector(".ops-table-wrap");
       const cs = body ? getComputedStyle(body) : null;
       return body && wrap
         ? {
@@ -444,22 +446,26 @@ async function main() {
       auditInitial.scrollHeight > auditInitial.clientHeight,
       `Audit table wrap must overflow at 750x220 (scrollHeight=${auditInitial.scrollHeight}, clientHeight=${auditInitial.clientHeight})`,
     );
-    const auditBox = await page.locator(".ops-audit-app .ops-table-wrap").boundingBox();
+    const auditWrap = page.locator(".ops-audit-app .ops-table-wrap").last();
+    const auditBox = await auditWrap.boundingBox();
     assert.ok(auditBox, "Audit table wrap bounding box must exist");
     await page.mouse.move(auditBox.x + auditBox.width / 2, auditBox.y + auditBox.height / 2);
     await page.mouse.wheel(0, 200);
     await page.waitForFunction(() => {
-      const wrap = document.querySelector(".ops-audit-app .ops-table-wrap");
+      const apps = document.querySelectorAll(".ops-audit-app");
+      const wrap = apps[apps.length - 1]?.querySelector(".ops-table-wrap");
       return wrap && wrap.scrollTop > 0;
     }, null, { timeout: 5000 });
     await page.evaluate(() => {
-      const wrap = document.querySelector(".ops-audit-app .ops-table-wrap");
+      const apps = document.querySelectorAll(".ops-audit-app");
+      const wrap = apps[apps.length - 1]?.querySelector(".ops-table-wrap");
       if (wrap) wrap.scrollTop = 0;
     });
-    await page.click(".ops-audit-app .ops-table-wrap");
+    await auditWrap.click();
     await page.keyboard.press("PageDown");
     await page.waitForFunction(() => {
-      const wrap = document.querySelector(".ops-audit-app .ops-table-wrap");
+      const apps = document.querySelectorAll(".ops-audit-app");
+      const wrap = apps[apps.length - 1]?.querySelector(".ops-table-wrap");
       return wrap && wrap.scrollTop > 0;
     }, null, { timeout: 5000 });
 
