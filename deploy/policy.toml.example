@@ -43,3 +43,7 @@ max_output_bytes = 65536
 # and set NoNewPrivileges=no in /etc/systemd/system/astermon-node.service.
 sudo_systemctl = false
 sudo_firewall = false
+
+# Set true (or pass --enable-self-update to install-node.sh) to allow
+# hub-signed, approval-gated node.self_update actions.
+allow_self_update = false

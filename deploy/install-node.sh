@@ -10,6 +10,7 @@ TARBALL=""
 EXPECTED_SHA256=""
 SKIP_CHECKSUM=0
 SKIP_SERVICE=0
+ENABLE_SELF_UPDATE=0
 NODE_USER="astermon-node"
 INSTALL_DIR="/opt/astermon-node"
 CONFIG_DIR="/etc/astermon-node"
@@ -19,7 +20,7 @@ SERVICE_NAME="astermon-node"
 
 usage() {
   cat <<'EOF'
-Usage: install-node.sh --hub-url <URL> --tarball <PATH> [--token-stdin | --token-file <PATH> | --token <TOKEN>] [--sha256 <HEX>] [--hub-fingerprint <SHA256>] [--skip-checksum] [--skip-service]
+Usage: install-node.sh --hub-url <URL> --tarball <PATH> [--token-stdin | --token-file <PATH> | --token <TOKEN>] [--sha256 <HEX>] [--hub-fingerprint <SHA256>] [--enable-self-update] [--skip-checksum] [--skip-service]
                        [--user <USER>] [--install-dir <DIR>] [--config-dir <DIR>] [--state-dir <DIR>]
                        [--unit-dir <DIR>] [--service-name <NAME>]
 
@@ -66,6 +67,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --skip-service)
       SKIP_SERVICE=1
+      shift
+      ;;
+    --enable-self-update)
+      ENABLE_SELF_UPDATE=1
       shift
       ;;
     --user)
@@ -211,6 +216,13 @@ install -d -m 0755 "$CONFIG_DIR"
 if [[ ! -f "$CONFIG_DIR/policy.toml" ]]; then
   install -m 0644 "$SRC_DIR/policy.toml.example" "$CONFIG_DIR/policy.toml"
 fi
+if [[ $ENABLE_SELF_UPDATE -eq 1 ]]; then
+  if grep -qE '^[[:space:]]*allow_self_update[[:space:]]*=' "$CONFIG_DIR/policy.toml"; then
+    sed -i -E 's|^[[:space:]]*allow_self_update[[:space:]]*=.*|allow_self_update = true|' "$CONFIG_DIR/policy.toml"
+  else
+    printf '\nallow_self_update = true\n' >>"$CONFIG_DIR/policy.toml"
+  fi
+fi
 
 install -d -m 0755 "$UNIT_DIR"
 UNIT_DST="$UNIT_DIR/${SERVICE_NAME}.service"
@@ -229,10 +241,31 @@ else
   chmod 0644 "$UNIT_DST"
 fi
 
+if [[ $ENABLE_SELF_UPDATE -eq 1 ]]; then
+  if [[ -f "$SRC_DIR/apply-node-update.sh" ]]; then
+    install -m 0755 "$SRC_DIR/apply-node-update.sh" "$INSTALL_DIR/apply-node-update.sh"
+  fi
+  if [[ -f "$SRC_DIR/astermon-node-update.path" && -f "$SRC_DIR/astermon-node-update.service" ]]; then
+    sed -e "s|/var/lib/astermon-node|${STATE_DIR}|g" \
+      "$SRC_DIR/astermon-node-update.path" >"$UNIT_DIR/${SERVICE_NAME}-update.path"
+    chmod 0644 "$UNIT_DIR/${SERVICE_NAME}-update.path"
+    sed \
+      -e "s|/opt/astermon-node|${INSTALL_DIR}|g" \
+      -e "s|/var/lib/astermon-node|${STATE_DIR}|g" \
+      -e "s|--service-name astermon-node|--service-name ${SERVICE_NAME}|g" \
+      -e "s|astermon-node.service|${SERVICE_NAME}.service|g" \
+      "$SRC_DIR/astermon-node-update.service" >"$UNIT_DIR/${SERVICE_NAME}-update.service"
+    chmod 0644 "$UNIT_DIR/${SERVICE_NAME}-update.service"
+  fi
+fi
+
 if [[ $SKIP_SERVICE -eq 0 ]]; then
   systemctl daemon-reload
   systemctl enable --now "${SERVICE_NAME}.service"
   systemctl restart "${SERVICE_NAME}.service"
+  if [[ $ENABLE_SELF_UPDATE -eq 1 && -f "$UNIT_DIR/${SERVICE_NAME}-update.path" ]]; then
+    systemctl enable --now "${SERVICE_NAME}-update.path"
+  fi
 fi
 
 echo "${SERVICE_NAME} installed successfully"

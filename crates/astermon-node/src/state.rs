@@ -46,6 +46,10 @@ impl NodeStateStore {
         Self { dir: dir.into() }
     }
 
+    pub fn state_dir(&self) -> &Path {
+        &self.dir
+    }
+
     pub fn key_path(&self) -> PathBuf {
         self.dir.join("node.key")
     }

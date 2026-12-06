@@ -395,6 +395,10 @@ async fn execute_verified_tool(
             }
             exec_firewall_block_ip(id, target, policy.sudo_firewall).await
         }
+        "node.self_update" => err_result(
+            id,
+            "node.self_update must be executed via authenticated WS session".to_string(),
+        ),
         other => err_result(id, format!("unsupported tool '{other}'")),
     }
 }

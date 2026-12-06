@@ -16,8 +16,9 @@ use tracing::{error, info, warn};
 use crate::{
     nonce_cache::NonceCache,
     policy::Policy,
+    self_update::{verify_and_stage_tarball, write_healthy_version},
     state::{decode_hub_pubkey, NodeIdentity, NodeStateStore},
-    tools::{collect_runtime_protected_ips, verify_and_execute},
+    tools::{collect_runtime_protected_ips, verify_and_execute, verify_envelope_for_node},
 };
 
 const HEARTBEAT_SECS: u64 = 15;
@@ -162,7 +163,7 @@ enum SessionOutcome {
 async fn run_single_session(
     identity: &NodeIdentity,
     sk: &SigningKey,
-    _store: &NodeStateStore,
+    store: &NodeStateStore,
     policy: &Policy,
 ) -> SessionOutcome {
     let hub_vk = match decode_hub_pubkey(&identity.hub_pubkey_b64) {
@@ -215,6 +216,9 @@ async fn run_single_session(
                     }
                     HubOutbound::Authenticated { .. } => {
                         info!(node_id = %identity.node_id, "authenticated to hub");
+                        if let Err(e) = write_healthy_version(store, env!("CARGO_PKG_VERSION")) {
+                            warn!("failed to write healthy-version marker: {e}");
+                        }
                         break;
                     }
                     HubOutbound::Revoke { reason } => {
@@ -265,6 +269,18 @@ async fn run_single_session(
                         match outbound {
                             HubOutbound::Action { envelope } => {
                                 let res = match serde_json::from_value::<ActionEnvelope>(envelope) {
+                                    Ok(env) if env.tool == "node.self_update" => {
+                                        handle_self_update_action(
+                                            &mut ws,
+                                            &env,
+                                            &hub_vk,
+                                            &identity.node_id,
+                                            policy,
+                                            &mut nonces,
+                                            store,
+                                        )
+                                        .await
+                                    }
                                     Ok(env) => {
                                         verify_and_execute(
                                             &env,
@@ -328,6 +344,170 @@ async fn run_single_session(
                 }
             }
         }
+    }
+}
+
+async fn handle_self_update_action<S>(
+    ws: &mut S,
+    env: &ActionEnvelope,
+    hub_vk: &ed25519_dalek::VerifyingKey,
+    expected_node_id: &str,
+    policy: &Policy,
+    nonces: &mut NonceCache,
+    store: &NodeStateStore,
+) -> astermon_proto::protocol::ActionResultPayload
+where
+    S: futures::Sink<Message, Error = tokio_tungstenite::tungstenite::Error>
+        + futures::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>>
+        + Unpin,
+{
+    let started = std::time::Instant::now();
+    let mk_err = |msg: String| astermon_proto::protocol::ActionResultPayload {
+        action_id: env.action_id.clone(),
+        ok: false,
+        exit_code: Some(1),
+        stdout: None,
+        stderr: None,
+        data: None,
+        error: Some(msg),
+        duration_ms: Some(started.elapsed().as_millis() as u64),
+    };
+
+    if let Err(reason) =
+        verify_envelope_for_node(env, hub_vk, expected_node_id, policy, nonces, now_ms())
+    {
+        return mk_err(reason);
+    }
+
+    let version = env
+        .args
+        .get("version")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let expected_sha256 = env
+        .args
+        .get("sha256")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let running_version = env!("CARGO_PKG_VERSION");
+    match astermon_proto::protocol::is_semver_newer(&version, running_version) {
+        Ok(true) => {}
+        Ok(false) => {
+            return mk_err(format!(
+                "refusing update: target version '{version}' is not newer than running '{running_version}'"
+            ));
+        }
+        Err(e) => return mk_err(e),
+    }
+
+    let arch = std::env::consts::ARCH.to_string();
+    if let Err(e) = send_json(
+        ws,
+        &NodeInbound::RequestUpdateTarball {
+            action_id: env.action_id.clone(),
+            version: version.clone(),
+            arch: arch.clone(),
+        },
+    )
+    .await
+    {
+        return mk_err(format!("failed to request update tarball: {e}"));
+    }
+
+    let mut chunks: Vec<Option<Vec<u8>>> = Vec::new();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let frame = match tokio::time::timeout_at(deadline, ws.next()).await {
+            Ok(f) => f,
+            Err(_) => return mk_err("timed out receiving update tarball from hub".to_string()),
+        };
+        match frame {
+            Some(Ok(Message::Text(txt))) => {
+                let outbound: HubOutbound = match serde_json::from_str(&txt) {
+                    Ok(v) => v,
+                    Err(e) => return mk_err(format!("bad frame while receiving update: {e}")),
+                };
+                match outbound {
+                    HubOutbound::UpdateTarballChunk {
+                        action_id,
+                        index,
+                        total_chunks,
+                        data_b64,
+                        ..
+                    } if action_id == env.action_id => {
+                        if total_chunks == 0 || total_chunks > 1024 {
+                            return mk_err("invalid update chunk count".to_string());
+                        }
+                        if chunks.is_empty() {
+                            chunks.resize(total_chunks as usize, None);
+                        }
+                        let idx = index as usize;
+                        if idx >= chunks.len() {
+                            return mk_err("update chunk index out of range".to_string());
+                        }
+                        let bytes = match B64.decode(data_b64.as_bytes()) {
+                            Ok(b) => b,
+                            Err(e) => return mk_err(format!("invalid update chunk base64: {e}")),
+                        };
+                        chunks[idx] = Some(bytes);
+                        if chunks.iter().all(|c| c.is_some()) {
+                            break;
+                        }
+                    }
+                    HubOutbound::UpdateTarballError { action_id, message }
+                        if action_id == env.action_id =>
+                    {
+                        return mk_err(message);
+                    }
+                    HubOutbound::HeartbeatAck { .. } => {}
+                    HubOutbound::Revoke { reason } => {
+                        return mk_err(format!("revoked during update: {reason}"));
+                    }
+                    _ => {}
+                }
+            }
+            Some(Ok(Message::Close(_))) | None => {
+                return mk_err("hub closed connection while downloading update".to_string());
+            }
+            Some(Err(e)) => return mk_err(format!("ws error while downloading update: {e}")),
+            _ => {}
+        }
+    }
+
+    let mut tarball = Vec::new();
+    for c in chunks.into_iter().flatten() {
+        tarball.extend_from_slice(&c);
+    }
+
+    match verify_and_stage_tarball(
+        store,
+        &version,
+        &expected_sha256,
+        &arch,
+        running_version,
+        &tarball,
+        now_ms(),
+    ) {
+        Ok(pending) => astermon_proto::protocol::ActionResultPayload {
+            action_id: env.action_id.clone(),
+            ok: true,
+            exit_code: Some(0),
+            stdout: Some(format!(
+                "staged astermon-node {} (sha256:{})",
+                pending.version, pending.sha256
+            )),
+            stderr: None,
+            data: Some(serde_json::json!({
+                "staged": true,
+                "version": pending.version,
+                "sha256": pending.sha256,
+            })),
+            error: None,
+            duration_ms: Some(started.elapsed().as_millis() as u64),
+        },
+        Err(e) => mk_err(e),
     }
 }
 

@@ -49,6 +49,8 @@ struct PolicyFile {
     sudo_systemctl: bool,
     #[serde(default)]
     sudo_firewall: bool,
+    #[serde(default)]
+    allow_self_update: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -137,6 +139,7 @@ pub struct Policy {
     max_output_bytes: usize,
     pub sudo_systemctl: bool,
     pub sudo_firewall: bool,
+    pub allow_self_update: bool,
 }
 
 impl Policy {
@@ -150,6 +153,7 @@ impl Policy {
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
             sudo_systemctl: false,
             sudo_firewall: false,
+            allow_self_update: false,
         }
     }
 
@@ -221,6 +225,7 @@ impl Policy {
             max_output_bytes,
             sudo_systemctl: parsed.sudo_systemctl,
             sudo_firewall: parsed.sudo_firewall,
+            allow_self_update: parsed.allow_self_update,
         })
     }
 
@@ -235,6 +240,9 @@ impl Policy {
     }
 
     pub fn allows_tool(&self, tool: &str) -> bool {
+        if tool == "node.self_update" {
+            return self.allow_self_update;
+        }
         tool_spec(tool).is_some() && self.allowed_tools.contains(tool)
     }
 

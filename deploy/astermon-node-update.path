@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for staged astermon-node self-update requests
+
+[Path]
+PathExists=/var/lib/astermon-node/pending-update.json
+
+[Install]
+WantedBy=multi-user.target

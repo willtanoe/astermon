@@ -3,5 +3,6 @@
 pub mod client;
 pub mod nonce_cache;
 pub mod policy;
+pub mod self_update;
 pub mod state;
 pub mod tools;

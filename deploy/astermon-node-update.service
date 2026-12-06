@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply staged astermon-node self-update with automatic rollback
+After=astermon-node.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/astermon-node/apply-node-update.sh --install-dir /opt/astermon-node --state-dir /var/lib/astermon-node --service-name astermon-node
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=astermon-node-update
