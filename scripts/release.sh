@@ -1,0 +1,207 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/release.sh [--dry-run] [--push] <VERSION>
+
+Prepare a release commit and annotated tag for <VERSION> (X.Y.Z or X.Y.Z-rcN).
+
+Options:
+  --dry-run   Validate preconditions and print planned edits without modifying git/files
+  --push      Push main and the v<VERSION> tag to origin after pre-push checks pass
+  -h, --help  Show this help
+EOF
+}
+
+DRY_RUN=0
+DO_PUSH=0
+VERSION=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    --push)
+      DO_PUSH=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    -*)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      if [[ -n "$VERSION" ]]; then
+        echo "Unexpected extra argument: $1" >&2
+        usage >&2
+        exit 2
+      fi
+      VERSION="$1"
+      shift
+      ;;
+  esac
+done
+
+if [[ -z "$VERSION" ]]; then
+  usage >&2
+  exit 2
+fi
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+cd "$ROOT"
+
+if [[ ! -f Cargo.toml ]]; then
+  echo "ERROR: run scripts/release.sh from inside the astermon repository." >&2
+  exit 1
+fi
+
+CURRENT_VERSION=$(python3 - <<'PY'
+import re, pathlib
+txt = pathlib.Path("Cargo.toml").read_text(encoding="utf-8")
+m = re.search(r'^version\s*=\s*"([^"]+)"', txt, re.M)
+if not m:
+    raise SystemExit("cannot read version from Cargo.toml")
+print(m.group(1))
+PY
+)
+
+python3 - "$CURRENT_VERSION" "$VERSION" <<'PY'
+import re, sys
+
+cur_s, new_s = sys.argv[1], sys.argv[2]
+SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-rc(\d+))?$")
+
+def parse(v):
+    m = SEMVER_RE.match(v)
+    if not m:
+        return None
+    maj, min_, pat = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    rc = m.group(4)
+    if rc is not None:
+        rc_num = int(rc)
+        if rc_num < 1:
+            return None
+        return (maj, min_, pat, 0, rc_num)
+    return (maj, min_, pat, 1, 0)
+
+cur_p = parse(cur_s)
+new_p = parse(new_s)
+if new_p is None:
+    print(f"ERROR: invalid version '{new_s}' (expected X.Y.Z or X.Y.Z-rcN with N>=1)", file=sys.stderr)
+    sys.exit(1)
+if cur_p is None:
+    print(f"ERROR: invalid current version in Cargo.toml: '{cur_s}'", file=sys.stderr)
+    sys.exit(1)
+if new_p <= cur_p:
+    print(f"ERROR: new version {new_s} must be higher than current version {cur_s}", file=sys.stderr)
+    sys.exit(1)
+PY
+
+if [[ -n "$(git status --porcelain)" ]]; then
+  echo "ERROR: working tree is not clean; commit or stash changes first." >&2
+  exit 1
+fi
+
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
+if [[ "$BRANCH" != "main" ]]; then
+  echo "ERROR: current branch is '$BRANCH'; must be on 'main'." >&2
+  exit 1
+fi
+
+git fetch origin main --tags --quiet
+
+HEAD_SHA=$(git rev-parse HEAD)
+ORIGIN_SHA=$(git rev-parse origin/main)
+if [[ "$HEAD_SHA" != "$ORIGIN_SHA" ]]; then
+  echo "ERROR: local main ($HEAD_SHA) does not equal origin/main ($ORIGIN_SHA)." >&2
+  exit 1
+fi
+
+TAG="v${VERSION}"
+if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+  echo "ERROR: local tag '${TAG}' already exists." >&2
+  exit 1
+fi
+
+if [[ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]]; then
+  echo "ERROR: remote tag '${TAG}' already exists on origin." >&2
+  exit 1
+fi
+
+echo "Preconditions OK: ${CURRENT_VERSION} -> ${VERSION} on main (${HEAD_SHA:0:7})"
+
+if [[ "$DRY_RUN" -eq 1 ]]; then
+  cat <<EOF
+[dry-run] Would update version ${CURRENT_VERSION} -> ${VERSION} in:
+  - Cargo.toml
+  - crates/astermon-proto/Cargo.toml
+  - crates/astermon-node/Cargo.toml
+  - Cargo.lock (via cargo update -w --offline)
+  - frontend/package.json (only if version equals ${CURRENT_VERSION})
+  - docs/NODE-DEPLOY.md, docs/DEPLOY-HUB.md
+[dry-run] Would run ./scripts/generate-third-party-licenses.sh
+[dry-run] Would run bash scripts/pre-push-check.sh
+[dry-run] Would commit "release: ${TAG}" and create annotated tag "${TAG}"
+[dry-run] Would print: git push origin main ${TAG}
+EOF
+  exit 0
+fi
+
+python3 - "$CURRENT_VERSION" "$VERSION" <<'PY'
+import json, pathlib, re, sys
+
+cur_v, new_v = sys.argv[1], sys.argv[2]
+
+for rel in ["Cargo.toml", "crates/astermon-proto/Cargo.toml", "crates/astermon-node/Cargo.toml"]:
+    p = pathlib.Path(rel)
+    txt = p.read_text(encoding="utf-8")
+    updated, count = re.subn(r'^(version\s*=\s*")[^"]+(")', rf'\g<1>{new_v}\2', txt, count=1, flags=re.M)
+    if count != 1:
+        raise SystemExit(f"failed to update version in {rel}")
+    p.write_text(updated, encoding="utf-8")
+
+pkg_path = pathlib.Path("frontend/package.json")
+if pkg_path.exists():
+    pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+    if pkg.get("version") == cur_v:
+        pkg["version"] = new_v
+        pkg_path.write_text(json.dumps(pkg, indent=2) + "\n", encoding="utf-8")
+
+for doc_rel in ["docs/NODE-DEPLOY.md", "docs/DEPLOY-HUB.md"]:
+    dp = pathlib.Path(doc_rel)
+    if dp.exists():
+        dtxt = dp.read_text(encoding="utf-8")
+        dp.write_text(dtxt.replace(cur_v, new_v), encoding="utf-8")
+PY
+
+if command -v cargo >/dev/null 2>&1; then
+  cargo update -w --offline
+elif [[ -x /root/.cargo/bin/cargo ]]; then
+  /root/.cargo/bin/cargo update -w --offline
+else
+  echo "ERROR: cargo not found" >&2
+  exit 1
+fi
+
+./scripts/generate-third-party-licenses.sh
+bash scripts/pre-push-check.sh
+
+git add -A
+git commit -m "release: ${TAG}"
+git tag -a "${TAG}" -m "Release ${TAG}"
+
+echo ""
+echo "Release commit and annotated tag ${TAG} created."
+echo "Push command:"
+echo "  git push origin main ${TAG}"
+
+if [[ "$DO_PUSH" -eq 1 ]]; then
+  git push origin main "${TAG}"
+fi
