@@ -69,7 +69,7 @@ class OpsAuditView {
     this.verifyBanner = h("div", { class: "ops-banner hidden" });
 
     const split = h("div", { class: "ops-split" });
-    const tableWrap = h("div", { class: "ops-table-wrap" });
+    const tableWrap = h("div", { class: "ops-table-wrap", tabIndex: -1 });
     const table = h("table", { class: "ops-table" });
     const thead = h(
       "thead",

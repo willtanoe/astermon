@@ -461,7 +461,7 @@ async function main() {
       const wrap = apps[apps.length - 1]?.querySelector(".ops-table-wrap");
       if (wrap) wrap.scrollTop = 0;
     });
-    await auditWrap.click();
+    await page.locator(".ops-audit-app table thead").last().click();
     await page.keyboard.press("PageDown");
     await page.waitForFunction(() => {
       const apps = document.querySelectorAll(".ops-audit-app");
