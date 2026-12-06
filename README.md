@@ -10,11 +10,12 @@ The hub (`astermon`) runs inside a hardened `systemd` sandbox, serves the web de
 
 ## Features
 
-- **Single-chat scoped Ops Agent:** One persistent chat window with a node scope selector (`All authorized nodes` or a specific node), live SSE phase updates, inline one-click `Approve` / `Reject` cards, and a daily token/cost usage meter.
+- **Fleet-first workspace & global scope:** Taskbar scope selector (`All Fleet`, `Hub`, or a specific node), read-only desktop **Fleet Overview** landing card, and fleet-aware **Resource Monitor** (fleet aggregates + ranked node table, per-node history sparklines).
+- **Single-chat scoped Ops Agent:** One persistent chat window synchronized with the global node scope, live SSE phase updates, inline one-click `Approve` / `Reject` cards, and a daily token/cost usage meter.
 - **First-class local hub node:** Installs and enrolls `"This server (<hostname>)"` automatically (`--with-local-node`) in read-only mode with hard self-protection against modifying Astermon units.
-- **Fleet & Node Status:** Live online/offline node list, `"This server"` local badge, structured per-node status (load, memory, disk, grouped systemd units, failed units, PM2), and single-use enrollment token generator with copy-pastable install command.
+- **Fleet & Node Management:** Clickable status filters (`All`, `Online`, `Offline`, `Stale`, `Outdated`, `Failed`), sortable node table, tabbed node detail (`Overview`, `Resources`, `Services`, `Activity`, `Policy`), inline rename/revoke, and step-by-step enrollment with `--enable-self-update` option and pending token management.
 - **Approvals & Hash-Chained Audit:** Dedicated **Approvals** queue in parity with inline chat cards, `action_hash`-bound Ed25519 envelopes, and tamper-evident **Ops Audit** log with `/api/ops/audit/verify`.
-- **Governance & Control Panel:** Threshold **Alerts**, per-run and per-day **Usage & Budgets**, live **Model Settings** persisted to `0600` `/etc/astermon/llm.env`, **Security** panel, and local-node mutation toggle under **Control Panel > Components**.
+- **Governance & Control Panel:** Threshold **Alerts**, per-run and per-day **Usage & Budgets**, live **Model Settings** persisted to `0600` `/etc/astermon/llm.env`, **Security** panel, local-node mutation toggle under **Control Panel > Components**, and centralized hub/node **Updates** with sequential canary rollout.
 
 ## Screenshots
 

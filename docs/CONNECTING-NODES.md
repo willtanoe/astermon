@@ -84,8 +84,9 @@ Ensure `System clock synchronized: yes` and `NTP service: active` (for example v
 ## 4. Reconnect, Restart, Revoke, and Token Reuse
 
 - **Reconnect / Hub restart:** `astermon-node` automatically reconnects with exponential backoff (`systemd` `Restart=on-failure`, `RestartSec=3`). On hub restart, `RunEngine::recover_stale` marks any in-flight `running` or `waiting_approval` runs as `failed` (`hub_restarted`) and never re-runs mutating tools automatically.
-- **Revoke:** Revoking `<NODE_ID>` in **Fleet** terminates the WSS session with a revoke frame; `astermon-node` deletes `identity.json` and `node.key` and exits cleanly. A revoked node cannot reconnect with its old key.
-- **Token reuse:** `<ENROLL_TOKEN>` is single-use and expires after 15 minutes; any second attempt fails with `unauthorized: invalid enrollment token`.
+- **Revoke & Rename:** Administrators can rename nodes in **Fleet** (`PATCH /api/ops/nodes/{id}`) or revoke pending unused enrollment tokens (`DELETE /api/ops/enrollment-tokens/{id}`). Revoking an enrolled `<NODE_ID>` in **Fleet** (confirmed in-UI) terminates the WSS session with a revoke frame; `astermon-node` deletes `identity.json` and `node.key` and exits cleanly. A revoked node cannot reconnect with its old key.
+- **Token reuse:** `<ENROLL_TOKEN>` is single-use, shown once in the UI until dismissed, and expires after 15 minutes; any second attempt fails with `unauthorized: invalid enrollment token`.
+- **Uniform absent-metric handling:** Older `astermon-node` agents that do not report newer overview fields (`arch`, swap, or policy metadata) report `null` and display `"not reported by this agent version"` in **Fleet** and **Resource Monitor**.
 
 ## 5. Nodes Behind NAT or a Reverse Proxy
 

@@ -141,7 +141,8 @@ The Astermon hub never runs `systemctl`, `journalctl`, `ss`, or firewall command
 
 Node self-updates are **off by default** (`allow_self_update = false` in `/etc/astermon-node/policy.toml`).
 
-- **How to enable:** Pass `--enable-self-update` to `install-node.sh` during installation (or set `allow_self_update = true` in `/etc/astermon-node/policy.toml` and install `apply-node-update.sh`, `astermon-node-update.path`, and `astermon-node-update.service`).
+- **How to enable:** Pass `--enable-self-update` to `install-node.sh` during installation (or check **Enable self-update on this node** when generating the install command in **Fleet**; or set `allow_self_update = true` in `/etc/astermon-node/policy.toml` and install `apply-node-update.sh`, `astermon-node-update.path`, and `astermon-node-update.service`).
+- **Managing updates:** All node self-update requests and **Update All Eligible** canary rollouts are managed from **Control Panel > Updates** on the hub (nodes with `allow_self_update = false` or incompatible versions show the exact disabled reason). Older node binaries that do not report `arch` or swap/policy fields render `"not reported by this agent version"` cleanly in **Fleet** and **Resource Monitor**.
 - **Trust model:**
   - **Update trust root:** The hub trusts GitHub Releases for the configured repository (`SHA256SUMS` and tarballs from the same tagged release), protected by GitHub tag protection and repository 2FA. The hub verifies tarball SHA-256 against `SHA256SUMS` from that release, but does **not** verify Sigstore build-provenance attestations automatically.
   - Only tagged GitHub Releases (`vX.Y.Z` or `vX.Y.Z-rcN` when `update_channel = "rc"` on the hub) are eligible; commits and `main` are never used.
