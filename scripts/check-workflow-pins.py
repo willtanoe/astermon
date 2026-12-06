@@ -28,13 +28,43 @@ for wf in sorted(pathlib.Path(".github/workflows").glob("*.yml")):
     data = yaml.safe_load(text)
     if "permissions" not in data:
         errors.append(f"{wf}: missing top-level permissions")
+    wf_env = data.get("env") or {}
     for jname, jbody in (data.get("jobs") or {}).items():
         if "permissions" not in jbody:
             errors.append(f"{wf}: job '{jname}' missing explicit permissions")
+        steps = jbody.get("steps") or []
+        has_checkout = any(
+            str(s.get("uses", "")).startswith("actions/checkout")
+            for s in steps
+            if isinstance(s, dict)
+        )
+        if not has_checkout:
+            job_env = jbody.get("env") or {}
+            for s in steps:
+                if not isinstance(s, dict) or "run" not in s:
+                    continue
+                step_env = s.get("env") or {}
+                has_gh_repo = (
+                    "GH_REPO" in wf_env or "GH_REPO" in job_env or "GH_REPO" in step_env
+                )
+                if has_gh_repo:
+                    continue
+                for rline in str(s["run"]).splitlines():
+                    rs = rline.strip()
+                    if not rs or rs.startswith("#") or rs.startswith("echo "):
+                        continue
+                    if re.search(r"(?:^|[;&|(\s])gh\s+", rs) and not re.search(
+                        r"(?:--repo|-R)(?:=|\s+)", rs
+                    ):
+                        errors.append(
+                            f"{wf}: job '{jname}' step '{s.get('name', '<unnamed>')}' calls gh without actions/checkout, GH_REPO, or --repo: {rs}"
+                        )
 
 if errors:
     for err in errors:
         print("ERROR:", err, file=sys.stderr)
     sys.exit(1)
 
-print(f"OK: verified {checked_uses} SHA-pinned uses: lines and explicit permissions across all workflows.")
+print(
+    f"OK: verified {checked_uses} SHA-pinned uses: lines, explicit permissions, and checkout-free gh repo context across all workflows."
+)

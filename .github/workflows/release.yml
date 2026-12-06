@@ -432,6 +432,7 @@ jobs:
         # current release if the runner's copy is too old (F10).
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           verifier=$(command -v gh)
@@ -491,10 +492,11 @@ jobs:
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           tag="${{ needs.prepare.outputs.tag }}"
-          gh release view "$tag" --json assets --jq '.assets[].name' | sort > published-assets.txt
+          gh release view "$tag" --repo "${{ github.repository }}" --json assets --jq '.assets[].name' | sort > published-assets.txt
           cat published-assets.txt
           for asset in astermon-linux-x86_64 astermon-linux-aarch64 SHA256SUMS install.sh uninstall.sh astermon.toml.example; do
             grep -qx "$asset" published-assets.txt || {
