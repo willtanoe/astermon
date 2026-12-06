@@ -400,7 +400,8 @@ async function main() {
       const el = document.querySelector(".ops-fleet-app");
       if (el) el.scrollTop = 0;
     });
-    await page.click(".ops-fleet-app .ops-fleet-status");
+    await page.click(".ops-fleet-app .ops-fleet-summary");
+    await page.keyboard.press("PageDown");
     await page.keyboard.press("End");
     await page.waitForFunction(() => {
       const el = document.querySelector(".ops-fleet-app");
