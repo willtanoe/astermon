@@ -202,6 +202,15 @@ if [[ -z "$SRC_DIR" ]]; then
   SRC_DIR="$TMP_DIR"
 fi
 
+if [[ $ENABLE_SELF_UPDATE -eq 1 ]]; then
+  for req_file in apply-node-update.sh astermon-node-update.path astermon-node-update.service; do
+    if [[ ! -f "$SRC_DIR/$req_file" ]]; then
+      echo "ERROR: self-update requested (--enable-self-update / --enable-self-update-only) but required file '$req_file' is missing from tarball ($TARBALL)" >&2
+      exit 1
+    fi
+  done
+fi
+
 if [[ -z "$HUB_FINGERPRINT" && "$HUB_URL" == http://* ]]; then
   echo "WARNING: enrolling over plaintext http:// without --hub-fingerprint; hub public key will be trusted on first use (TOFU)." >&2
 fi
