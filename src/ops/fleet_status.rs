@@ -420,6 +420,15 @@ pub fn sample_from_report(report: &NodeStatusReport) -> NodeMetricSample {
     }
 }
 
+pub async fn get_node_helper_ready(node_id: &str) -> Option<bool> {
+    let guard = cache().lock().await;
+    guard
+        .get(node_id)
+        .and_then(|r| r.overview.as_ref())
+        .and_then(|ov| ov.get("selfUpdateHelperReady"))
+        .and_then(Value::as_bool)
+}
+
 /// Ingest lightweight host metrics carried in a node's periodic heartbeat without
 /// sending signed envelopes or writing audit rows.
 pub async fn ingest_heartbeat_metrics(

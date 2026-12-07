@@ -35,10 +35,25 @@ export function createApprovalCard(
     const sha256 = typeof argsObj.sha256 === "string" ? argsObj.sha256 : "unknown";
     const currentVersion = opts.currentVersion ?? item.nodeAgentVersion ?? "unknown";
     const arch = opts.arch ?? item.nodeArch ?? "x86_64";
+    const cleanVer = targetVersion.replace(/^v/, "");
+    const helperUnknown = item.nodeSelfUpdateHelperReady !== true;
     selfUpdateSummary = h(
       "div",
-      { class: "ops-muted ops-self-update-summary" },
-      `Node: ${nodeName} | Current: ${currentVersion} -> Target: ${targetVersion} | Arch: ${arch} | SHA-256: ${sha256}`,
+      { class: "ops-self-update-summary" },
+      h(
+        "div",
+        { class: "ops-muted" },
+        `Node: ${nodeName} | Current: ${currentVersion} -> Target: ${targetVersion} | Arch: ${arch} | SHA-256: ${sha256}`,
+      ),
+      ...(helperUnknown
+        ? [
+            h(
+              "div",
+              { class: "ops-banner ops-banner--warn" },
+              `Helper status unknown (this agent version does not report it). If the helper is missing, this update fails safely and changes nothing. Install it with: sudo bash install-node.sh --enable-self-update-only --tarball astermon-node-${cleanVer}-linux-${arch}.tar.gz`,
+            ),
+          ]
+        : []),
     );
   }
 

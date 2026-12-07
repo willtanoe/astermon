@@ -138,6 +138,29 @@ test("compatibility gating and update eligibility enforce hub-first ordering and
   const hmElig = evaluateNodeUpdateEligibility(helperMissing, "0.10.1", "0.10.2");
   assert.equal(hmElig.eligible, false);
   assert.match(hmElig.reason || "", /helper not installed/i);
+
+  const unknownHelper = makeNode({
+    nodeId: "n_0101",
+    agentVersion: "0.10.1",
+    updateAvailable: true,
+    allowSelfUpdate: true,
+    selfUpdateHelperReady: null,
+  });
+  assert.equal(
+    selfUpdateReadiness(unknownHelper).label,
+    "helper status unknown (this agent version does not report it)",
+  );
+  const singleUnknown = evaluateNodeUpdateEligibility(unknownHelper, "0.10.1", "0.10.2");
+  assert.equal(singleUnknown.eligible, true);
+  assert.equal(singleUnknown.requiresConfirm, true);
+  const rolloutDefaultUnknown = evaluateNodeUpdateEligibility(unknownHelper, "0.10.1", "0.10.2", {
+    includeUnknownHelper: false,
+  });
+  assert.equal(rolloutDefaultUnknown.eligible, false);
+  const rolloutIncludedUnknown = evaluateNodeUpdateEligibility(unknownHelper, "0.10.1", "0.10.2", {
+    includeUnknownHelper: true,
+  });
+  assert.equal(rolloutIncludedUnknown.eligible, true);
 });
 
 test("buildNodeInstallCommand appends --enable-self-update before --token-stdin when checked", () => {

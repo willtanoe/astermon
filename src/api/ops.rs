@@ -304,7 +304,14 @@ async fn list_approvals(
     user: AuthUser,
     Query(q): Query<ApprovalsQuery>,
 ) -> AppResult<Json<Value>> {
-    let items = approvals::list_approvals_for_user(&state.db, &user, q.status.as_deref()).await?;
+    let mut items =
+        approvals::list_approvals_for_user(&state.db, &user, q.status.as_deref()).await?;
+    for item in &mut items {
+        if item.tool == "node.self_update" {
+            item.node_self_update_helper_ready =
+                fleet_status::get_node_helper_ready(&item.node_id).await;
+        }
+    }
     Ok(Json(json!({ "items": items })))
 }
 
@@ -350,6 +357,20 @@ async fn decide_approval(
         }),
     );
 
+    let approval_meta: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT tool, node_id, args_json FROM approvals WHERE id = ?",
+    )
+    .bind(&outcome.approval_id)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
+
+    let is_self_update_ok = approval_meta
+        .as_ref()
+        .is_some_and(|(tool, _, _)| tool == "node.self_update")
+        && outcome.result.as_ref().is_some_and(|r| r.ok);
+
     let mut cancelled_ids: Vec<String> = Vec::new();
     let rollout_update: Option<(String, String)> = {
         let mut guard = rollout_store().lock().await;
@@ -362,6 +383,11 @@ async fn decide_approval(
             {
                 let (stage, reason) = if outcome.status == "rejected" {
                     ("failed", Some("approval rejected".to_string()))
+                } else if is_self_update_ok {
+                    (
+                        "staged",
+                        Some("staged update; waiting for node to reconnect on target version".to_string()),
+                    )
                 } else if outcome.result.as_ref().is_some_and(|r| r.ok) {
                     ("succeeded", None)
                 } else {
@@ -407,7 +433,158 @@ async fn decide_approval(
         );
     }
 
+    if is_self_update_ok {
+        if let Some((_, node_id, args_json)) = approval_meta {
+            let target_version = serde_json::from_str::<Value>(&args_json)
+                .ok()
+                .and_then(|v| v.get("version").and_then(|s| s.as_str()).map(str::to_string))
+                .unwrap_or_default();
+            if !target_version.is_empty() {
+                tokio::spawn(verify_node_self_update_completion(
+                    state.clone(),
+                    node_id,
+                    outcome.approval_id.clone(),
+                    target_version,
+                    user.id,
+                    std::time::Duration::from_secs(90),
+                    std::time::Duration::from_secs(1),
+                ));
+            }
+        }
+    }
+
     Ok(Json(json!(outcome)))
+}
+
+/// Wait up to `timeout` for `node_id` to reconnect reporting `target_version`.
+/// If the node stays on the old version (for example a 0.10.1 agent without helper units
+/// that staged the tarball and returned ok=true), fails the update with a clear reason,
+/// records an audit error, and stops any active rollout.
+pub async fn verify_node_self_update_completion(
+    state: AppState,
+    node_id: String,
+    approval_id: String,
+    target_version: String,
+    user_id: i64,
+    timeout: std::time::Duration,
+    poll_interval: std::time::Duration,
+) -> bool {
+    let deadline = tokio::time::Instant::now() + timeout;
+    let mut last_seen_version = String::from("unknown");
+
+    loop {
+        let online = state.node_registry.is_online(&node_id).await;
+        if let Ok(Some(cur_ver)) =
+            sqlx::query_scalar::<_, String>("SELECT agent_version FROM nodes WHERE id = ?")
+                .bind(&node_id)
+                .fetch_optional(&state.db)
+                .await
+        {
+            if !cur_ver.trim().is_empty() {
+                last_seen_version = cur_ver.clone();
+            }
+            if online && cur_ver == target_version {
+                let mut rollout_event: Option<(String, String)> = None;
+                {
+                    let mut guard = rollout_store().lock().await;
+                    if let Some(ref mut ro) = *guard {
+                        if ro.items.iter().any(|i| i.node_id == node_id) {
+                            ro.record_node_outcome(&node_id, "verified", None, crate::db::now_ms());
+                            rollout_event = Some((ro.id.clone(), ro.status.clone()));
+                        }
+                    }
+                }
+                let summary = format!("node {node_id} reconnected on {target_version}");
+                let _ = audit::append_audit(
+                    &state.db,
+                    audit::NewAuditEntry {
+                        user_id: Some(user_id),
+                        run_id: None,
+                        node_id: Some(&node_id),
+                        tool: Some("node.self_update"),
+                        action_hash: None,
+                        approval_id: Some(&approval_id),
+                        event_type: "node.self_update.verified",
+                        status: "ok",
+                        summary: &summary,
+                    },
+                )
+                .await;
+                if let Some((ro_id, ro_status)) = rollout_event {
+                    state.events.publish(
+                        "ops.rollout",
+                        json!({ "rolloutId": ro_id, "status": ro_status }),
+                    );
+                }
+                state.events.publish("ops.node", json!({ "nodeId": node_id }));
+                return true;
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            break;
+        }
+        tokio::time::sleep(poll_interval).await;
+    }
+
+    let reason = format!(
+        "node {node_id} staged update to {target_version} but remained on {last_seen_version} after {}s (self-update helper/units missing or failed to apply)",
+        timeout.as_secs()
+    );
+    let mut cancelled_ids: Vec<String> = Vec::new();
+    let mut rollout_event: Option<(String, String)> = None;
+    {
+        let mut guard = rollout_store().lock().await;
+        if let Some(ref mut ro) = *guard {
+            if ro.items.iter().any(|i| i.node_id == node_id) {
+                ro.record_node_outcome(
+                    &node_id,
+                    "failed",
+                    Some(reason.clone()),
+                    crate::db::now_ms(),
+                );
+                if ro.status == "stopped" {
+                    cancelled_ids = ro
+                        .items
+                        .iter()
+                        .filter(|i| i.stage == "stopped")
+                        .map(|i| i.approval_id.clone())
+                        .collect();
+                }
+                rollout_event = Some((ro.id.clone(), ro.status.clone()));
+            }
+        }
+    }
+    for cid in cancelled_ids {
+        let _ = sqlx::query(
+            "UPDATE approvals SET status = 'expired', decision_reason = 'stopped after canary failure' WHERE id = ? AND status = 'pending'",
+        )
+        .bind(&cid)
+        .execute(&state.db)
+        .await;
+    }
+    let _ = audit::append_audit(
+        &state.db,
+        audit::NewAuditEntry {
+            user_id: Some(user_id),
+            run_id: None,
+            node_id: Some(&node_id),
+            tool: Some("node.self_update"),
+            action_hash: None,
+            approval_id: Some(&approval_id),
+            event_type: "node.self_update.verify_failed",
+            status: "error",
+            summary: &reason,
+        },
+    )
+    .await;
+    if let Some((ro_id, ro_status)) = rollout_event {
+        state.events.publish(
+            "ops.rollout",
+            json!({ "rolloutId": ro_id, "status": ro_status }),
+        );
+    }
+    state.events.publish("ops.node", json!({ "nodeId": node_id }));
+    false
 }
 
 async fn list_audit(
@@ -1393,4 +1570,147 @@ async fn start_update_rollout(
         json!({ "rolloutId": rollout.id, "status": rollout.status }),
     );
     Ok(Json(json!({ "rollout": rollout })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ops::node_updates::{RolloutNodeItem, RolloutState};
+
+    #[tokio::test]
+    async fn staged_but_never_applied_fails_bounded_and_stops_rollout() {
+        let base = std::env::temp_dir().join(format!("astermon-ops-su-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+
+        let cfg = crate::config::Config::from_parts(
+            None,
+            crate::config::FileConfig {
+                data_dir: Some(base.clone()),
+                ..Default::default()
+            },
+            |_| None,
+        )
+        .unwrap();
+        let state = AppState::new(cfg).await.unwrap();
+
+        let now = crate::db::now_ms();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role, created_at, updated_at) VALUES (1, 'admin', 'hash', 'admin', ?, ?)",
+        )
+        .bind(now)
+        .bind(now)
+        .execute(&state.db)
+        .await
+        .unwrap();
+        for (nid, label) in [("n_canary", "canary-01"), ("n_rest", "web-02")] {
+            sqlx::query(
+                "INSERT INTO nodes (id, label, status, agent_version, supported_tools, last_seen_at, created_at) VALUES (?, ?, 'enrolled', '0.10.1', '[\"node.self_update\"]', ?, ?)",
+            )
+            .bind(nid)
+            .bind(label)
+            .bind(now)
+            .bind(now)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        }
+        let (tx, _rx) = tokio::sync::mpsc::channel(4);
+        let (close_tx, _close_rx) = tokio::sync::watch::channel(false);
+        state
+            .node_registry
+            .register("n_canary", "conn_1".to_string(), tx, close_tx)
+            .await;
+
+        for (aid, nid) in [("apr_canary", "n_canary"), ("apr_rest", "n_rest")] {
+            sqlx::query(
+                "INSERT INTO approvals (id, node_id, tool, tool_version, args_json, action_hash, risk_level, requested_by, status, created_at, expires_at) VALUES (?, ?, 'node.self_update', 1, '{\"version\":\"0.10.2\"}', ?, 'high', 1, 'pending', ?, ?)",
+            )
+            .bind(aid)
+            .bind(nid)
+            .bind(format!("hash_{aid}"))
+            .bind(now)
+            .bind(now + 60_000)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        }
+
+        *rollout_store().lock().await = Some(RolloutState {
+            id: "ro_test_1".to_string(),
+            target_version: "0.10.2".to_string(),
+            status: "active".to_string(),
+            stop_reason: None,
+            created_at: now,
+            items: vec![
+                RolloutNodeItem {
+                    node_id: "n_canary".to_string(),
+                    label: "canary-01".to_string(),
+                    approval_id: "apr_canary".to_string(),
+                    is_canary: true,
+                    stage: "staged".to_string(),
+                    reason: Some("staged update".to_string()),
+                    updated_at: now,
+                },
+                RolloutNodeItem {
+                    node_id: "n_rest".to_string(),
+                    label: "web-02".to_string(),
+                    approval_id: "apr_rest".to_string(),
+                    is_canary: false,
+                    stage: "awaiting_approval".to_string(),
+                    reason: None,
+                    updated_at: now,
+                },
+            ],
+        });
+
+        let ok = verify_node_self_update_completion(
+            state.clone(),
+            "n_canary".to_string(),
+            "apr_canary".to_string(),
+            "0.10.2".to_string(),
+            1,
+            std::time::Duration::from_millis(120),
+            std::time::Duration::from_millis(20),
+        )
+        .await;
+        assert!(!ok, "0.10.1 node remaining on 0.10.1 must not verify as success");
+
+        let ro = rollout_store().lock().await.clone().unwrap();
+        assert_eq!(ro.status, "stopped");
+        assert_eq!(ro.items[0].stage, "failed");
+        assert_eq!(ro.items[1].stage, "stopped");
+        assert!(
+            ro.stop_reason
+                .as_deref()
+                .unwrap_or("")
+                .contains("remained on 0.10.1"),
+            "unexpected stop_reason: {:?}",
+            ro.stop_reason
+        );
+
+        let rest_status: String =
+            sqlx::query_scalar("SELECT status FROM approvals WHERE id = 'apr_rest'")
+                .fetch_one(&state.db)
+                .await
+                .unwrap();
+        assert_eq!(rest_status, "expired");
+
+        let node_ver: String =
+            sqlx::query_scalar("SELECT agent_version FROM nodes WHERE id = 'n_canary'")
+                .fetch_one(&state.db)
+                .await
+                .unwrap();
+        assert_eq!(node_ver, "0.10.1");
+
+        let audit_err: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ops_audit WHERE node_id = 'n_canary' AND event_type = 'node.self_update.verify_failed' AND status = 'error'",
+        )
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(audit_err, 1);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

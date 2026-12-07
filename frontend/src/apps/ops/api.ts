@@ -45,6 +45,7 @@ export interface OpsApproval {
   nodeLabel?: string;
   nodeAgentVersion?: string;
   nodeArch?: string;
+  nodeSelfUpdateHelperReady?: boolean | null;
   runStatus?: string | null;
   runError?: string | null;
 }

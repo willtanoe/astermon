@@ -43,6 +43,8 @@ pub struct ApprovalRecord {
     pub consumed_at: Option<i64>,
     pub node_label: Option<String>,
     pub node_agent_version: Option<String>,
+    #[serde(default)]
+    pub node_self_update_helper_ready: Option<bool>,
     pub run_status: Option<String>,
     pub run_error: Option<String>,
 }
@@ -159,6 +161,7 @@ pub async fn list_approvals_for_user(
             consumed_at: row.get("consumed_at"),
             node_label: row.try_get("node_label").ok().flatten(),
             node_agent_version: row.try_get("node_agent_version").ok().flatten(),
+            node_self_update_helper_ready: None,
             run_status: row.try_get("run_status").ok().flatten(),
             run_error: row.try_get("run_error").ok().flatten(),
         });

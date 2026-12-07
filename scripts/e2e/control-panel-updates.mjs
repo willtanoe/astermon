@@ -159,6 +159,43 @@ export async function runControlPanelUpdatesSuite() {
         hubFingerprint: null,
         history: [],
       },
+      {
+        nodeId: "node_unknown_0101",
+        label: "legacy-0101",
+        status: "online",
+        online: true,
+        isLocal: false,
+        enrolledAt: Date.now() - 3600000,
+        lastSeenAt: Date.now(),
+        agentVersion: "0.10.1",
+        latestVersion: "0.10.2",
+        updateAvailable: true,
+        osShort: "AlmaLinux 10",
+        kernelShort: "6.12",
+        arch: "x86_64",
+        cores: 2,
+        uptimeSecs: 1000,
+        cpuPercent: 5,
+        load1: 0.1,
+        load5: 0.1,
+        load15: 0.1,
+        memUsedBytes: 1024,
+        memTotalBytes: 4096,
+        memUsedPercent: 25,
+        swapUsedBytes: 0,
+        swapTotalBytes: 0,
+        mounts: [],
+        maxDiskPercent: 20,
+        failedServiceCount: 0,
+        allowSelfUpdate: true,
+        selfUpdateHelperReady: null,
+        mutateEnabled: false,
+        allowedToolsCount: 5,
+        lastUpdateAt: null,
+        lastUpdateStatus: null,
+        hubFingerprint: null,
+        history: [],
+      },
     ];
 
     await page.route("**/api/ops/fleet/summaries*", async (route) => {
@@ -258,12 +295,20 @@ export async function runControlPanelUpdatesSuite() {
     assert.ok(updatesText.includes("Unavailable"), "Ineligible nodes must show Unavailable");
     assert.ok(updatesText.includes("policy flag off"), "Policy-off node must show policy flag off");
     assert.ok(updatesText.includes("helper not installed"), "Helper-missing node must show helper not installed");
+    assert.ok(updatesText.includes("helper status unknown (this agent version does not report it)"), "0.10.1 node must show unknown helper status");
     assert.ok(updatesText.includes("ready"), "Ready nodes must show ready");
-    assert.ok(updatesText.includes("Update All Eligible (2)"), "Two eligible nodes must be offered for rollout");
+    assert.ok(updatesText.includes("Update All Eligible (2)"), "Two ready nodes must be offered for rollout by default (unknown skipped)");
 
-    await page.locator('.app-controlpanel button:has-text("Request Update")').first().click();
+    // Clicking Request Update on unknown-readiness 0.10.1 node opens explicit confirmation dialog
+    await page.locator('.app-controlpanel tr:has-text("legacy-0101") button:has-text("Request Update")').click();
     await waitForNamedState(
-      "single update request toast shown",
+      "unknown-readiness confirmation dialog shown",
+      () => (document.body.innerText || "").includes("--enable-self-update-only"),
+      { containerSelector: "body", timeoutMs: 5000 },
+    );
+    await page.locator('.modal button:has-text("Request Update"), .dialog button:has-text("Request Update")').last().click();
+    await waitForNamedState(
+      "single update request toast shown for legacy-0101",
       () => (document.body.innerText || "").includes("apr_mock_up_1"),
       { containerSelector: "body", timeoutMs: 5000 },
     );

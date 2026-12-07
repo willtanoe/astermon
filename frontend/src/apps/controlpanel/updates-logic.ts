@@ -28,7 +28,7 @@ export function isVersionCompatibleWithHub(
 }
 
 export interface SelfUpdateReadiness {
-  state: "unknown" | "policy_off" | "helper_missing" | "ready";
+  state: "unknown" | "policy_off" | "helper_missing" | "unknown_helper" | "ready";
   label: string;
   reason: string | null;
 }
@@ -59,10 +59,10 @@ export function selfUpdateReadiness(node: FleetNodeSummary): SelfUpdateReadiness
   }
   if (node.selfUpdateHelperReady !== true) {
     return {
-      state: "helper_missing",
-      label: "helper not verified",
+      state: "unknown_helper",
+      label: "helper status unknown (this agent version does not report it)",
       reason:
-        "Helper readiness not reported by this agent version; verify update units or upgrade the node agent.",
+        "Helper status unknown: update fails safely and changes nothing if the helper is missing. Run install-node.sh --enable-self-update-only on this node if needed.",
     };
   }
   return { state: "ready", label: "ready", reason: null };
@@ -70,6 +70,7 @@ export function selfUpdateReadiness(node: FleetNodeSummary): SelfUpdateReadiness
 
 export interface UpdateEligibility {
   eligible: boolean;
+  requiresConfirm: boolean;
   reason: string | null;
 }
 
@@ -77,23 +78,34 @@ export function evaluateNodeUpdateEligibility(
   node: FleetNodeSummary,
   hubVersion: string,
   latestVersion: string | null,
+  opts: { includeUnknownHelper?: boolean } = {},
 ): UpdateEligibility {
   if (!latestVersion) {
-    return { eligible: false, reason: "No cached release available." };
+    return { eligible: false, requiresConfirm: false, reason: "No cached release available." };
   }
   const compat = isVersionCompatibleWithHub(hubVersion, latestVersion);
   if (!compat.ok) {
-    return { eligible: false, reason: compat.reason };
+    return { eligible: false, requiresConfirm: false, reason: compat.reason };
   }
   if (node.status !== "online") {
-    return { eligible: false, reason: `Node is ${node.status}.` };
+    return { eligible: false, requiresConfirm: false, reason: `Node is ${node.status}.` };
   }
   if (!isNodeUpdateAvailable(node, latestVersion)) {
-    return { eligible: false, reason: "Already at latest version." };
+    return { eligible: false, requiresConfirm: false, reason: "Already at latest version." };
   }
   const readiness = selfUpdateReadiness(node);
-  if (readiness.state !== "ready") {
-    return { eligible: false, reason: readiness.reason };
+  if (readiness.state === "ready") {
+    return { eligible: true, requiresConfirm: false, reason: null };
   }
-  return { eligible: true, reason: null };
+  if (readiness.state === "unknown_helper") {
+    if (opts.includeUnknownHelper === false) {
+      return {
+        eligible: false,
+        requiresConfirm: true,
+        reason: "Skipped by default (helper status unknown).",
+      };
+    }
+    return { eligible: true, requiresConfirm: true, reason: readiness.reason };
+  }
+  return { eligible: false, requiresConfirm: false, reason: readiness.reason };
 }

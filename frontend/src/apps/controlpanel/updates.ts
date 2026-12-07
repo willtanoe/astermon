@@ -2,6 +2,7 @@
 
 import { clear, h } from "../../core/dom";
 import { relativeTime } from "../../core/format";
+import { confirmDialog } from "../../core/ui";
 import {
   fetchFleetSummaries,
   getLatestNodeUpdate,
@@ -37,6 +38,7 @@ export function renderUpdatesTab(tab: TabRenderContext): () => void {
   let auditRows: OpsAuditRecord[] = [];
   let loading = true;
   let errorMsg: string | null = null;
+  let includeUnknownInRollout = false;
   let disposed = false;
 
   const isAdmin = ctx.store.isAdmin();
@@ -155,8 +157,16 @@ export function renderUpdatesTab(tab: TabRenderContext): () => void {
 
     // 4. Nodes Table + Update All Eligible button
     const eligibleIds = nodes
-      .filter((n) => evaluateNodeUpdateEligibility(n, hubCur, latestNodeVer).eligible)
+      .filter((n) =>
+        evaluateNodeUpdateEligibility(n, hubCur, latestNodeVer, {
+          includeUnknownHelper: includeUnknownInRollout,
+        }).eligible,
+      )
       .map((n) => n.nodeId);
+
+    const hasUnknownHelperNode = nodes.some(
+      (n) => selfUpdateReadiness(n).state === "unknown_helper",
+    );
 
     const nodesSection = h("section", { class: "ops-card" });
     const topBar = h(
@@ -165,12 +175,29 @@ export function renderUpdatesTab(tab: TabRenderContext): () => void {
       h("strong", {}, "Enrolled Nodes"),
       ...(isAdmin
         ? [
+            ...(hasUnknownHelperNode
+              ? [
+                  h(
+                    "label",
+                    { class: "ops-muted small", style: "margin-left:auto; display:inline-flex; align-items:center; gap:6px; cursor:pointer;" },
+                    h("input", {
+                      type: "checkbox",
+                      checked: includeUnknownInRollout,
+                      onChange: (e: Event) => {
+                        includeUnknownInRollout = (e.target as HTMLInputElement).checked;
+                        render();
+                      },
+                    }),
+                    "Include unknown-readiness nodes",
+                  ),
+                ]
+              : []),
             h(
               "button",
               {
                 type: "button",
                 class: "btn btn-sm btn-primary",
-                style: "margin-left:auto",
+                style: hasUnknownHelperNode ? "" : "margin-left:auto",
                 disabled: eligibleIds.length === 0,
                 onClick: async () => {
                   try {
@@ -229,12 +256,26 @@ export function renderUpdatesTab(tab: TabRenderContext): () => void {
                 type: "button",
                 class: "btn btn-sm btn-primary",
                 onClick: async () => {
+                  const arch = n.arch || "x86_64";
+                  const cleanVer = (latestNodeVer || "").replace(/^v/, "");
+                  if (elig.requiresConfirm) {
+                    const ok = await confirmDialog({
+                      title: `Confirm Update for ${n.label}`,
+                      message:
+                        `${n.label} does not report whether the self-update helper is installed. ` +
+                        `If the helper is missing, the update fails safely and changes nothing. ` +
+                        `To install the helper on the node first, run: ` +
+                        `sudo bash install-node.sh --enable-self-update-only --tarball astermon-node-${cleanVer}-linux-${arch}.tar.gz`,
+                      confirmLabel: "Request Update",
+                    });
+                    if (!ok) return;
+                  }
                   try {
                     const res = await requestNodeSelfUpdate(
                       ctx.api,
                       n.nodeId,
                       latestNodeVer || "",
-                      n.arch || "x86_64",
+                      arch,
                     );
                     ctx.toast.success(`Update approval ${res.approvalId} created for ${n.label}`);
                     openApprovals();
