@@ -233,6 +233,7 @@ run_as_root env PATH="$work/fake-bin:$PATH" FAKE_SYSTEMCTL_LOG="$work/fake-syste
 test "$(sha256sum "$work/var/identity.json" | awk '{print $1}')" = "$id_sha_before"
 test "$(sha256sum "$work/etc/policy.toml" | awk '{print $1}')" = "$policy_sha_before"
 test -x "$work/opt/astermon-node.prev"
+test "$(sha256sum "$work/opt/astermon-node.prev" | awk '{print $1}')" = "$bin_sha_before"
 grep -q 'restart astermon-node.service' "$work/fake-systemctl.log"
 grep -q 'is-active --quiet astermon-node.service' "$work/fake-systemctl.log"
 

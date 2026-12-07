@@ -165,12 +165,18 @@ export async function runScopeSuite() {
     );
 
     // Check 800x560 first-load: desktop icons and widgets must remain uncovered (overview does not auto-open in mobile/compact mode)
-    const savePromise = page.waitForResponse((r) => r.url().includes("/api/desktop/session") && r.request().method() === "PUT", { timeout: 5000 }).catch(() => null);
+    const emptySessionSaved = page.waitForResponse(
+      (r) =>
+        r.url().includes("/api/desktop/session") &&
+        r.request().method() === "PUT" &&
+        (r.request().postData() || "").includes('"windows":[]'),
+      { timeout: 5000 },
+    ).catch(() => null);
     for (const appId of ["overview", "launcher", "controlpanel", "approvals", "monitor"]) {
       const closeBtn = page.locator(`section.window[data-app-id="${appId}"] .win-control-close`);
       if (await closeBtn.count()) await closeBtn.first().click();
     }
-    await savePromise;
+    await emptySessionSaved;
     await page.setViewportSize({ width: 800, height: 560 });
     await page.evaluate(() => localStorage.removeItem("astermon:overview-closed:v1"));
     await page.reload({ waitUntil: "domcontentloaded" });
