@@ -9,32 +9,6 @@ this file by `scripts/changelog-section.sh`.
 
 ## [Unreleased]
 
-- **Fleet-first workspace and global scope.** Added a taskbar scope selector
-  (`All Fleet`, `Hub`, or a specific node) synchronized across **Fleet
-  Overview**, **Resource Monitor**, **Approvals**, **Ops Audit**, and **Ops
-  Agent**, plus a read-only **Fleet Overview** landing card on the desktop.
-- **Shared fleet summary model and live SSE.** Added `GET /api/ops/fleet/summaries`
-  with a 20-second cache, bounded 60-sample per-node history ring buffer,
-  rate-limited live refresh (`429` on burst), and `ops.fleet` / `ops.node` /
-  `ops.rollout` SSE events.
-- **Fleet-aware Resource Monitor.** Added fleet aggregate CPU/memory cards and a
-  ranked node table in `fleet` scope, per-node telemetry and history sparklines
-  in `node` scope, and lifecycle cleanup that stops polling when closed or
-  hidden.
-- **Fleet window redesign.** Added clickable header count filters, sortable node
-  table columns, dimmed offline/stale state, uniform `"not reported by this
-  agent version"` handling, inline node rename (`PATCH /api/ops/nodes/{id}`) and
-  confirmed revoke, tabbed node details (`Overview`, `Resources`, `Services`,
-  `Activity`, `Policy`), `--enable-self-update` enrollment toggle, and pending
-  unused token listing/revocation.
-- **Centralized Control Panel > Updates.** Moved all node update controls out of
-  **Fleet** into **Control Panel > Updates** with a read-only Hub row, per-node
-  eligibility/compatibility gating (refusing `major.minor` above the hub),
-  single-node update requests, and sequential **Update All Eligible** canary
-  rollout (`POST /api/ops/nodes/updates/rollout`).
-- **Focus & layout polish.** Fixed `:focus:not(:focus-visible)` on scrollable
-  window containers and expanded Playwright layout/E2E coverage across `800x560`
-  and `1440x900` viewports.
 - Forked from RAST v0.10.0 and renamed to Astermon.
 
 ### Planned
@@ -47,6 +21,51 @@ this file by `scripts/changelog-section.sh`.
 - Automated restore drills and a documented JSON schema for backup manifests.
 - Static musl builds are **not** planned for 0.1.x (see
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
+
+## [0.10.2] - 2026-12-07
+
+### Added
+
+- **Fleet-first workspace and global scope.** Added a taskbar scope selector
+  (`All Fleet`, `Hub`, or a specific node) synchronized across **Fleet
+  Overview**, **Resource Monitor**, **Approvals**, **Ops Audit**, and **Ops
+  Agent**, plus a read-only **Fleet Overview** landing card on the desktop.
+- **Fleet window redesign.** Redesigned **Fleet** with clickable header count
+  filters (`All`, `Online`, `Offline`, `Stale`, `Outdated`, `Failed`), sortable
+  node table columns, dimmed offline/stale rows, uniform `"not reported by
+  this agent version"` handling for older agents, inline node rename
+  (`PATCH /api/ops/nodes/{id}`) and confirmed revoke, tabbed node details
+  (`Overview`, `Resources`, `Services`, `Activity`, `Policy`),
+  `--enable-self-update` enrollment toggle, and pending unused token
+  listing/revocation (`GET/DELETE /api/ops/enrollment-tokens*`).
+- **Fleet-aware Resource Monitor.** Added fleet aggregate CPU/memory cards and a
+  ranked node table in `fleet` scope, per-node telemetry and 60-sample history
+  sparklines in `node` scope, and lifecycle cleanup that stops polling when
+  closed or hidden.
+- **Centralized Control Panel > Updates.** Moved all node update controls out of
+  **Fleet** into **Control Panel > Updates** with a read-only Hub row showing
+  the active update channel, per-node eligibility and `major.minor` hub-first
+  compatibility gating, single-node update requests, and sequential **Update
+  All Eligible** canary rollout (`POST /api/ops/nodes/updates/rollout`) that
+  stops immediately and expires remaining approvals on canary failure.
+- **Heartbeat metrics and audit-free cached reads.** Added optional
+  `HeartbeatMetrics` to `NodeInbound::Heartbeat` (`v0.10.1` compatible) and
+  `GET /api/ops/fleet/summaries` reading from the in-memory cache so routine
+  polling across open windows sends zero signed envelopes, writes zero
+  `ops_audit` rows, and never triggers `429` rate limits (only explicit manual
+  `refresh=1` is rate limited).
+- **Revoke audit logging and E2E suite split.** Added `ops_audit` entries for
+  `enrollment_token.revoked` and `node.revoked`, split `scripts/playwright-e2e.mjs`
+  into 8 isolated area suites with named-state waits and failure screenshot/trace
+  artifacts, and wired optional local Chromium E2E into `scripts/pre-push-check.sh`.
+
+### Fixed
+
+- **Window scrolling and keyboard focus.** Fixed vertical scrolling across
+  **Fleet**, **Ops Audit**, **Approvals**, and **Ops Agent** at small (`750x520`,
+  `800x560`) and desktop (`1440x900`) viewports, and applied
+  `:focus:not(:focus-visible)` on scrollable `.win-body`, `.app`, and
+  `.ops-table-wrap` containers.
 
 ## [0.10.1] - 2026-12-06
 
