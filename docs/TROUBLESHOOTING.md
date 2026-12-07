@@ -23,7 +23,7 @@ Diagnose and resolve common hub, node, proxy, and Ops Agent issues.
 | Hub UI unreachable | `astermon-hub.service` down, bound to `127.0.0.1` without proxy, or firewall | `sudo systemctl status astermon-hub.service --no-pager && curl -fsS http://127.0.0.1:8270/healthz` | Restart `astermon-hub.service`, check `/etc/astermon-hub/astermon-hub.toml` `bind`, or open firewall/proxy port |
 | Ops Agent run stuck in `queued` | All `ASTERMON_RUN_CONCURRENCY` slots busy (>15s shows queue notice; >60s hits `queue_timeout`) | `sudo journalctl -u astermon-hub.service -n 100 --no-pager` | Wait for active runs to finish, click **Cancel** in Ops Agent, or tune `ASTERMON_RUN_CONCURRENCY` / `ASTERMON_RUN_QUEUE_TIMEOUT_SECS` |
 | Tool row shows `not available` | Optional host binary (`fail2ban-client`, `ufw`, `nft`, `firewall-cmd`, `pm2`) missing or unpermitted | `which fail2ban-client firewall-cmd ufw nft pm2` | Expected graceful status when the optional tool is absent; install the tool or configure scoped `sudoers` if needed |
-| `astermon-hub doctor` prints `public_url` / `trusted_proxies` warnings | Hub bound directly to `0.0.0.0:8270` over HTTP without reverse proxy | `sudo -u astermon astermon doctor` | Expected on direct HTTP/LAN hosts (see [OPS-RUNBOOK.md](OPS-RUNBOOK.md)); set `public_url` + `trusted_proxies` behind a TLS proxy to clear |
+| `astermon-hub doctor` prints `public_url` / `trusted_proxies` warnings | Hub bound directly to `0.0.0.0:8270` over HTTP without reverse proxy | `sudo -u astermon-hub astermon-hub doctor` | Expected on direct HTTP/LAN hosts (see [OPS-RUNBOOK.md](OPS-RUNBOOK.md)); set `public_url` + `trusted_proxies` behind a TLS proxy to clear |
 
 ## Service Log Commands (`journalctl`)
 
@@ -39,7 +39,7 @@ sudo journalctl -u astermon-hub-backup.service -n 100 --no-pager
 Run built-in hub diagnostics:
 
 ```bash
-sudo -u astermon astermon doctor
+sudo -u astermon-hub astermon-hub doctor
 ```
 
 Example output:

@@ -492,7 +492,7 @@ case "$verb" in
             pkill -u astermon -x astermon >/dev/null 2>&1 || true
             rm -f /run/fake-astermon.pid
             sleep 0.2
-            sudo -u astermon /usr/local/bin/astermon-hub serve >/var/log/astermon-fake.log 2>&1 &
+            sudo -u astermon-hub /usr/local/bin/astermon-hub serve >/var/log/astermon-fake.log 2>&1 &
             echo $! >/run/fake-astermon.pid
             sleep 1
         fi
@@ -646,10 +646,10 @@ common_checks() {
 
     check_value "service unit mode/owner" "644 root:root" "$(capture_sh 'stat -c "%a %U:%G" /etc/systemd/system/astermon-hub.service')"
     check_sh "worker unit not installed (no Docker present)" 'test ! -f /etc/systemd/system/astermon-worker.service'
-    check_contains "unit starts astermon serve" "ExecStart=/usr/local/bin/astermon-hub serve" "$(capture_sh 'cat /etc/systemd/system/astermon-hub.service')"
+    check_contains "unit starts astermon-hub serve" "ExecStart=/usr/local/bin/astermon-hub serve" "$(capture_sh 'cat /etc/systemd/system/astermon-hub.service')"
 
     check_contains "healthz returns ok" "ok" "$(capture_sh 'curl -fsS --max-time 5 http://127.0.0.1:8720/healthz')"
-    check_contains "status --json reports version" "\"version\": \"$VERSION\"" "$(capture_sh 'sudo -u astermon /usr/local/bin/astermon-hub status --json')"
+    check_contains "status --json reports version" "\"version\": \"$VERSION\"" "$(capture_sh 'sudo -u astermon-hub /usr/local/bin/astermon-hub status --json')"
 }
 
 systemd_checks() {
@@ -680,7 +680,7 @@ login_checks() {
     record "--- account and HTTP login checks ---"
     local password="CleanTestPassw0rd123"
     check_sh "admin account created via CLI" \
-        "printf '%s\n' '$password' | sudo -u astermon /usr/local/bin/astermon-hub user create-admin admin --password-stdin"
+        "printf '%s\n' '$password' | sudo -u astermon-hub /usr/local/bin/astermon-hub user create-admin admin --password-stdin"
 
     local login_code
     login_code=$(capture_sh "curl -sS -o /tmp/login.json -w '%{http_code}' -c /tmp/astermon-cookies \

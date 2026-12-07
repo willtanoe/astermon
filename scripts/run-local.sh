@@ -21,7 +21,7 @@ port=${ASTERMON_PORT:-8720}
 
 if [ ! -x "$astermon_bin" ]; then
   echo "Astermon binary not found at $astermon_bin" >&2
-  echo "Build it first (cargo build --release) or set ASTERMON_BIN=/path/to/astermon." >&2
+  echo "Build it first (cargo build --release) or set ASTERMON_BIN=/path/to/astermon-hub." >&2
   exit 1
 fi
 case "$port" in

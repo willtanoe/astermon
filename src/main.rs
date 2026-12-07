@@ -161,7 +161,7 @@ async fn run(
         Command::Serve { bind } => serve(config_path, log_level, bind).await,
         Command::Version => {
             // Render once and tolerate a closed stdout: release pipelines and
-            // shell recipes routinely run `astermon version | head -n 1`, which is
+            // shell recipes routinely run `astermon-hub version | head -n 1`, which is
             // a broken pipe for the remaining lines. A closed pipe must never
             // turn a successful version query into a panic/exit code 134.
             use std::io::Write;

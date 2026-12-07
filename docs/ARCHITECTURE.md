@@ -40,7 +40,7 @@ resource limits apply. For configuration keys see
                           ▼
               ┌───────────────────────────┐
               │        astermon-hub.service       │
-              │  User=astermon  Group=astermon    │
+              │  User=astermon-hub  Group=astermon-hub    │
               │  /usr/local/bin/astermon-hub serve│
               │  ┌─────────────────────┐  │
               │  │  Axum HTTP server   │  │
@@ -52,7 +52,7 @@ resource limits apply. For configuration keys see
               ┌───────────────────────────┐
               │     astermon-worker.service   │
               │  User=astermon-worker         │
-              │  Group=astermon               │
+              │  Group=astermon-hub               │
               │  SupplementaryGroups=docker│
               │  `astermon worker`            │
               └────────────┬──────────────┘
@@ -386,7 +386,7 @@ plenty). Tune with systemd drop-ins and configuration keys.
 Disk growth comes from user files (`storage_dir`), backup archives
 (`data_dir/backups`) and the trash directory. Backups are compressed tar.gz
 archives; retention keeps the newest N archives per the schedule. Monitor the
-host with `/api/system/info`, `astermon status --json` and `df -h`.
+host with `/api/system/info`, `astermon-hub status --json` and `df -h`.
 
 ## Failure modes and recovery
 
