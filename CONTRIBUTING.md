@@ -36,7 +36,7 @@ cargo run -- serve
 
 `scripts/dev-source-env.sh` exports `ASTERMON_*` variables pointing at
 `target/dev-data` / `target/dev-storage` (git-ignored), writes a development
-`astermon.toml`, and prints the next commands. Create the first administrator in a
+`astermon-hub.toml`, and prints the next commands. Create the first administrator in a
 second terminal:
 
 ```bash
@@ -85,8 +85,8 @@ needs tests; bug fixes should add a regression test where practical.
 
 * Unit tests live next to the code (`#[cfg(test)] mod tests`); integration
   tests go in `tests/`.
-* Use `tempfile` for filesystem/database fixtures — never touch `/etc/astermon` or
-  `/var/lib/astermon` in tests.
+* Use `tempfile` for filesystem/database fixtures — never touch `/etc/astermon-hub` or
+  `/var/lib/astermon-hub` in tests.
 * Tests must not require Docker, a network connection, root or a live systemd.
   Mock the worker socket with a temporary Unix socket where needed.
 * Prefer deterministic tests (fixed inputs, injected clocks) over sleeps.
@@ -116,8 +116,8 @@ needs tests; bug fixes should add a regression test where practical.
 * The installer must stay idempotent: a re-run upgrades the binary/units and
   never deletes or overwrites configuration and user data.
 * Release assets must keep the documented names:
-  `astermon-linux-x86_64`, `astermon-linux-aarch64`, `SHA256SUMS`, `install.sh`,
-  `uninstall.sh` (plus `astermon.toml.example`).
+  `astermon-hub-linux-x86_64`, `astermon-hub-linux-aarch64`, `SHA256SUMS`, `install.sh`,
+  `uninstall.sh` (plus `astermon-hub.toml.example`).
 * Never programmatically modify a user's firewall, DNS, TLS or reverse proxy
   from the installer.
 * Run the clean-environment installer test before submitting changes to
@@ -138,7 +138,7 @@ needs tests; bug fixes should add a regression test where practical.
 * Do not reformat unrelated files. `cargo fmt` changes belong in their own
   commit if they would obscure the diff.
 * Update documentation when behaviour, configuration or CLI output changes:
-  `README.md`, `docs/*.md`, `deploy/astermon.toml.example` and `.env.example` are
+  `README.md`, `docs/*.md`, `deploy/astermon-hub.toml.example` and `.env.example` are
   part of the public contract.
 * Add a `CHANGELOG.md` entry under `[Unreleased]` for user-visible changes.
 * Breaking changes to the API, database schema or configuration must be called

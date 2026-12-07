@@ -5,8 +5,8 @@
 #   1. Build the web frontend with Node.js + npm (embedded by rust-embed).
 #   2. Build the release binary with cargo.
 #   3. Check that the binary reports the version in Cargo.toml.
-#   4. Stage release assets under dist/: astermon-linux-<arch>, SHA256SUMS,
-#      install.sh (pinned to this release), uninstall.sh, astermon.toml.example.
+#   4. Stage release assets under dist/: astermon-hub-linux-<arch>, SHA256SUMS,
+#      install.sh (pinned to this release), uninstall.sh, astermon-hub.toml.example.
 #
 # The artifact names and the layout of SHA256SUMS are exactly what
 # installer/install.sh expects on GitHub Releases.
@@ -153,7 +153,7 @@ echo "build-release: building cargo release binary"
 # shellcheck disable=SC2086 # CARGO_LOCKED is empty or "--locked"
 cargo build --release $CARGO_LOCKED
 
-BIN="target/release/astermon"
+BIN="target/release/astermon-hub"
 [[ -x "$BIN" ]] || {
     echo "build-release: $BIN not found after the build" >&2
     exit 1
@@ -177,7 +177,7 @@ STAGE=$(mktemp -d "${TMPDIR:-/tmp}/astermon-stage.XXXXXX")
 cleanup() { rm -rf -- "$STAGE"; }
 trap cleanup EXIT
 
-ASSET="astermon-linux-$ARCH"
+ASSET="astermon-hub-linux-$ARCH"
 cp -- "$BIN" "$STAGE/$ASSET"
 chmod 0755 "$STAGE/$ASSET"
 
@@ -188,7 +188,7 @@ sed "s|^ASTERMON_DEFAULT_VERSION=.*|ASTERMON_DEFAULT_VERSION=\"v$VERSION\"|" \
 chmod 0755 "$STAGE/install.sh"
 cp -- installer/uninstall.sh "$STAGE/uninstall.sh"
 chmod 0755 "$STAGE/uninstall.sh"
-cp -- deploy/astermon.toml.example "$STAGE/astermon.toml.example"
+cp -- deploy/astermon-hub.toml.example "$STAGE/astermon-hub.toml.example"
 
 # Sanity-check the pinned installer and POSIX syntax before shipping it.
 if ! sh -n "$STAGE/install.sh" || ! sh -n "$STAGE/uninstall.sh"; then
@@ -198,7 +198,7 @@ fi
 
 (
     cd "$STAGE"
-    sha256sum astermon-linux-* install.sh uninstall.sh astermon.toml.example >SHA256SUMS
+    sha256sum astermon-hub-linux-* install.sh uninstall.sh astermon-hub.toml.example >SHA256SUMS
 )
 
 cp -f -- "$STAGE"/* "$OUT_DIR"/
@@ -207,7 +207,7 @@ echo "build-release: release assets written to $OUT_DIR"
 (
     cd "$OUT_DIR"
     sha256sum --check SHA256SUMS
-    ls -l astermon-linux-* install.sh uninstall.sh SHA256SUMS astermon.toml.example
+    ls -l astermon-hub-linux-* install.sh uninstall.sh SHA256SUMS astermon-hub.toml.example
 )
 echo
 echo "build-release: done. Verify with scripts/verify-release.sh --dir $OUT_DIR"

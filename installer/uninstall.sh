@@ -2,7 +2,7 @@
 # Astermon uninstaller — Self-hosted AI ops hub and fleet console
 #
 # Removes the Astermon systemd unit and the installed binary. Configuration
-# (/etc/astermon) and the database (/var/lib/astermon) are PRESERVED by default;
+# (/etc/astermon-hub) and the database (/var/lib/astermon-hub) are PRESERVED by default;
 # only --purge deletes them, and --purge asks for a typed confirmation.
 #
 # Usage:
@@ -17,14 +17,14 @@
 set -eu
 
 REPO_SLUG="willtanoe/astermon"
-DEFAULT_DATA_DIR="${ASTERMON_DEFAULT_DATA_DIR:-/var/lib/astermon}"
-CONFIG_DIR="${ASTERMON_CONFIG_DIR:-/etc/astermon}"
-ENV_FILE="${ASTERMON_ENV_FILE:-$CONFIG_DIR/astermon.env}"
-BIN_PATH="${ASTERMON_BIN_PATH:-/usr/local/bin/astermon}"
-LIB_DIR="${ASTERMON_LIB_DIR:-/usr/local/lib/astermon}"
+DEFAULT_DATA_DIR="${ASTERMON_DEFAULT_DATA_DIR:-/var/lib/astermon-hub}"
+CONFIG_DIR="${ASTERMON_CONFIG_DIR:-/etc/astermon-hub}"
+ENV_FILE="${ASTERMON_ENV_FILE:-$CONFIG_DIR/astermon-hub.env}"
+BIN_PATH="${ASTERMON_BIN_PATH:-/usr/local/bin/astermon-hub}"
+LIB_DIR="${ASTERMON_LIB_DIR:-/usr/local/lib/astermon-hub}"
 UNIT_DIR="${ASTERMON_UNIT_DIR:-/etc/systemd/system}"
-RUNTIME_DIR="${ASTERMON_RUNTIME_DIR:-/run/astermon}"
-MAIN_DROPIN_DIR="${ASTERMON_MAIN_DROPIN_DIR:-$UNIT_DIR/astermon.service.d}"
+RUNTIME_DIR="${ASTERMON_RUNTIME_DIR:-/run/astermon-hub}"
+MAIN_DROPIN_DIR="${ASTERMON_MAIN_DROPIN_DIR:-$UNIT_DIR/astermon-hub.service.d}"
 SYSTEMD_RUN_DIR="${ASTERMON_SYSTEMD_RUN_DIR:-/run/systemd/system}"
 NODE_OPT_DIR="${ASTERMON_NODE_OPT_DIR:-/opt/astermon-node}"
 NODE_BIN_PATH="${ASTERMON_NODE_BIN_PATH:-/usr/local/bin/astermon-node}"
@@ -33,8 +33,8 @@ NODE_DATA_DIR="${ASTERMON_NODE_DATA_DIR:-/var/lib/astermon-node}"
 NODE_SUDOERS_FILE="${ASTERMON_NODE_SUDOERS_FILE:-/etc/sudoers.d/astermon-node}"
 AGENT_DATA_DIR="${ASTERMON_AGENT_DATA_DIR:-/var/lib/astermon-agent}"
 ANCHOR_LOG_DIR="${ASTERMON_ANCHOR_LOG_DIR:-/var/log/astermon-anchor}"
-UNITS="astermon.service astermon-backup.timer astermon-backup.service astermon-opencode-sidecar.service astermon-node.service astermon-node-update.path astermon-node-update.service"
-SERVICE_ACCOUNTS="astermon astermon-agent astermon-anchor astermon-node"
+UNITS="astermon-hub.service astermon-hub-backup.timer astermon-hub-backup.service astermon-opencode-sidecar.service astermon-node.service astermon-node-update.path astermon-node-update.service"
+SERVICE_ACCOUNTS="astermon-hub astermon-agent astermon-anchor astermon-node"
 
 ASTERMON_PURGE=${ASTERMON_PURGE:-0}
 ASTERMON_ASSUME_YES=${ASTERMON_ASSUME_YES:-0}
@@ -63,10 +63,10 @@ Usage:
   uninstall.sh [options]
 
 Options:
-  --purge          ALSO delete /etc/astermon and the data directory (default
-                   /var/lib/astermon). Requires an interactive typed confirmation.
+  --purge          ALSO delete /etc/astermon-hub and the data directory (default
+                   /var/lib/astermon-hub). Requires an interactive typed confirmation.
   --yes, -y        Skip the typed confirmation for --purge (unattended use).
-  --keep-user      Keep the astermon service account (default).
+  --keep-user      Keep the astermon-hub service account (default).
   --remove-user    Delete the service account after removing the service.
                    Preserved files keep their numeric UID.
   --dry-run        Show what would be removed without changing anything.
@@ -80,7 +80,7 @@ Environment variables:
   ASTERMON_SUDO             Command used to elevate privileges (default: sudo).
 
 By default the following is preserved:
-  /etc/astermon/ (configuration) and /var/lib/astermon/ (database, secrets).
+  /etc/astermon-hub/ (configuration) and /var/lib/astermon-hub/ (database, secrets).
   Re-installing Astermon will pick them up again.
 ASTERMON_USAGE
 }
@@ -174,8 +174,8 @@ have_systemd() {
 }
 
 config_value() {
-    # Read `key = "value"` from astermon.toml without a TOML parser.
-    [ -f "$CONFIG_DIR/astermon.toml" ] || return 0
+    # Read `key = "value"` from astermon-hub.toml without a TOML parser.
+    [ -f "$CONFIG_DIR/astermon-hub.toml" ] || return 0
     awk -v key="$1" '
         $1 == key && $2 == "=" {
             line = $0
@@ -184,11 +184,11 @@ config_value() {
             print line
             exit
         }
-    ' "$CONFIG_DIR/astermon.toml"
+    ' "$CONFIG_DIR/astermon-hub.toml"
 }
 
 env_value() {
-    # Read `KEY=value` from astermon.env (last assignment wins).
+    # Read `KEY=value` from astermon-hub.env (last assignment wins).
     [ -f "$ENV_FILE" ] || return 0
     sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$ENV_FILE" |
         tail -n 1 |
@@ -244,8 +244,8 @@ DATA_DIR=$(config_value data_dir)
 DATA_DIR=$(strip_slash "${DATA_DIR:-$DEFAULT_DATA_DIR}")
 
 CUSTOM_CONFIG=$(env_value ASTERMON_CONFIG)
-if [ -n "$CUSTOM_CONFIG" ] && [ "${CUSTOM_CONFIG%/}" != "$CONFIG_DIR/astermon.toml" ]; then
-    warn "astermon.env points ASTERMON_CONFIG at $CUSTOM_CONFIG; this uninstaller only manages $CONFIG_DIR/astermon.toml"
+if [ -n "$CUSTOM_CONFIG" ] && [ "${CUSTOM_CONFIG%/}" != "$CONFIG_DIR/astermon-hub.toml" ]; then
+    warn "astermon-hub.env points ASTERMON_CONFIG at $CUSTOM_CONFIG; this uninstaller only manages $CONFIG_DIR/astermon-hub.toml"
 fi
 
 if [ "$PURGE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "$ASSUME_YES" -eq 0 ]; then
@@ -305,7 +305,7 @@ if have_systemd; then
     fi
 fi
 
-remove_file "$MAIN_DROPIN_DIR/10-astermon-paths.conf"
+remove_file "$MAIN_DROPIN_DIR/10-astermon-hub-paths.conf"
 if [ -d "$MAIN_DROPIN_DIR" ] && [ "$DRY_RUN" -eq 0 ]; then
     run rmdir "$MAIN_DROPIN_DIR" 2>/dev/null || true
 fi
@@ -386,8 +386,8 @@ else
     printf '  kept:     %s (configuration)\n' "$CONFIG_DIR"
     printf '            %s (database, secrets)\n' "$DATA_DIR"
     printf '            %s, %s, %s, %s (node/agent/anchor state)\n' "$NODE_CONFIG_DIR" "$NODE_DATA_DIR" "$AGENT_DATA_DIR" "$ANCHOR_LOG_DIR"
-    if [ -n "$CUSTOM_CONFIG" ] && [ "${CUSTOM_CONFIG%/}" != "$CONFIG_DIR/astermon.toml" ]; then
-        printf '            %s (custom configuration referenced by astermon.env)\n' "$CUSTOM_CONFIG"
+    if [ -n "$CUSTOM_CONFIG" ] && [ "${CUSTOM_CONFIG%/}" != "$CONFIG_DIR/astermon-hub.toml" ]; then
+        printf '            %s (custom configuration referenced by astermon-hub.env)\n' "$CUSTOM_CONFIG"
     fi
     printf '\n  Re-install with the installer to reuse this data, or delete it\n'
     printf '  permanently by re-running this script with --purge.\n'

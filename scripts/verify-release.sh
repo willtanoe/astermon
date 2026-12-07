@@ -4,7 +4,7 @@
 #
 # Checks:
 #   * every expected asset exists (both architectures, SHA256SUMS, install.sh,
-#     uninstall.sh; astermon.toml.example is optional),
+#     uninstall.sh; astermon-hub.toml.example is optional),
 #   * SHA256SUMS covers every asset and every checksum matches,
 #   * installers are syntactically valid POSIX sh and ShellCheck-clean when
 #     the ShellCheck tool is available,
@@ -97,8 +97,8 @@ echo "verify-release: checking $DIR (expected Astermon version: $EXPECTED_VERSIO
 # ---------------------------------------------------------------------------
 # Expected assets
 # ---------------------------------------------------------------------------
-REQUIRED=(astermon-linux-x86_64 astermon-linux-aarch64 SHA256SUMS install.sh uninstall.sh)
-OPTIONAL=(astermon.toml.example)
+REQUIRED=(astermon-hub-linux-x86_64 astermon-hub-linux-aarch64 SHA256SUMS install.sh uninstall.sh)
+OPTIONAL=(astermon-hub.toml.example)
 for asset in "${REQUIRED[@]}"; do
     if [[ -f "$DIR/$asset" ]]; then
         ok "asset present: $asset"
@@ -121,7 +121,7 @@ if [[ -f "$DIR/SHA256SUMS" ]]; then
     else
         fail "SHA256SUMS does not match the staged files"
     fi
-    for asset in astermon-linux-x86_64 astermon-linux-aarch64; do
+    for asset in astermon-hub-linux-x86_64 astermon-hub-linux-aarch64; do
         if ! grep -Eq "[[:space:]]\*?${asset//./\\.}$" "$DIR/SHA256SUMS"; then
             fail "SHA256SUMS has no entry for $asset"
         fi
@@ -175,7 +175,7 @@ if [[ "$VERIFY_ATTESTATIONS" -eq 1 ]]; then
     elif ! "$GH_BIN" attestation verify --help >/dev/null 2>&1; then
         fail "--attestations requires 'gh attestation verify' (GitHub CLI 2.49+); upgrade gh"
     else
-        for subject in astermon-linux-x86_64 astermon-linux-aarch64 SHA256SUMS; do
+        for subject in astermon-hub-linux-x86_64 astermon-hub-linux-aarch64 SHA256SUMS; do
             if [[ ! -f "$DIR/$subject" ]]; then
                 fail "attestation subject missing: $subject"
                 continue
@@ -193,8 +193,8 @@ fi
 # Binary smoke test (host architecture only)
 # ---------------------------------------------------------------------------
 case "$(uname -s)-$(uname -m)" in
-    Linux-x86_64) HOST_ASSET=astermon-linux-x86_64 ;;
-    Linux-aarch64) HOST_ASSET=astermon-linux-aarch64 ;;
+    Linux-x86_64) HOST_ASSET=astermon-hub-linux-x86_64 ;;
+    Linux-aarch64) HOST_ASSET=astermon-hub-linux-aarch64 ;;
     *) HOST_ASSET="" ;;
 esac
 if [[ "$RUN_CHECK" -eq 1 && -n "$HOST_ASSET" && -f "$DIR/$HOST_ASSET" ]]; then

@@ -70,7 +70,7 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "jsonschema"
         update-types: ["version-update:semver-major"]
-      # Config parsing (astermon.toml & policy.toml)
+      # Config parsing (astermon-hub.toml & policy.toml)
       - dependency-name: "toml"
         update-types: ["version-update:semver-major"]
       # Database

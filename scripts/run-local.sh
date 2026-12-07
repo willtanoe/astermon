@@ -3,7 +3,7 @@
 # system service. Everything lives in one folder (default ~/Astermon-local), the
 # web desktop listens on this computer only, and Ctrl+C stops it.
 #
-#   scripts/run-local.sh                    # uses ./target/release/astermon
+#   scripts/run-local.sh                    # uses ./target/release/astermon-hub
 #   ASTERMON_BIN=~/Downloads/astermon scripts/run-local.sh
 #   ASTERMON_LOCAL_DIR=~/astermon-test ASTERMON_PORT=8730 scripts/run-local.sh
 #
@@ -15,7 +15,7 @@
 set -euo pipefail
 
 script_dir=$(cd "$(dirname "$0")" && pwd)
-astermon_bin=${ASTERMON_BIN:-"$script_dir/../target/release/astermon"}
+astermon_bin=${ASTERMON_BIN:-"$script_dir/../target/release/astermon-hub"}
 local_dir=${ASTERMON_LOCAL_DIR:-"$HOME/Astermon-local"}
 port=${ASTERMON_PORT:-8720}
 
@@ -86,7 +86,7 @@ else
   echo "Start Docker Desktop and run this script again to use it."
 fi
 
-if [ ! -e "$local_dir/data/astermon.db" ]; then
+if [ ! -e "$local_dir/data/astermon-hub.db" ]; then
   echo
   echo "First run: create the administrator account with this setup token."
   "$astermon_bin" setup-token

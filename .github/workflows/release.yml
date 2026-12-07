@@ -107,20 +107,20 @@ jobs:
             echo "curl -fsSL https://github.com/willtanoe/astermon/releases/download/${tag}/install.sh | sudo sh -s -- --version ${version}"
             echo '```'
             echo
-            echo "Upgrading an existing installation preserves \`/etc/astermon\`, \`/var/lib/astermon\` and \`/srv/astermon\`."
+            echo "Upgrading an existing installation preserves \`/etc/astermon-hub\`, \`/var/lib/astermon-hub\` and \`/srv/astermon\`."
             echo
             echo "## Release assets"
             echo
             echo "| Asset | Description |"
             echo "| --- | --- |"
-            echo "| \`astermon-linux-x86_64\` | Static frontend embedded; x86_64 Linux (glibc >= 2.35) |"
-            echo "| \`astermon-linux-aarch64\` | Static frontend embedded; aarch64 Linux (glibc >= 2.39) |"
+            echo "| \`astermon-hub-linux-x86_64\` | Static frontend embedded; x86_64 Linux (glibc >= 2.35) |"
+            echo "| \`astermon-hub-linux-aarch64\` | Static frontend embedded; aarch64 Linux (glibc >= 2.39) |"
             echo "| \`astermon-node-${version}-linux-x86_64.tar.gz\` | Static musl node agent tarball (x86_64, zero GLIBC deps) |"
             echo "| \`astermon-node-${version}-linux-aarch64.tar.gz\` | Static musl node agent tarball (aarch64, zero GLIBC deps) |"
             echo "| \`SHA256SUMS\` | SHA-256 checksums for every asset |"
             echo "| \`install.sh\` | Installer (POSIX sh, pinned to this release) |"
             echo "| \`uninstall.sh\` | Uninstaller |"
-            echo "| \`astermon.toml.example\` | Fully commented configuration reference |"
+            echo "| \`astermon-hub.toml.example\` | Fully commented configuration reference |"
             echo
             echo "## Verification"
             echo
@@ -143,8 +143,8 @@ jobs:
             echo "(Sigstore keyless build provenance). Verify them after downloading:"
             echo
             echo '```bash'
-            echo "gh attestation verify astermon-linux-x86_64 --repo willtanoe/astermon"
-            echo "gh attestation verify astermon-linux-aarch64 --repo willtanoe/astermon"
+            echo "gh attestation verify astermon-hub-linux-x86_64 --repo willtanoe/astermon"
+            echo "gh attestation verify astermon-hub-linux-aarch64 --repo willtanoe/astermon"
             echo "gh attestation verify astermon-node-${version}-linux-x86_64.tar.gz --repo willtanoe/astermon"
             echo "gh attestation verify astermon-node-${version}-linux-aarch64.tar.gz --repo willtanoe/astermon"
             echo "gh attestation verify SHA256SUMS --repo willtanoe/astermon"
@@ -249,13 +249,13 @@ jobs:
       - name: Build release binaries (hub + static musl node)
         # AI Agent is an App Center package built in Enricko/rast-packages.
         run: |
-          cargo build --release --locked -p astermon
+          cargo build --release --locked -p astermon-hub
           cargo build --release --locked --target "${{ matrix.arch }}-unknown-linux-musl" -p astermon-node
 
       - name: Verify binaries & runtime smoke test (native ${{ matrix.arch }})
         run: |
           bash scripts/release-smoke-test.sh \
-            --hub-bin ./target/release/astermon \
+            --hub-bin ./target/release/astermon-hub \
             --node-bin "./target/${{ matrix.arch }}-unknown-linux-musl/release/astermon-node" \
             --expected-version "${{ needs.prepare.outputs.version }}" \
             --max-glibc "${{ matrix.max_glibc }}"
@@ -263,8 +263,8 @@ jobs:
       - name: Stage release asset
         run: |
           set -euo pipefail
-          asset="astermon-linux-${{ matrix.arch }}"
-          cp target/release/astermon "$asset"
+          asset="astermon-hub-linux-${{ matrix.arch }}"
+          cp target/release/astermon-hub "$asset"
           chmod 0755 "$asset"
           sha256sum "$asset" > "$asset.sha256"
           cat "$asset.sha256"
@@ -278,10 +278,10 @@ jobs:
       - name: Upload release asset
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: astermon-linux-${{ matrix.arch }}
+          name: astermon-hub-linux-${{ matrix.arch }}
           path: |
-            astermon-linux-${{ matrix.arch }}
-            astermon-linux-${{ matrix.arch }}.sha256
+            astermon-hub-linux-${{ matrix.arch }}
+            astermon-hub-linux-${{ matrix.arch }}.sha256
             astermon-node-*-linux-${{ matrix.arch }}.tar.gz
             astermon-node-*-linux-${{ matrix.arch }}.tar.gz.sha256
           if-no-files-found: error
@@ -304,7 +304,7 @@ jobs:
       - name: Download binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: astermon-linux-*
+          pattern: astermon-hub-linux-*
           path: dist
           merge-multiple: true
 
@@ -324,12 +324,12 @@ jobs:
           sed "s|^ASTERMON_DEFAULT_VERSION=.*|ASTERMON_DEFAULT_VERSION=\"${tag}\"|" \
             installer/install.sh > dist/install.sh
           cp installer/uninstall.sh dist/uninstall.sh
-          cp deploy/astermon.toml.example dist/astermon.toml.example
+          cp deploy/astermon-hub.toml.example dist/astermon-hub.toml.example
           chmod 0755 dist/install.sh dist/uninstall.sh
 
-          (cd dist && sha256sum astermon-linux-x86_64 astermon-linux-aarch64 \
+          (cd dist && sha256sum astermon-hub-linux-x86_64 astermon-hub-linux-aarch64 \
             astermon-node-*-linux-x86_64.tar.gz astermon-node-*-linux-aarch64.tar.gz \
-            install.sh uninstall.sh astermon.toml.example > SHA256SUMS)
+            install.sh uninstall.sh astermon-hub.toml.example > SHA256SUMS)
 
           test -x dist/install.sh
           test -f dist/install.sh
@@ -353,8 +353,8 @@ jobs:
               exit 1
             fi
           }
-          check_hub_glibc dist/astermon-linux-x86_64 "2.35"
-          check_hub_glibc dist/astermon-linux-aarch64 "2.39"
+          check_hub_glibc dist/astermon-hub-linux-x86_64 "2.35"
+          check_hub_glibc dist/astermon-hub-linux-aarch64 "2.39"
 
           for arch in x86_64 aarch64; do
             tb=$(ls dist/astermon-node-*-linux-${arch}.tar.gz)
@@ -415,8 +415,8 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: |
-            dist/astermon-linux-x86_64
-            dist/astermon-linux-aarch64
+            dist/astermon-hub-linux-x86_64
+            dist/astermon-hub-linux-aarch64
             dist/astermon-node-*-linux-x86_64.tar.gz
             dist/astermon-node-*-linux-aarch64.tar.gz
             dist/SHA256SUMS
@@ -443,7 +443,7 @@ jobs:
             verifier="${gh_dir}/bin/gh"
           fi
           "$verifier" --version
-          for file in dist/astermon-linux-x86_64 dist/astermon-linux-aarch64 dist/astermon-node-*-linux-x86_64.tar.gz dist/astermon-node-*-linux-aarch64.tar.gz dist/SHA256SUMS; do
+          for file in dist/astermon-hub-linux-x86_64 dist/astermon-hub-linux-aarch64 dist/astermon-node-*-linux-x86_64.tar.gz dist/astermon-node-*-linux-aarch64.tar.gz dist/SHA256SUMS; do
             echo "verifying build provenance: $file"
             verified=no
             for attempt in 1 2 3 4 5; do
@@ -474,14 +474,14 @@ jobs:
           fail_on_unmatched_files: true
           generate_release_notes: false
           files: |
-            dist/astermon-linux-x86_64
-            dist/astermon-linux-aarch64
+            dist/astermon-hub-linux-x86_64
+            dist/astermon-hub-linux-aarch64
             dist/astermon-node-*-linux-x86_64.tar.gz
             dist/astermon-node-*-linux-aarch64.tar.gz
             dist/SHA256SUMS
             dist/install.sh
             dist/uninstall.sh
-            dist/astermon.toml.example
+            dist/astermon-hub.toml.example
 
       - name: Verify published release assets
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -493,7 +493,7 @@ jobs:
           tag="${{ needs.prepare.outputs.tag }}"
           gh release view "$tag" --repo "${{ github.repository }}" --json assets --jq '.assets[].name' | sort > published-assets.txt
           cat published-assets.txt
-          for asset in astermon-linux-x86_64 astermon-linux-aarch64 SHA256SUMS install.sh uninstall.sh astermon.toml.example; do
+          for asset in astermon-hub-linux-x86_64 astermon-hub-linux-aarch64 SHA256SUMS install.sh uninstall.sh astermon-hub.toml.example; do
             grep -qx "$asset" published-assets.txt || {
               echo "Release $tag is missing asset: $asset" >&2
               exit 1
@@ -522,10 +522,10 @@ jobs:
 
       - name: Test install-node.sh with SHA256SUMS and tampered tarball failure
         run: |
-          chmod +x dist/astermon-linux-x86_64
+          chmod +x dist/astermon-hub-linux-x86_64
           tb=$(ls dist/astermon-node-*-linux-x86_64.tar.gz)
           bash scripts/verify-install-node.sh \
-            --hub-bin ./dist/astermon-linux-x86_64 \
+            --hub-bin ./dist/astermon-hub-linux-x86_64 \
             --tarball "$tb" \
             --sha256sums dist/SHA256SUMS \
             --port 18799

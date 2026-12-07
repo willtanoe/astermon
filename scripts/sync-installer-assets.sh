@@ -3,11 +3,11 @@
 # canonical sources under deploy/.
 #
 # The installer must work when piped to `sh` (no neighbouring files available),
-# so systemd units and the default astermon.toml template are embedded as heredocs.
+# so systemd units and the default astermon-hub.toml template are embedded as heredocs.
 # This script is the single source of truth mapper:
 #
-#   deploy/astermon.toml.example   -> write_config_template()   in installer/install.sh
-#   deploy/astermon.service        -> write_unit_astermon_service()  in installer/install.sh
+#   deploy/astermon-hub.toml.example   -> write_config_template()   in installer/install.sh
+#   deploy/astermon-hub.service        -> write_unit_astermon_hub_service()  in installer/install.sh
 #
 # Usage:
 #   scripts/sync-installer-assets.sh           # rewrite the embedded blocks
@@ -23,10 +23,10 @@ INSTALLER="$ROOT/installer/install.sh"
 
 # "source file|wrapper function|heredoc delimiter"
 SPECS=(
-    "deploy/astermon.toml.example|write_config_template|ASTERMON_EMBED_CONFIG_TEMPLATE"
-    "deploy/astermon.service|write_unit_astermon_service|ASTERMON_EMBED_ASTERMON_SERVICE"
-    "deploy/astermon-backup.service|write_unit_astermon_backup_service|ASTERMON_EMBED_ASTERMON_BACKUP_SERVICE"
-    "deploy/astermon-backup.timer|write_unit_astermon_backup_timer|ASTERMON_EMBED_ASTERMON_BACKUP_TIMER"
+    "deploy/astermon-hub.toml.example|write_config_template|ASTERMON_EMBED_CONFIG_TEMPLATE"
+    "deploy/astermon-hub.service|write_unit_astermon_hub_service|ASTERMON_EMBED_ASTERMON_HUB_SERVICE"
+    "deploy/astermon-hub-backup.service|write_unit_astermon_hub_backup_service|ASTERMON_EMBED_ASTERMON_HUB_BACKUP_SERVICE"
+    "deploy/astermon-hub-backup.timer|write_unit_astermon_hub_backup_timer|ASTERMON_EMBED_ASTERMON_HUB_BACKUP_TIMER"
 )
 
 MODE="write"

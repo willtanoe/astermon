@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-HUB_BIN="./target/release/astermon"
+HUB_BIN="./target/release/astermon-hub"
 NODE_BIN=""
 EXPECTED_VERSION=""
 MAX_GLIBC=""
@@ -92,13 +92,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cat > "$work/astermon.toml" <<EOF
+cat > "$work/astermon-hub.toml" <<EOF
 bind = "127.0.0.1:${PORT}"
 data_dir = "$work/data"
 log_level = "warn"
 EOF
 
-ASTERMON_CONFIG="$work/astermon.toml" "$HUB_BIN" serve >"$work/serve.log" 2>&1 &
+ASTERMON_CONFIG="$work/astermon-hub.toml" "$HUB_BIN" serve >"$work/serve.log" 2>&1 &
 pid=$!
 
 healthy=no
@@ -117,7 +117,7 @@ fi
 
 test "$(curl -fsS --max-time 5 "http://127.0.0.1:${PORT}/healthz")" = ok
 printf '%s\n' 'Runtime-Smoke-Passw0rd-1!' | \
-  ASTERMON_CONFIG="$work/astermon.toml" "$HUB_BIN" user create-admin smoke --password-stdin
+  ASTERMON_CONFIG="$work/astermon-hub.toml" "$HUB_BIN" user create-admin smoke --password-stdin
 
 login_code=$(curl -sS -o /dev/null -w '%{http_code}' \
   -H 'Content-Type: application/json' \

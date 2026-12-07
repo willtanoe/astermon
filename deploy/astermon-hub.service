@@ -6,40 +6,40 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-# `astermon serve` runs in the foreground, logs to stderr (journald) and shuts down
+# `astermon-hub serve` runs in the foreground, logs to stderr (journald) and shuts down
 # gracefully on SIGTERM (in-flight requests finish, then WAL checkpoint).
 Type=simple
-ExecStart=/usr/local/bin/astermon serve
+ExecStart=/usr/local/bin/astermon-hub serve
 Restart=on-failure
 RestartSec=2
 TimeoutStopSec=30
 KillSignal=SIGTERM
 
 # Unprivileged service account created by the installer.
-User=astermon
-Group=astermon
-WorkingDirectory=/var/lib/astermon
-Environment=ASTERMON_CONFIG=/etc/astermon/astermon.toml
-# Optional operator overrides (ASTERMON_* variables, mode 0600 root:astermon).
-EnvironmentFile=-/etc/astermon/astermon.env
+User=astermon-hub
+Group=astermon-hub
+WorkingDirectory=/var/lib/astermon-hub
+Environment=ASTERMON_CONFIG=/etc/astermon-hub/astermon-hub.toml
+# Optional operator overrides (ASTERMON_* variables, mode 0600 root:astermon-hub).
+EnvironmentFile=-/etc/astermon-hub/astermon-hub.env
 # Root-only LLM provider key file (read by systemd as root before privilege drop).
-EnvironmentFile=-/etc/astermon/llm.env
+EnvironmentFile=-/etc/astermon-hub/llm.env
 
 # The configuration file must exist before the service starts. The installer
 # creates it; if you delete it, systemd will report a failed unit instead of
 # silently starting with defaults.
-# Config is read once at startup: `systemctl restart astermon.service` after edits.
+# Config is read once at startup: `systemctl restart astermon-hub.service` after edits.
 
 # Files written by the server are 0600/0700: no access for group or other users.
 UMask=0077
-Environment=HOME=/var/lib/astermon
-Environment=XDG_DATA_HOME=/var/lib/astermon/.local/share
-Environment=XDG_CONFIG_HOME=/var/lib/astermon/.config
-Environment=XDG_CACHE_HOME=/var/lib/astermon/.cache
-Environment=XDG_STATE_HOME=/var/lib/astermon/.local/state
+Environment=HOME=/var/lib/astermon-hub
+Environment=XDG_DATA_HOME=/var/lib/astermon-hub/.local/share
+Environment=XDG_CONFIG_HOME=/var/lib/astermon-hub/.config
+Environment=XDG_CACHE_HOME=/var/lib/astermon-hub/.cache
+Environment=XDG_STATE_HOME=/var/lib/astermon-hub/.local/state
 
 # CPU/memory guardrails (includes spawned OpenCode sidecar runs). Tune with a drop-in, e.g.
-#   /etc/systemd/system/astermon.service.d/20-memory.conf
+#   /etc/systemd/system/astermon-hub.service.d/20-memory.conf
 #   [Service]
 #   MemoryHigh=2G
 #   MemoryMax=4G
@@ -57,7 +57,7 @@ PrivateTmp=yes
 PrivateDevices=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/var/lib/astermon
+ReadWritePaths=/var/lib/astermon-hub
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes

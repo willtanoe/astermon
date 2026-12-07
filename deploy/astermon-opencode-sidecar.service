@@ -1,7 +1,7 @@
 [Unit]
 Description=Astermon OpenCode AI Sidecar (unprivileged, open egress for bundled hosted models / optional gateway)
-After=astermon.service
-Requires=astermon.service
+After=astermon-hub.service
+Requires=astermon-hub.service
 
 [Service]
 Type=simple

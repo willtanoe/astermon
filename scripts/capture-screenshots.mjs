@@ -18,9 +18,9 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..")
 const OUT_DIR = path.resolve(process.env.ASTERMON_SCREENSHOT_DIR || path.join(ROOT, "docs/images"));
 const HUB_BIN =
   process.env.ASTERMON_BIN ||
-  (fs.existsSync(path.join(ROOT, "target/release/astermon"))
-    ? path.join(ROOT, "target/release/astermon")
-    : path.join(ROOT, "target/debug/astermon"));
+  (fs.existsSync(path.join(ROOT, "target/release/astermon-hub"))
+    ? path.join(ROOT, "target/release/astermon-hub")
+    : path.join(ROOT, "target/debug/astermon-hub"));
 
 const EXPECTED_FILES = [
   "desktop.png",
@@ -108,7 +108,7 @@ async function main() {
 
     // Seed clean demo nodes/runs/approvals in SQLite.
     const { execFileSync } = await import("node:child_process");
-    const dbPath = path.join(dataDir, "astermon.db");
+    const dbPath = path.join(dataDir, "astermon-hub.db");
     const pySeed = [
       "import json, sqlite3, sys, time",
       "db = sqlite3.connect(sys.argv[1], timeout=15.0)",

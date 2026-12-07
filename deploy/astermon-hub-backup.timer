@@ -6,7 +6,7 @@ Documentation=https://github.com/willtanoe/astermon/blob/main/docs/OPERATIONS.md
 OnCalendar=daily
 RandomizedDelaySec=15m
 Persistent=true
-Unit=astermon-backup.service
+Unit=astermon-hub-backup.service
 
 [Install]
 WantedBy=timers.target
