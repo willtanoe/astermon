@@ -20,6 +20,20 @@ this file by `scripts/changelog-section.sh`.
 - Static musl builds are **not** planned for 0.1.x (see
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
+## [0.14.0] - 2026-12-08
+
+### Changed
+
+- **Tokenized ops shell visual design (`tokens.css`, `ops.css`).** Added
+  explicit 4px spacing (`--space-1`..`--space-8`), system font
+  (`--font-sans`, `--font-mono`), and motion (`--motion-fast`,
+  `--motion-normal` with `prefers-reduced-motion: reduce`) tokens without any
+  external fonts or remote assets. Replaced hardcoded colors and unresolved
+  `--panel` fallbacks in `frontend/src/styles/ops.css` with semantic tokens
+  for consistent light and dark contrast, visible `:focus-visible` outlines,
+  and sentence-case section titles. Recorded design notes and bundle budget in
+  `docs/reports/ux/VISUAL-NOTES.md`.
+
 ## [0.13.0] - 2026-12-07
 
 ### Added
