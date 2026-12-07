@@ -296,7 +296,7 @@ mod tests {
             require_reauth_for_high_risk: false,
             require_second_approver_for_high_risk: false,
             alert_webhook_url: None,
-            llm_env_path: std::path::PathBuf::from("/etc/astermon/llm.env"),
+            llm_env_path: std::path::PathBuf::from("/etc/astermon-hub/llm.env"),
             model_prices: crate::config::default_model_prices(),
             update_channel: crate::config::UpdateChannel::Stable,
             update_repo: "willtanoe/astermon".into(),

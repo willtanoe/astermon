@@ -15,18 +15,18 @@ use std::{
 use clap::{Parser, Subcommand};
 use serde_json::json;
 
-use astermon::{config::Config, db, error::AppResult, state::AppState, users, VERSION};
+use astermon_hub::{config::Config, db, error::AppResult, state::AppState, users, VERSION};
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "astermon",
+    name = "astermon-hub",
     version,
     about = "Astermon — Self-hosted server management, file storage, and web desktop",
     long_about = "Astermon is a self-hosted server administration toolkit with a desktop-like web UI: \
 file station, application deployment, resource monitoring, control panel, backups and audit logs."
 )]
 struct Cli {
-    /// Path to the configuration file (default: /etc/astermon/astermon.toml, env ASTERMON_CONFIG)
+    /// Path to the configuration file (default: /etc/astermon-hub/astermon-hub.toml, env ASTERMON_CONFIG)
     #[arg(long, global = true, value_name = "PATH")]
     config: Option<PathBuf>,
 
@@ -167,10 +167,10 @@ async fn run(
             use std::io::Write;
             let banner = format!(
                 "{} {} ({})\n{}\nhttps://github.com/willtanoe/astermon\n",
-                astermon::NAME,
+                astermon_hub::NAME,
                 VERSION,
                 env!("ASTERMON_GIT_SHA"),
-                astermon::DESCRIPTION
+                astermon_hub::DESCRIPTION
             );
             let _ = std::io::stdout().write_all(banner.as_bytes());
             Ok(ExitCode::SUCCESS)
@@ -187,7 +187,7 @@ async fn run(
                 Command::User { cmd } => user_command(cfg, cmd).await,
                 Command::SetupToken => {
                     let pool = db::init(&cfg).await?;
-                    let token = astermon::api::auth::issue_setup_token(&pool).await?;
+                    let token = astermon_hub::api::auth::issue_setup_token(&pool).await?;
                     println!("Setup token (valid for 60 minutes, single use):\n\n  {token}\n");
                     println!(
                         "Open {} and paste it into the first-run setup form.",
@@ -215,7 +215,7 @@ async fn run(
                             .await
                             .map_err(|e| format!("database error: {e}"))?;
                     let created =
-                        astermon::ops::nodes::create_local_enrollment_token(&pool, admin_id)
+                        astermon_hub::ops::nodes::create_local_enrollment_token(&pool, admin_id)
                             .await
                             .map_err(|e| format!("failed to issue local node token: {e}"))?;
                     if let Some(parent) = out.parent() {
@@ -244,7 +244,7 @@ async fn run(
                     Ok(ExitCode::SUCCESS)
                 }
                 Command::Update { version, check } => {
-                    astermon::update::run(cfg, version.as_deref(), check).await
+                    astermon_hub::update::run(cfg, version.as_deref(), check).await
                 }
                 Command::BackupDb { out, keep } => {
                     let backup_dir = out.unwrap_or_else(|| cfg.data_dir.join("backups"));
@@ -291,7 +291,7 @@ async fn serve(
         data_dir = %cfg.data_dir.display(),
         "starting Astermon"
     );
-    for warning in astermon::config::warnings(&cfg) {
+    for warning in astermon_hub::config::warnings(&cfg) {
         tracing::warn!("{warning}");
     }
 
@@ -310,7 +310,7 @@ async fn serve(
         })?;
 
     let state = AppState::new(cfg.clone()).await?;
-    let app = astermon::api::router(state.clone());
+    let app = astermon_hub::api::router(state.clone());
 
     let listener = tokio::net::TcpListener::bind(cfg.bind).await.map_err(|e| {
         format!(
@@ -321,7 +321,7 @@ async fn serve(
     tracing::info!("listening on http://{}", cfg.bind);
     println!("Astermon {VERSION} listening on http://{}", cfg.bind);
 
-    astermon::ops::node_updates::spawn_release_check_loop(state.clone());
+    astermon_hub::ops::node_updates::spawn_release_check_loop(state.clone());
     let events = state.events.clone();
     axum::serve(
         listener,
@@ -370,7 +370,7 @@ async fn status(cfg: Config, as_json: bool) -> Result<ExitCode, Box<dyn std::err
         println!(
             "{}",
             serde_json::to_string_pretty(&json!({
-                "product": astermon::NAME,
+                "product": astermon_hub::NAME,
                 "version": VERSION,
                 "gitSha": env!("ASTERMON_GIT_SHA"),
                 "bind": addr.to_string(),
@@ -385,7 +385,7 @@ async fn status(cfg: Config, as_json: bool) -> Result<ExitCode, Box<dyn std::err
     } else {
         println!(
             "{} {} ({})",
-            astermon::NAME,
+            astermon_hub::NAME,
             VERSION,
             env!("ASTERMON_GIT_SHA")
         );
@@ -406,7 +406,7 @@ async fn status(cfg: Config, as_json: bool) -> Result<ExitCode, Box<dyn std::err
 
 fn service_state() -> String {
     std::process::Command::new("systemctl")
-        .args(["is-active", "astermon.service"])
+        .args(["is-active", "astermon-hub.service"])
         .output()
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -448,14 +448,14 @@ async fn probe_health(addr: SocketAddr) -> Option<String> {
 async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut failures = 0;
     let mut warnings = 0;
-    println!("Astermon doctor — {} {}\n", astermon::NAME, VERSION);
+    println!("Astermon doctor — {} {}\n", astermon_hub::NAME, VERSION);
 
     println!("[{:4}] configuration file", "INFO");
     match &cfg.loaded_from {
         Some(p) => println!("        loaded {}", p.display()),
         None => println!("        defaults (no config file found)"),
     }
-    for warning in astermon::config::warnings(&cfg) {
+    for warning in astermon_hub::config::warnings(&cfg) {
         warnings += 1;
         println!("[WARN] {warning}");
     }
@@ -509,7 +509,7 @@ async fn doctor(cfg: Config) -> Result<ExitCode, Box<dyn std::error::Error>> {
         }
         Err(e) => {
             if service_state() == "active" {
-                println!("in use by astermon.service ({})", cfg.bind);
+                println!("in use by astermon-hub.service ({})", cfg.bind);
             } else {
                 failures += 1;
                 println!("FAIL: {} ({e})", cfg.bind);
@@ -560,8 +560,8 @@ async fn user_command(
         } => {
             if db::has_admin(&pool).await {
                 eprintln!(
-                    "astermon: an administrator already exists; use the web UI to add users \
-                     (or `astermon user reset-password`)"
+                    "astermon-hub: an administrator already exists; use the web UI to add users \
+                     (or `astermon-hub user reset-password`)"
                 );
                 return Ok(ExitCode::FAILURE);
             }
@@ -571,14 +571,14 @@ async fn user_command(
                 &cfg,
                 &username,
                 &pw,
-                astermon::auth::Role::Admin,
+                astermon_hub::auth::Role::Admin,
                 display_name.as_deref(),
                 quota_bytes,
             )
             .await?;
-            astermon::audit::record(
+            astermon_hub::audit::record(
                 &pool,
-                astermon::audit::AuditLog::new("user.create_admin")
+                astermon_hub::audit::AuditLog::new("user.create_admin")
                     .anonymous(&user.username)
                     .object("user", user.id.to_string())
                     .path(&user.username)
@@ -624,9 +624,9 @@ async fn user_command(
                 .ok_or_else(|| format!("user {username:?} not found"))?;
             let pw = read_password(password, password_stdin)?;
             users::set_password(&pool, user.id, &pw, false, None).await?;
-            astermon::audit::record(
+            astermon_hub::audit::record(
                 &pool,
-                astermon::audit::AuditLog::new("user.password_reset_cli")
+                astermon_hub::audit::AuditLog::new("user.password_reset_cli")
                     .anonymous(&user.username)
                     .object("user", user.id.to_string())
                     .success()

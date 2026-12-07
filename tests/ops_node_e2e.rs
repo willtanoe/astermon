@@ -3,7 +3,7 @@
 
 use std::{net::SocketAddr, time::Duration};
 
-use astermon::{
+use astermon_hub::{
     api,
     auth::{password::hash_password, AuthUser, Role},
     config::Config,
@@ -71,13 +71,13 @@ async fn real_astermon_node_enroll_read_mutate_approval_and_revoke_e2e() {
     .await
     .unwrap();
 
-    let s1 = astermon::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
+    let s1 = astermon_hub::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
         .await
         .unwrap();
-    let c1 = astermon::auth::csrf::token(&state.secrets, &s1.session_id);
+    let c1 = astermon_hub::auth::csrf::token(&state.secrets, &s1.session_id);
     let alice_auth = format!("{}|{}", s1.token, c1);
 
-    let s2 = astermon::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
+    let s2 = astermon_hub::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
         .await
         .unwrap();
     let bob = AuthUser {

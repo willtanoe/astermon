@@ -4,7 +4,7 @@
 //!
 //! Design notes:
 //! * The update is *not* a silent self-replacing network daemon: it runs from
-//!   the CLI (`astermon update`), normally as root via sudo.
+//!   the CLI (`astermon-hub update`), normally as root via sudo.
 //! * Downloads go to a temporary directory and are verified against
 //!   `SHA256SUMS` published with the release before anything is replaced.
 //! * A rollback (restoring the previous binary) only happens when the new
@@ -31,10 +31,10 @@ const REPO: &str = "willtanoe/astermon";
 const API_LATEST: &str = "https://api.github.com/repos/willtanoe/astermon/releases/latest";
 const API_TAG: &str = "https://api.github.com/repos/willtanoe/astermon/releases/tags";
 const DOWNLOAD_BASE: &str = "https://github.com/willtanoe/astermon/releases/download";
-const SERVICE: &str = "astermon.service";
+const SERVICE: &str = "astermon-hub.service";
 /// The Docker helper runs the same binary; it must be restarted with it.
 const WORKER_SERVICE: &str = "astermon-worker.service";
-pub const BIN_PATH: &str = "/usr/local/bin/astermon";
+pub const BIN_PATH: &str = "/usr/local/bin/astermon-hub";
 
 pub async fn run(
     cfg: Config,
@@ -78,11 +78,11 @@ pub async fn run(
         return Ok(ExitCode::SUCCESS);
     }
     if !is_root() {
-        return Err("astermon update must run as root (sudo astermon update)".into());
+        return Err("astermon-hub update must run as root (sudo astermon-hub update)".into());
     }
 
     let arch = arch_asset_suffix()?;
-    let asset_name = format!("astermon-linux-{arch}");
+    let asset_name = format!("astermon-hub-linux-{arch}");
     let tag = format!("v{version}");
     let sums_url = format!("{DOWNLOAD_BASE}/{tag}/SHA256SUMS");
     let binary_url = format!("{DOWNLOAD_BASE}/{tag}/{asset_name}");
@@ -132,7 +132,7 @@ pub async fn run(
     // ---- database backup before any migration ------------------------------
     let backup_meta = backup_before_update(&cfg).await?;
     println!("database backup: {}", backup_meta["path"]);
-    // `astermon update` runs as root but the data directory belongs to the service
+    // `astermon-hub update` runs as root but the data directory belongs to the service
     // account; hand the new artifacts back to its owner so the running service
     // (and retention pruning) can manage them.
     if let Some(path) = backup_meta.get("path").and_then(Value::as_str) {
@@ -307,7 +307,7 @@ fn parse_json(bytes: &[u8]) -> Result<Value, Box<dyn std::error::Error>> {
 fn http_get(url: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(60)))
-        .user_agent(concat!("astermon/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("astermon-hub/", env!("CARGO_PKG_VERSION")))
         .build()
         .new_agent();
     let mut response = agent
@@ -340,7 +340,7 @@ fn download_file(url: &str, target: &Path) -> Result<String, Box<dyn std::error:
 
 /// Restart the Docker helper if it is running, so it uses the binary now in
 /// place (a helper left on the old binary refuses actions added since). Not
-/// fatal: the server is already up, and `astermon doctor` reports a stale helper.
+/// fatal: the server is already up, and `astermon-hub doctor` reports a stale helper.
 async fn restart_worker() {
     match run_cmd("systemctl", &["try-restart", WORKER_SERVICE]).await {
         Ok(true) => println!("restarted {WORKER_SERVICE} (if it was running)"),
@@ -360,7 +360,7 @@ async fn run_cmd(program: &str, args: &[&str]) -> Result<bool, Box<dyn std::erro
 }
 
 async fn wait_for_health(timeout: Duration) -> bool {
-    // Probe `astermon status --json` via the local HTTP health endpoint. The CLI's
+    // Probe `astermon-hub status --json` via the local HTTP health endpoint. The CLI's
     // own binary is already replaced, so use a raw TCP health check instead of
     // spawning it again.
     let deadline = std::time::Instant::now() + timeout;
@@ -447,7 +447,7 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
 }
 
 /// A version as release tags carry it (`1.2.3`, `1.2.3-rc.1`): safe to hand
-/// to `astermon update --version`.
+/// to `astermon-hub update --version`.
 pub fn valid_version(version: &str) -> bool {
     let (core, extra) = version.split_once('-').unwrap_or((version, ""));
     let numbers: Vec<&str> = core.split('.').collect();
@@ -500,7 +500,7 @@ fn release_of(release: &Value) -> Result<Release, String> {
     })
 }
 
-/// Small helper so `astermon doctor` can report update availability cheaply.
+/// Small helper so `astermon-hub doctor` can report update availability cheaply.
 pub fn update_available_blocking() -> Option<String> {
     let latest = fetch_latest().ok()?;
     let version = latest.get("tag_name")?.as_str()?.trim_start_matches('v');
@@ -560,14 +560,14 @@ mod tests {
     #[test]
     fn checksum_parsing() {
         let sums = "abc123\n\
-                    d3b07384d113edec49eaa6238ad5ff00d3b07384d113edec49eaa6238ad5ff00  astermon-linux-x86_64\n\
-                    1111111111111111111111111111111111111111111111111111111111111111 *astermon-linux-aarch64\n";
+                    d3b07384d113edec49eaa6238ad5ff00d3b07384d113edec49eaa6238ad5ff00  astermon-hub-linux-x86_64\n\
+                    1111111111111111111111111111111111111111111111111111111111111111 *astermon-hub-linux-aarch64\n";
         assert_eq!(
-            find_checksum(sums, "astermon-linux-x86_64").as_deref(),
+            find_checksum(sums, "astermon-hub-linux-x86_64").as_deref(),
             Some("d3b07384d113edec49eaa6238ad5ff00d3b07384d113edec49eaa6238ad5ff00")
         );
         assert_eq!(
-            find_checksum(sums, "astermon-linux-aarch64").as_deref(),
+            find_checksum(sums, "astermon-hub-linux-aarch64").as_deref(),
             Some("1111111111111111111111111111111111111111111111111111111111111111")
         );
         assert!(find_checksum(sums, "missing").is_none());

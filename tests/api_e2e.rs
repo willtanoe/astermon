@@ -12,7 +12,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-use astermon::{
+use astermon_hub::{
     api,
     auth::Role,
     config::{Config, FileConfig},
@@ -955,7 +955,7 @@ async fn domain_mutations_publish_scoped_realtime_events() {
         .expect("no appearance.changed event");
     assert_eq!(
         appearance.scope,
-        astermon::events::EventScope::User(alice.user_id),
+        astermon_hub::events::EventScope::User(alice.user_id),
         "appearance event must be user-scoped"
     );
     assert_eq!(appearance.data["appearance"]["accent"], "teal");
@@ -965,7 +965,7 @@ async fn domain_mutations_publish_scoped_realtime_events() {
         .expect("no audit event for alice's appearance change");
     assert_eq!(
         alice_audit.scope,
-        astermon::events::EventScope::UserAndAdmin(alice.user_id),
+        astermon_hub::events::EventScope::UserAndAdmin(alice.user_id),
         "audit events must be visible to the actor and admins only"
     );
 
@@ -984,7 +984,7 @@ async fn domain_mutations_publish_scoped_realtime_events() {
         .iter()
         .find(|event| event.kind == "user.changed")
         .expect("no user.changed event");
-    assert_eq!(user_event.scope, astermon::events::EventScope::Admin);
+    assert_eq!(user_event.scope, astermon_hub::events::EventScope::Admin);
     assert_eq!(user_event.data["event"], "created");
 
     // Settings changes are admin-scoped.
@@ -1002,7 +1002,7 @@ async fn domain_mutations_publish_scoped_realtime_events() {
         .iter()
         .find(|event| event.kind == "settings.changed")
         .expect("no settings.changed event");
-    assert_eq!(settings.scope, astermon::events::EventScope::Admin);
+    assert_eq!(settings.scope, astermon_hub::events::EventScope::Admin);
     assert!(settings.data["keys"]
         .as_array()
         .is_some_and(|keys| !keys.is_empty()));
@@ -1010,9 +1010,9 @@ async fn domain_mutations_publish_scoped_realtime_events() {
 
 /// Collect every event published within a bounded window.
 async fn drain_events(
-    rx: &mut tokio::sync::broadcast::Receiver<astermon::events::Event>,
+    rx: &mut tokio::sync::broadcast::Receiver<astermon_hub::events::Event>,
     window: std::time::Duration,
-) -> Vec<astermon::events::Event> {
+) -> Vec<astermon_hub::events::Event> {
     let deadline = tokio::time::Instant::now() + window;
     let mut events = Vec::new();
     loop {
@@ -1034,7 +1034,7 @@ async fn drain_events(
 
 #[tokio::test]
 async fn groups_crud_membership_events_and_delete_retention() {
-    use astermon::events::EventScope;
+    use astermon_hub::events::EventScope;
 
     let server = TestServer::start().await;
     server
@@ -1263,7 +1263,7 @@ async fn effective_access_precedence_and_legacy_fallback() {
     let _alice = server.login("alice", USER_PASSWORD).await;
 
     let alice_id = _alice.user_id;
-    astermon::access::set_app_installed(&server.state.db, "agent", true)
+    astermon_hub::access::set_app_installed(&server.state.db, "agent", true)
         .await
         .unwrap();
     let (status, _, viewers) = server
@@ -1331,7 +1331,7 @@ async fn effective_access_precedence_and_legacy_fallback() {
 async fn migration_0021_makes_plan_sign_ins_accounts_of_one_provider() {
     let dir = tempfile::tempdir().expect("temp dir");
     let options = sqlx::sqlite::SqliteConnectOptions::new()
-        .filename(dir.path().join("astermon.db"))
+        .filename(dir.path().join("astermon-hub.db"))
         .create_if_missing(true)
         .foreign_keys(true);
     let pool = sqlx::SqlitePool::connect_with(options).await.expect("db");
@@ -1474,7 +1474,7 @@ async fn migration_0004_applies_additively_and_preserves_legacy_access() {
     let dir = tempfile::tempdir().expect("temp dir");
     let db_dir = dir.path().join("data");
     std::fs::create_dir_all(&db_dir).expect("data dir");
-    let db_path = db_dir.join("astermon.db");
+    let db_path = db_dir.join("astermon-hub.db");
     let options = sqlx::sqlite::SqliteConnectOptions::new()
         .filename(&db_path)
         .create_if_missing(true)
@@ -1620,7 +1620,7 @@ async fn group_members_page_and_deletion_impact() {
                 .id,
         );
     }
-    astermon::access::set_app_installed(&server.state.db, "agent", true)
+    astermon_hub::access::set_app_installed(&server.state.db, "agent", true)
         .await
         .unwrap();
     let (status, _, group) = server
@@ -1827,7 +1827,7 @@ async fn create_user_saves_groups_rules_and_options_with_the_account() {
         .create_user("admin", ADMIN_PASSWORD, Role::Admin)
         .await;
     let admin = server.login("admin", ADMIN_PASSWORD).await;
-    astermon::access::set_app_installed(&server.state.db, "agent", true)
+    astermon_hub::access::set_app_installed(&server.state.db, "agent", true)
         .await
         .unwrap();
     let (status, _, group) = server
@@ -2042,7 +2042,7 @@ async fn desktop_sessions_follow_the_account_and_stay_private() {
         .expect("no desktop.session event");
     assert_eq!(
         saved.scope,
-        astermon::events::EventScope::User(alice.user_id),
+        astermon_hub::events::EventScope::User(alice.user_id),
         "only the owner's pages see where its windows are"
     );
     assert_eq!(saved.data["origin"], "p-tab1");
@@ -2251,7 +2251,7 @@ async fn access_decisions_are_not_shared_between_servers() {
         .execute(&granted.state.db)
         .await
         .unwrap();
-    astermon::access::bump_generation();
+    astermon_hub::access::bump_generation();
 
     let alice = granted.login("alice", USER_PASSWORD).await;
     let (status, _, _) = granted
@@ -2315,7 +2315,7 @@ async fn control_panel_is_always_available_to_users_with_restricted_endpoints() 
     .execute(&server.state.db)
     .await
     .unwrap();
-    astermon::access::bump_generation();
+    astermon_hub::access::bump_generation();
 
     let (status, _, me) = server
         .request("GET", "/api/auth/me", None, alice.headers())
@@ -2576,7 +2576,7 @@ async fn effective_access_matches_api_decisions_for_every_account() {
     let cara = server.login("cara", USER_PASSWORD).await;
     let dina = server.login("dina", USER_PASSWORD).await;
 
-    astermon::access::set_app_installed(&server.state.db, "agent", true)
+    astermon_hub::access::set_app_installed(&server.state.db, "agent", true)
         .await
         .unwrap();
 
@@ -2649,7 +2649,7 @@ async fn effective_access_matches_api_decisions_for_every_account() {
         let apps = review["apps"].as_array().unwrap();
         assert_eq!(apps.len(), 4, "{label}: {review}");
 
-        let auth_user = astermon::auth::AuthUser {
+        let auth_user = astermon_hub::auth::AuthUser {
             id: session.user_id,
             username: label.into(),
             display_name: label.into(),
@@ -2662,7 +2662,7 @@ async fn effective_access_matches_api_decisions_for_every_account() {
         for entry in apps {
             let app_id = entry["appId"].as_str().unwrap();
             let allowed = entry["allowed"].as_bool().unwrap();
-            let decided = astermon::access::app_access(&server.state.db, &auth_user, app_id)
+            let decided = astermon_hub::access::app_access(&server.state.db, &auth_user, app_id)
                 .await
                 .unwrap();
             assert_eq!(
@@ -2747,7 +2747,7 @@ async fn demoted_admin_loses_admin_privileges() {
     let admin = server.login("admin", ADMIN_PASSWORD).await;
     let frank = server.login("frank", USER_PASSWORD).await;
 
-    astermon::access::set_app_installed(&server.state.db, "agent", true)
+    astermon_hub::access::set_app_installed(&server.state.db, "agent", true)
         .await
         .unwrap();
 
@@ -2999,8 +2999,8 @@ async fn system_updates_endpoint_reports_version_and_handles_offline() {
         .request("GET", "/api/system/updates?check=0", None, admin.headers())
         .await;
     assert_eq!(st, StatusCode::OK, "{body}");
-    assert_eq!(body["currentVersion"], astermon::VERSION);
-    assert_eq!(body["commit"], astermon::GIT_SHA);
+    assert_eq!(body["currentVersion"], astermon_hub::VERSION);
+    assert_eq!(body["commit"], astermon_hub::GIT_SHA);
     assert!(body["upgradeDocs"]
         .as_str()
         .unwrap_or("")

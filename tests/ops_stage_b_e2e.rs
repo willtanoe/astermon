@@ -5,7 +5,7 @@
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
-use astermon::{
+use astermon_hub::{
     api,
     auth::{password::hash_password, AuthUser, Role},
     config::Config,
@@ -59,14 +59,14 @@ async fn seed_users(state: &AppState) -> (AuthUser, AuthUser, String, String) {
     .await
     .unwrap();
 
-    let s1 = astermon::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
+    let s1 = astermon_hub::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
         .await
         .unwrap();
-    let s2 = astermon::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
+    let s2 = astermon_hub::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
         .await
         .unwrap();
-    let c1 = astermon::auth::csrf::token(&state.secrets, &s1.session_id);
-    let c2 = astermon::auth::csrf::token(&state.secrets, &s2.session_id);
+    let c1 = astermon_hub::auth::csrf::token(&state.secrets, &s1.session_id);
+    let c2 = astermon_hub::auth::csrf::token(&state.secrets, &s2.session_id);
 
     let alice = AuthUser {
         id: 1,
@@ -157,7 +157,7 @@ async fn stage_b_mcp_llm_proxy_approval_pause_and_cancel_e2e() {
             default_model: "mock-model".into(),
             model_prices: std::collections::HashMap::from([(
                 "mock-model".into(),
-                astermon::config::ModelPrice {
+                astermon_hub::config::ModelPrice {
                     input_per_million: 0.1,
                     output_per_million: 0.2,
                 },
@@ -514,7 +514,7 @@ sleep 30
         .start_run(
             &state,
             &admin,
-            astermon::ops::run_engine::StartRunRequest {
+            astermon_hub::ops::run_engine::StartRunRequest {
                 conversation_id: None,
                 node_id: Some("node_hang".into()),
                 scope_mode: Some("single".into()),
@@ -530,7 +530,7 @@ sleep 30
     let mut final_status = String::new();
     let mut final_summary = None;
     while tokio::time::Instant::now() < deadline {
-        let cur = astermon::ops::runs::get_run_by_id(&state.db, &run.id)
+        let cur = astermon_hub::ops::runs::get_run_by_id(&state.db, &run.id)
             .await
             .unwrap()
             .unwrap();
@@ -600,7 +600,7 @@ async fn regression_run_timeout_kills_process_group_and_audits() {
         .start_run(
             &state,
             &admin,
-            astermon::ops::run_engine::StartRunRequest {
+            astermon_hub::ops::run_engine::StartRunRequest {
                 conversation_id: None,
                 node_id: Some("node_to".into()),
                 scope_mode: Some("single".into()),
@@ -616,7 +616,7 @@ async fn regression_run_timeout_kills_process_group_and_audits() {
     let mut final_status = String::new();
     let mut final_error = None;
     while tokio::time::Instant::now() < deadline {
-        let cur = astermon::ops::runs::get_run_by_id(&state.db, &run.id)
+        let cur = astermon_hub::ops::runs::get_run_by_id(&state.db, &run.id)
             .await
             .unwrap()
             .unwrap();
@@ -702,7 +702,7 @@ async fn regression_idle_watchdog_kills_stalled_sidecar_and_audits() {
         .start_run(
             &state,
             &admin,
-            astermon::ops::run_engine::StartRunRequest {
+            astermon_hub::ops::run_engine::StartRunRequest {
                 conversation_id: None,
                 node_id: Some("node_idle".into()),
                 scope_mode: Some("single".into()),
@@ -718,7 +718,7 @@ async fn regression_idle_watchdog_kills_stalled_sidecar_and_audits() {
     let mut final_status = String::new();
     let mut final_error = None;
     while tokio::time::Instant::now() < deadline {
-        let cur = astermon::ops::runs::get_run_by_id(&state.db, &run.id)
+        let cur = astermon_hub::ops::runs::get_run_by_id(&state.db, &run.id)
             .await
             .unwrap()
             .unwrap();
@@ -789,7 +789,7 @@ async fn regression_idle_watchdog_does_not_kill_pending_approval_or_slow_tool() 
         .start_run(
             &state,
             &admin,
-            astermon::ops::run_engine::StartRunRequest {
+            astermon_hub::ops::run_engine::StartRunRequest {
                 conversation_id: None,
                 node_id: Some("node_slow".into()),
                 scope_mode: Some("single".into()),
@@ -820,7 +820,7 @@ async fn regression_idle_watchdog_does_not_kill_pending_approval_or_slow_tool() 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut final_status = String::new();
     while tokio::time::Instant::now() < deadline {
-        let cur = astermon::ops::runs::get_run_by_id(&state.db, &run.id)
+        let cur = astermon_hub::ops::runs::get_run_by_id(&state.db, &run.id)
             .await
             .unwrap()
             .unwrap();
@@ -869,7 +869,7 @@ async fn regression_startup_recovery_marks_running_and_waiting_approval_failed_a
         .await
         .unwrap();
 
-        let r_running = astermon::ops::runs::insert_run(
+        let r_running = astermon_hub::ops::runs::insert_run(
             &state.db,
             1,
             "node_rec",
@@ -885,7 +885,7 @@ async fn regression_startup_recovery_marks_running_and_waiting_approval_failed_a
             .await
             .unwrap();
 
-        let r_waiting = astermon::ops::runs::insert_run(
+        let r_waiting = astermon_hub::ops::runs::insert_run(
             &state.db,
             1,
             "node_rec",
@@ -900,7 +900,7 @@ async fn regression_startup_recovery_marks_running_and_waiting_approval_failed_a
             .execute(&state.db)
             .await
             .unwrap();
-        astermon::ops::runs::append_step(
+        astermon_hub::ops::runs::append_step(
             &state.db,
             &r_waiting.id,
             "approval_wait",
@@ -923,7 +923,7 @@ async fn regression_startup_recovery_marks_running_and_waiting_approval_failed_a
         .unwrap();
 
         let r_queued =
-            astermon::ops::runs::insert_run(&state.db, 1, "node_rec", "overview", "v1", "mock")
+            astermon_hub::ops::runs::insert_run(&state.db, 1, "node_rec", "overview", "v1", "mock")
                 .await
                 .unwrap();
         (
@@ -939,14 +939,14 @@ async fn regression_startup_recovery_marks_running_and_waiting_approval_failed_a
     let state2 = AppState::new(cfg).await.unwrap();
     tokio::time::sleep(Duration::from_millis(250)).await;
 
-    let r_run = astermon::ops::runs::get_run_by_id(&state2.db, &run_running_id)
+    let r_run = astermon_hub::ops::runs::get_run_by_id(&state2.db, &run_running_id)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(r_run.status, "failed");
     assert_eq!(r_run.error.as_deref(), Some("hub_restarted"));
 
-    let r_wait = astermon::ops::runs::get_run_by_id(&state2.db, &run_waiting_id)
+    let r_wait = astermon_hub::ops::runs::get_run_by_id(&state2.db, &run_waiting_id)
         .await
         .unwrap()
         .unwrap();
@@ -970,7 +970,7 @@ async fn regression_startup_recovery_marks_running_and_waiting_approval_failed_a
     assert!(audit_count >= 2, "expected hub_restarted audit rows");
 
     // Queued run with 0 steps was re-enqueued (and without opencode binary in temp env, failed cleanly instead of staying queued forever).
-    let r_q = astermon::ops::runs::get_run_by_id(&state2.db, &run_queued_id)
+    let r_q = astermon_hub::ops::runs::get_run_by_id(&state2.db, &run_queued_id)
         .await
         .unwrap()
         .unwrap();
@@ -1013,18 +1013,18 @@ async fn regression_sse_run_events_sets_no_buffer_headers_and_enforces_auth() {
     .await
     .unwrap();
 
-    let run = astermon::ops::runs::insert_run(&state.db, 1, "node_sse", "overview", "v1", "mock")
+    let run = astermon_hub::ops::runs::insert_run(&state.db, 1, "node_sse", "overview", "v1", "mock")
         .await
         .unwrap();
 
-    let s1 = astermon::auth::session::create(&state.db, 1, 3600, "127.0.0.1", "ua")
+    let s1 = astermon_hub::auth::session::create(&state.db, 1, 3600, "127.0.0.1", "ua")
         .await
         .unwrap();
-    let s2 = astermon::auth::session::create(&state.db, 2, 3600, "127.0.0.1", "ua")
+    let s2 = astermon_hub::auth::session::create(&state.db, 2, 3600, "127.0.0.1", "ua")
         .await
         .unwrap();
 
-    let app = astermon::api::router(state.clone());
+    let app = astermon_hub::api::router(state.clone());
 
     // Owner gets 200 + no-cache + X-Accel-Buffering: no
     let resp_ok = app

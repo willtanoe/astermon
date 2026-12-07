@@ -597,7 +597,7 @@ pub struct SetupRequest {
 ///
 /// This endpoint is disabled as soon as an active admin exists. When
 /// `setup_token_required` is set (default) the operator must first run
-/// `astermon setup-token` on the server and paste the printed token.
+/// `astermon-hub setup-token` on the server and paste the printed token.
 pub async fn setup(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -612,7 +612,7 @@ pub async fn setup(
         let provided = body.token.as_deref().unwrap_or("").trim().to_string();
         if provided.is_empty() {
             return Err(AppError::Forbidden(
-                "a setup token is required; run `astermon setup-token` on the server",
+                "a setup token is required; run `astermon-hub setup-token` on the server",
             ));
         }
         let expires: Option<i64> = db::get_setting(&state.db, "setup_token_expires")
@@ -639,7 +639,7 @@ pub async fn setup(
             )
             .await;
             return Err(AppError::Forbidden(
-                "invalid or expired setup token; generate a new one with `astermon setup-token`",
+                "invalid or expired setup token; generate a new one with `astermon-hub setup-token`",
             ));
         }
     }
@@ -677,7 +677,7 @@ pub async fn setup(
         .into_response())
 }
 
-/// Issue a one-shot setup token (used by `astermon setup-token`).
+/// Issue a one-shot setup token (used by `astermon-hub setup-token`).
 pub async fn issue_setup_token(pool: &sqlx::SqlitePool) -> AppResult<String> {
     use rand::RngCore;
     let mut bytes = [0u8; 24];

@@ -122,7 +122,7 @@ impl AppState {
         self.config.bind.to_string()
     }
 
-    /// Public, unauthenticated summary used by `/healthz` and `astermon status`.
+    /// Public, unauthenticated summary used by `/healthz` and `astermon-hub status`.
     pub fn health_summary(&self) -> serde_json::Value {
         serde_json::json!({
             "status": "ok",

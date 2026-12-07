@@ -7,7 +7,7 @@
 
 use std::{collections::HashMap, net::SocketAddr, time::Duration};
 
-use astermon::{
+use astermon_hub::{
     api,
     auth::{csrf, password::hash_password, session, AuthUser, Role},
     config::Config,
@@ -478,7 +478,7 @@ async fn conversations_inline_one_click_approval_resume_flags_and_mcp_token_reje
     .unwrap_err();
     assert!(matches!(
         err_second,
-        astermon::error::AppError::Forbidden(_)
+        astermon_hub::error::AppError::Forbidden(_)
     ));
 
     let err_reauth = decide_and_execute_with_policy(
@@ -505,6 +505,6 @@ async fn conversations_inline_one_click_approval_resume_flags_and_mcp_token_reje
     .unwrap_err();
     assert!(matches!(
         err_reauth,
-        astermon::error::AppError::Unauthorized(_)
+        astermon_hub::error::AppError::Unauthorized(_)
     ));
 }

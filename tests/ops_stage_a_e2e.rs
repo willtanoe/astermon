@@ -3,7 +3,7 @@
 
 use std::{net::SocketAddr, time::Duration};
 
-use astermon::{
+use astermon_hub::{
     api,
     auth::{password::hash_password, AuthUser, Role},
     config::Config,
@@ -57,14 +57,14 @@ async fn seed_users(state: &AppState) -> (AuthUser, AuthUser, String, String) {
     .unwrap();
 
     // Create real sessions for HTTP API calls.
-    let s1 = astermon::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
+    let s1 = astermon_hub::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
         .await
         .unwrap();
-    let s2 = astermon::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
+    let s2 = astermon_hub::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
         .await
         .unwrap();
-    let c1 = astermon::auth::csrf::token(&state.secrets, &s1.session_id);
-    let c2 = astermon::auth::csrf::token(&state.secrets, &s2.session_id);
+    let c1 = astermon_hub::auth::csrf::token(&state.secrets, &s1.session_id);
+    let c2 = astermon_hub::auth::csrf::token(&state.secrets, &s2.session_id);
 
     let alice = AuthUser {
         id: 1,

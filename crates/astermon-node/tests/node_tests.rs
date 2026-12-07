@@ -434,7 +434,7 @@ async fn local_node_self_protection_blocks_hub_units_and_variants() {
 allowed_tools = ["service_restart", "service_reload"]
 allowed_units = [
   "nginx.service",
-  "astermon.service",
+  "astermon-hub.service",
   "astermon-node.service",
   "astermon-opencode-sidecar.service",
 ]
@@ -445,17 +445,17 @@ allowed_units = [
     assert!(policy.allows_mutate_unit("nginx.service"));
 
     for blocked in [
-        "astermon",
-        "astermon.service",
-        "ASTERMON.SERVICE",
-        "astermon@1.service",
+        "astermon-hub",
+        "astermon-hub.service",
+        "ASTERMON-HUB.SERVICE",
+        "astermon-hub@1.service",
         "astermon-node",
         "astermon-node.service",
         "astermon-opencode-sidecar",
         "astermon-opencode-sidecar.service",
-        "astermon-backup.timer",
-        "/etc/systemd/system/astermon.service",
-        "--now astermon",
+        "astermon-hub-backup.timer",
+        "/etc/systemd/system/astermon-hub.service",
+        "--now astermon-hub",
         "nginx.service --now",
     ] {
         assert!(
@@ -473,7 +473,7 @@ allowed_units = [
         "act-self-prot",
         "node-local",
         "service_restart",
-        json!({"unit": "astermon.service"}),
+        json!({"unit": "astermon-hub.service"}),
         Some("appr-sp"),
         "n-sp-1",
         now,

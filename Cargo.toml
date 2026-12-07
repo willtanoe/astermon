@@ -2,7 +2,7 @@
 members = [".", "crates/astermon-proto", "crates/astermon-node"]
 
 [package]
-name = "astermon"
+name = "astermon-hub"
 version = "0.10.4"
 edition = "2021"
 rust-version = "1.94"
@@ -15,11 +15,11 @@ keywords = ["self-hosted", "server", "storage", "admin", "axum"]
 categories = ["web-programming::http-server", "command-line-utilities"]
 
 [[bin]]
-name = "astermon"
+name = "astermon-hub"
 path = "src/main.rs"
 
 [lib]
-name = "astermon"
+name = "astermon_hub"
 path = "src/lib.rs"
 
 [dependencies]

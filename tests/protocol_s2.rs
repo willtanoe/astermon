@@ -3,7 +3,7 @@
 
 use std::{fs, path::Path};
 
-use astermon::ops::envelope::{
+use astermon_hub::ops::envelope::{
     build_signed_envelope, jcs, signing_payload, verify_envelope_rust, ActionEnvelope,
 };
 use base64::{engine::general_purpose::STANDARD as B64, Engine};

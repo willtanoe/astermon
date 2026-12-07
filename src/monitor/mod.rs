@@ -815,7 +815,7 @@ mod tests {
             ("/", "ext4"),
             ("/srv/astermon", "xfs"),
             ("/home", "btrfs"),
-            ("/var/lib/astermon", "ext4"),
+            ("/var/lib/astermon-hub", "ext4"),
             ("/mnt/backup", "zfs"),
         ] {
             assert!(
