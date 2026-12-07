@@ -3,7 +3,6 @@
 
 scripts/check-deprecated-hub-names.py | | Guard script defines the deprecated patterns it checks for.
 scripts/deprecated-hub-names-allowlist.txt | | Allowlist file itself.
-scripts/generate-third-party-licenses.sh | compiled into the `astermon` binary | Generator template kept unchanged per policy; outputs docs/THIRD-PARTY-LICENSES.md.
 crates/astermon-node/src/policy.rs | "astermon" | Legacy hub unit name retained in protected unit list for defense-in-depth.
 crates/astermon-node/src/policy.rs | "astermon-backup" | Legacy backup unit name retained in protected unit list for defense-in-depth.
 crates/astermon-node/tests/node_tests.rs | astermon | Tests that legacy hub unit names remain protected in is_protected_hub_unit.

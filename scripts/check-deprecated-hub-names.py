@@ -22,7 +22,6 @@ HISTORICAL_PREFIXES = (
     "docs/step0-spec.md",
     "CHANGELOG.md",
     "docs/MIGRATING-TO-ASTERMON-HUB.md",
-    "docs/THIRD-PARTY-LICENSES.md",
 )
 
 PATTERNS: list[tuple[str, re.Pattern[str]]] = [

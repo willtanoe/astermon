@@ -115,7 +115,7 @@ lines.append("# Third-party licenses")
 lines.append("")
 lines.append(
     "Astermon itself is MIT licensed (see [LICENSE](../LICENSE)). This file lists the "
-    "third-party Rust crates compiled into the `astermon` binary."
+    "third-party Rust crates compiled into the `astermon-hub` binary."
 )
 lines.append("")
 lines.append(
