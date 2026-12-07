@@ -9,6 +9,19 @@ this file by `scripts/changelog-section.sh`.
 
 ## [Unreleased]
 
+### Planned
+
+- Project-key release signatures (minisign/cosign) in addition to the keyless
+  build-provenance attestations; the installer already supports fail-closed
+  verification via `RAST_REQUIRE_SIGNATURE`.
+- Provenance enforcement inside `rast update` (today: SHA-256 + version probe;
+  attestations can be verified manually or with the installer).
+- Automated restore drills and a documented JSON schema for backup manifests.
+- Static musl builds are **not** planned for 0.1.x (see
+  [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
+
+## [0.11.1] - 2026-12-07
+
 ### Fixed
 
 - `installer/install.sh` in `0.11.0` fails on a clean host with
@@ -25,17 +38,16 @@ this file by `scripts/changelog-section.sh`.
   deleted while it still existed in `/etc/passwd` or `/etc/group`; now captures
   `userdel`/`groupdel` stderr and verifies `/etc/passwd` and `/etc/group` before
   reporting deletion.
+- Do not install `0.11.0` on a new host because `install.sh` fails with
+  `install: invalid group 'astermon'`; `0.11.1` replaces `0.11.0`.
 
-### Planned
+### Added
 
-- Project-key release signatures (minisign/cosign) in addition to the keyless
-  build-provenance attestations; the installer already supports fail-closed
-  verification via `RAST_REQUIRE_SIGNATURE`.
-- Provenance enforcement inside `rast update` (today: SHA-256 + version probe;
-  attestations can be verified manually or with the installer).
-- Automated restore drills and a documented JSON schema for backup manifests.
-- Static musl builds are **not** planned for 0.1.x (see
-  [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
+- Added `scripts/test-installer-scratch.sh` with stateful owner/group validation
+  and shellcheck-safe assertions wired into CI and `scripts/pre-push-check.sh`,
+  and extended `scripts/check-deprecated-hub-names.py` to catch deprecated
+  owner and account forms (`-o`/`-g`, `owner:group`, `chown`/`chgrp`,
+  `useradd`/`groupadd`/`userdel`/`groupdel`, `install_managed_file`).
 
 ## [0.11.0] - 2026-12-07
 
