@@ -27,7 +27,7 @@ export async function runAuditSuite() {
       { containerSelector: ".ops-audit-app" },
     );
 
-    await resizeWindowAndSettle(".ops-workspace", { left: 24, top: 24, width: 750, height: 220 });
+    await resizeWindowAndSettle(".ops-workspace", { left: 24, top: 24, width: 750, height: 360 });
     const auditInitial = await page.evaluate(() => {
       const ws = document.querySelector(".ops-workspace");
       const cs = ws ? getComputedStyle(ws) : null;
@@ -37,7 +37,7 @@ export async function runAuditSuite() {
     });
     assert.ok(auditInitial, "Audit workspace must exist");
     assert.notEqual(auditInitial.overflowY, "hidden", "Audit workspace must not clip with overflow: hidden");
-    assert.ok(auditInitial.scrollHeight > auditInitial.clientHeight, "Audit workspace must overflow at 750x220");
+    assert.ok(auditInitial.scrollHeight > auditInitial.clientHeight, "Audit workspace must overflow at 750x360");
 
     await wheelOverContainer(".ops-workspace", 200, { fromBottom: null, requireLast: false });
     await waitForNamedState(

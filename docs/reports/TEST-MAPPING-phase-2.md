@@ -22,4 +22,5 @@ Records the old-test to new-test mapping for the Phase 2 migration from floating
 | `monitor.mjs` | Close button on `section.window` | `openApp("overview")` (`#/overview`) | Polling stops completely when leaving Monitor |
 | `ops-agent.mjs` | `.ops-agent-app` closest `.window` | `.ops-workspace` | Chat stream & composer fit cleanly at `800x560` and `1440x900` |
 | `control-panel-updates.mjs` | `.app-controlpanel` (`controlpanel` > `updates`) | `.ops-fleet-updates-pane` (`#/fleet?tab=updates`) | Node readiness, unknown-readiness dialog, rollout failure |
+| `audit.mjs` | `.ops-audit-app .ops-table-wrap` at `750x220` window | `.ops-workspace` at `750x360` viewport | Audit table & workspace overflow, wheel scroll, and PageDown scroll |
 | `scope.mjs` | `section.window` drag/minimize/close + Launcher | `#/overview`, `#/fleet`, `#/nodes/:id/monitor`, `#/hub`, `#/approvals`, `#/settings/profile`, `390x844` mobile nav | Scope switching, Hub pill, hash routes, responsive layout, outdated counts |
