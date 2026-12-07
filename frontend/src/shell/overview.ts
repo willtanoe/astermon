@@ -232,7 +232,18 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
     opts.events.on("ops.node", () => void refresh()),
     opts.events.on("ops.approval", () => void refresh()),
     opts.events.on("ops.run", () => void refresh()),
-    opts.events.on("ops.release", () => void refresh()),
+    opts.events.on("ops.release", (ev) => {
+      const data = (ev as { data?: { latestVersion?: string | null } } | null)?.data;
+      if (data && "latestVersion" in data) {
+        const next = data.latestVersion ?? null;
+        if (next !== cachedLatestVersion) {
+          cachedLatestVersion = next;
+          render();
+        }
+        return;
+      }
+      void refresh();
+    }),
   ];
 
   void refresh();

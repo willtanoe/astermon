@@ -59,10 +59,10 @@ export async function runMonitorSuite() {
       { containerSelector: "body", timeoutMs: 5000 },
     );
 
-    let summaryRequests = 0;
+    const seenUrls = [];
     const onReq = (req) => {
       if (req.url().includes("/api/ops/fleet/summaries") || req.url().includes("/api/monitor")) {
-        summaryRequests += 1;
+        seenUrls.push(req.url());
       }
     };
     page.on("request", onReq);
@@ -73,7 +73,7 @@ export async function runMonitorSuite() {
       { timeout: 5000 },
     );
     page.off("request", onReq);
-    assert.equal(summaryRequests, 0, `Polling must stop after Resource Monitor closes (saw ${summaryRequests} requests)`);
+    assert.equal(seenUrls.length, 0, `Polling must stop after Resource Monitor closes (saw ${seenUrls.length} requests: ${seenUrls.join(", ")})`);
   });
 }
 
