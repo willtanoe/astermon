@@ -63,6 +63,9 @@ jobs:
             echo "expected an invalid version to be rejected" >&2
             exit 1
           fi
+          bash scripts/test-installer-scratch.sh
+          bash scripts/test-uninstaller.sh
+          bash scripts/test-backup-service.sh
 
       - name: Embedded deploy assets are in sync
         run: scripts/sync-installer-assets.sh --check

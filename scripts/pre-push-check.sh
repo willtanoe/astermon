@@ -19,8 +19,11 @@ if command -v shellcheck >/dev/null 2>&1; then
   shellcheck -s bash -x scripts/*.sh
 fi
 
-echo "[2/11] Embedded deploy assets sync check"
+echo "[2/11] Embedded deploy assets sync & scratch installer/uninstaller tests"
 scripts/sync-installer-assets.sh --check
+bash scripts/test-installer-scratch.sh
+bash scripts/test-uninstaller.sh
+bash scripts/test-backup-service.sh
 
 echo "[3/11] YAML lint & workflow SHA pin check"
 if python3 -m yamllint --version >/dev/null 2>&1; then

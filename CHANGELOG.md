@@ -9,6 +9,23 @@ this file by `scripts/changelog-section.sh`.
 
 ## [Unreleased]
 
+### Fixed
+
+- `installer/install.sh` in `0.11.0` fails on a clean host with
+  `install: invalid group 'astermon'` when creating
+  `/etc/astermon-hub/astermon-hub.toml` because the config-creation step still
+  passed the legacy `astermon` group name instead of `astermon-hub`. Fixed in
+  the next release; do not install `0.11.0` on a new host.
+- `installer/uninstall.sh --purge` stopped on the append-only
+  `/var/log/astermon-anchor/anchors.jsonl` file (`Operation not permitted`) and
+  left a partial uninstall; now clears append-only/immutable attributes on
+  `/var/log/astermon-anchor` with `chattr -R -a -i`, collects failures without
+  aborting halfway, and exits non-zero at the end if any step failed.
+- `installer/uninstall.sh --remove-user` could report a service account as
+  deleted while it still existed in `/etc/passwd` or `/etc/group`; now captures
+  `userdel`/`groupdel` stderr and verifies `/etc/passwd` and `/etc/group` before
+  reporting deletion.
+
 ### Planned
 
 - Project-key release signatures (minisign/cosign) in addition to the keyless

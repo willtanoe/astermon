@@ -233,7 +233,7 @@ diff -r "$scratch/homes/<username>" /srv/astermon/homes/<username> | head
 # 3. Extract into storage_dir (NOT into /).
 sudo tar -xzf "$archive" -C /srv/astermon/homes --strip-components=2 users/homes
 sudo tar -xzf "$archive" -C /srv/astermon/shared --strip-components=2 users/shared
-sudo install -d -o astermon -g astermon -m 0700 /var/lib/astermon-hub/mail
+sudo install -d -o astermon-hub -g astermon-hub -m 0700 /var/lib/astermon-hub/mail
 sudo tar -xzf "$archive" -C /var/lib/astermon-hub/mail --strip-components=2 users/mail
 sudo chown -R astermon-hub:astermon-hub /srv/astermon/homes /srv/astermon/shared /var/lib/astermon-hub/mail
 # Per-user homes stay private; shared folders follow their share policy.

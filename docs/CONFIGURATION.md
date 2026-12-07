@@ -107,7 +107,7 @@ Additional variables that are **not** configuration-file keys:
 | --- | --- | --- |
 | `RUST_LOG` | tracing subscriber | Direct `EnvFilter` override, e.g. `RUST_LOG=astermon=debug,tower_http=info` |
 | `ASTERMON_PASSWORD` | CLI password prompts | Non-interactive password for `astermon-hub user create-admin` / `reset-password` (prefer `--password-stdin`; an env var is visible to the process list owner) |
-| `ASTERMON_WORKER_SOCKET_GROUP` | `astermon-worker.service` | Set to `astermon` by the unit; the worker chowns its socket to this group so `astermon-hub.service` can connect |
+| `ASTERMON_WORKER_SOCKET_GROUP` | `astermon-worker.service` | Set to `astermon-hub` by the unit; the worker chowns its socket to this group so `astermon-hub.service` can connect |
 | `ASTERMON_WORKER_ALLOWED_UID` | `astermon-worker.service` | Numeric uid that may connect to the worker socket (SO_PEERCRED check). The installer writes a drop-in with the `astermon` uid; recommended whenever the worker is enabled |
 | `ASTERMON_DOCKER_BIN` | `astermon-worker.service` | Docker CLI path/name used by the worker (default `docker`); set it for non-standard installations |
 | `ASTERMON_GIT_SHA` | build script | Compile-time Git revision embedded in the binary, not user configuration |
