@@ -294,7 +294,8 @@ impl Policy {
 }
 
 /// Returns `true` if `unit` targets any protected Astermon control-plane unit
-/// (`astermon-hub`, `astermon-node`, `astermon-opencode-sidecar`, `astermon-hub-backup`),
+/// (`astermon-hub`, `astermon-node`, `astermon-opencode-sidecar`, `astermon-hub-backup`,
+/// plus legacy `astermon` and `astermon-backup` names for defense-in-depth),
 /// normalizing paths, case, `@` template suffixes, and unit type suffixes.
 pub fn is_protected_hub_unit(unit: &str) -> bool {
     let trimmed = unit.trim();
@@ -319,6 +320,11 @@ pub fn is_protected_hub_unit(unit: &str) -> bool {
     let stem = no_ext.split('@').next().unwrap_or(no_ext);
     matches!(
         stem,
-        "astermon-hub" | "astermon-node" | "astermon-opencode-sidecar" | "astermon-hub-backup"
+        "astermon"
+            | "astermon-backup"
+            | "astermon-hub"
+            | "astermon-node"
+            | "astermon-opencode-sidecar"
+            | "astermon-hub-backup"
     )
 }
