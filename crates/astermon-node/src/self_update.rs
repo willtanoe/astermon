@@ -47,7 +47,11 @@ pub fn check_self_update_helper_ready(
         return true;
     }
     Command::new("systemctl")
-        .args(["is-active", "--quiet", &format!("{service_name}-update.path")])
+        .args([
+            "is-active",
+            "--quiet",
+            &format!("{service_name}-update.path"),
+        ])
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
@@ -76,8 +80,8 @@ pub fn is_self_update_helper_ready() -> bool {
     let unit_dir = std::env::var_os("ASTERMON_NODE_UNIT_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/etc/systemd/system"));
-    let service_name = std::env::var("ASTERMON_NODE_SERVICE_NAME")
-        .unwrap_or_else(|_| "astermon-node".to_string());
+    let service_name =
+        std::env::var("ASTERMON_NODE_SERVICE_NAME").unwrap_or_else(|_| "astermon-node".to_string());
     check_self_update_helper_ready(&install_dir, &unit_dir, &service_name, true)
 }
 
