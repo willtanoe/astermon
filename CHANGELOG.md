@@ -9,6 +9,19 @@ this file by `scripts/changelog-section.sh`.
 
 ## [Unreleased]
 
+### Planned
+
+- Project-key release signatures (minisign/cosign) in addition to the keyless
+  build-provenance attestations; the installer already supports fail-closed
+  verification via `RAST_REQUIRE_SIGNATURE`.
+- Provenance enforcement inside `rast update` (today: SHA-256 + version probe;
+  attestations can be verified manually or with the installer).
+- Automated restore drills and a documented JSON schema for backup manifests.
+- Static musl builds are **not** planned for 0.1.x (see
+  [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
+
+## [0.11.0] - 2026-12-07
+
 ### Changed
 
 - **BREAKING: Rename hub component from `astermon` to `astermon-hub`.**
@@ -20,23 +33,31 @@ this file by `scripts/changelog-section.sh`.
   (`astermon-hub`), and release assets (`astermon-hub-linux-*`) have been renamed.
   No compatibility symlinks or dual-name fallbacks are provided; existing hub
   installations must follow [docs/MIGRATING-TO-ASTERMON-HUB.md](docs/MIGRATING-TO-ASTERMON-HUB.md).
-  Managed `astermon-node` agents require no changes.
+  Managed `astermon-node` agents require no changes. A co-located `astermon-node`
+  agent on the hub host must be upgraded before or together with the hub, because
+  an older agent does not protect the new unit names.
 - **Uninstaller fixes and coverage.** Fixed an unbound `STORAGE_DIR` variable
   crash in `installer/uninstall.sh --purge` and extended the uninstaller to
   cover `astermon-opencode-sidecar.service`, local `astermon-node` artifacts,
   hub backup binaries (`*.bak`, `*.prev`), and all Astermon service accounts
   (`astermon-hub`, `astermon-agent`, `astermon-anchor`, `astermon-node`).
 
-### Planned
+### Added
 
-- Project-key release signatures (minisign/cosign) in addition to the keyless
-  build-provenance attestations; the installer already supports fail-closed
-  verification via `RAST_REQUIRE_SIGNATURE`.
-- Provenance enforcement inside `rast update` (today: SHA-256 + version probe;
-  attestations can be verified manually or with the installer).
-- Automated restore drills and a documented JSON schema for backup manifests.
-- Static musl builds are **not** planned for 0.1.x (see
-  [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
+- **Deprecated hub identifier CI guard.** Added `scripts/check-deprecated-hub-names.py`
+  with its allowlist (`scripts/deprecated-hub-names-allowlist.txt`) to fail CI when
+  non-historical tracked files reintroduce deprecated `astermon` hub identifiers.
+- **Cross-version `v0.10.4` signed-action golden vectors.** Added golden vectors
+  generated from tag `v0.10.4` (`schemas/fixtures/v0.10.4-signed-actions.json`)
+  and verification tests in `tests/protocol_s2.rs`.
+
+### Security
+
+- **Legacy and renamed hub protection.** `astermon-node` protects both the legacy
+  (`astermon`, `astermon-backup`, `astermon.env`) and the renamed (`astermon-hub`,
+  `astermon-hub-backup`, `astermon-hub.env`) hub units and env files, and
+  `config_read` allows only the new hub config path
+  `/etc/astermon-hub/astermon-hub.toml`.
 
 ## [0.10.4] - 2026-12-07
 
