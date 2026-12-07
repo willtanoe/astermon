@@ -89,32 +89,110 @@ export async function runFleetSuite() {
       { containerSelector: ".ops-fleet-app" },
     );
 
-    // Part 0 Item 4b: Many-node wheel and End scroll at 800x560
-    await resizeWindowAndSettle(".ops-fleet-app", { left: 0, top: 0, width: 800, height: 560 });
-    await page.evaluate(() => {
-      const app = document.querySelector(".ops-fleet-app");
-      if (app instanceof HTMLElement) app.scrollTo({ top: 0, behavior: "instant" });
-    });
-    await wheelOverContainer(".ops-fleet-app", 600, { targetChildSelector: ".ops-fleet-summary", avoidNestedSelector: ".ops-table-wrap" });
-    await waitForNamedState(
-      "many-node fleet wheel scroll",
-      () => (document.querySelector(".ops-fleet-app")?.scrollTop || 0) > 0,
-      { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
-    );
-    await page.evaluate(() => {
-      const app = document.querySelector(".ops-fleet-app");
-      if (app instanceof HTMLElement) app.scrollTo({ top: 0, behavior: "instant" });
-    });
-    await page.click(".ops-fleet-app .ops-fleet-count-btn:first-child");
-    await page.keyboard.press("End");
-    await waitForNamedState(
-      "many-node fleet keyboard End scroll",
-      () => {
+    // Part 0 Item 4b + real-world wheel over table row, table header, and node detail at 800x560 and 1440x900
+    for (const [w, h] of [[800, 560], [1440, 900]]) {
+      await resizeWindowAndSettle(".ops-fleet-app", { left: 0, top: 0, width: w, height: h });
+      await waitForNamedState(
+        `fleet overflows with 9+ nodes at ${w}x${h}`,
+        () => {
+          const app = document.querySelector(".ops-fleet-app");
+          return Boolean(
+            app &&
+            document.querySelectorAll(".ops-fleet-app table.ops-fleet-table tbody tr").length >= 10 &&
+            app.scrollHeight > app.clientHeight,
+          );
+        },
+        { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
+      );
+
+      for (const [label, targetSel] of [
+        ["table body row", ".ops-fleet-app table.ops-fleet-table tbody tr"],
+        ["table header", ".ops-fleet-app table.ops-fleet-table thead th"],
+      ]) {
+        await page.evaluate(() => {
+          const app = document.querySelector(".ops-fleet-app");
+          if (app instanceof HTMLElement) app.scrollTo({ top: 0, behavior: "instant" });
+        });
+        const hit = await page.evaluate((sel) => {
+          const app = document.querySelector(".ops-fleet-app");
+          const target = document.querySelector(sel);
+          if (!(app instanceof HTMLElement) || !(target instanceof HTMLElement)) return { ok: false, reason: "missing" };
+          const r = target.getBoundingClientRect();
+          const px = r.left + Math.min(40, r.width / 2);
+          const py = r.top + r.height / 2;
+          const elAt = document.elementFromPoint(px, py);
+          return {
+            ok: Boolean(elAt && target.contains(elAt)),
+            px,
+            py,
+            hitTag: elAt?.tagName || null,
+            hitClass: elAt instanceof HTMLElement ? elAt.className : null,
+          };
+        }, targetSel);
+        assert.ok(hit.ok, `elementFromPoint failed for ${label} at ${w}x${h}: ${JSON.stringify(hit)}`);
+        await page.mouse.move(hit.px, hit.py);
+        await page.mouse.wheel(0, 400);
+        await waitForNamedState(
+          `wheel over ${label} scrolls .ops-fleet-app at ${w}x${h}`,
+          () => (document.querySelector(".ops-fleet-app")?.scrollTop || 0) > 0,
+          { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
+        );
+      }
+
+      // Wheel over node detail panel (.ops-fleet-status)
+      const detailState = await page.evaluate(() => {
         const app = document.querySelector(".ops-fleet-app");
-        return Boolean(app && app.scrollTop > 0 && app.scrollTop + app.clientHeight >= app.scrollHeight - 4);
-      },
-      { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
-    );
+        const detail = document.querySelector(".ops-fleet-app .ops-fleet-status");
+        if (!(app instanceof HTMLElement) || !(detail instanceof HTMLElement)) return { ok: false, reason: "missing" };
+        // Start at top if detail is already visible, else scroll only enough to bring detail's top into view while leaving room below
+        app.scrollTo({ top: 0, behavior: "instant" });
+        let ar = app.getBoundingClientRect();
+        let r = detail.getBoundingClientRect();
+        if (r.top + 48 > ar.bottom - 16) {
+          const maxScrollWithRoom = Math.max(0, app.scrollHeight - app.clientHeight - 120);
+          app.scrollTo({ top: Math.min(maxScrollWithRoom, Math.max(0, detail.offsetTop - 120)), behavior: "instant" });
+          ar = app.getBoundingClientRect();
+          r = detail.getBoundingClientRect();
+        }
+        const prev = app.scrollTop;
+        const px = r.left + Math.min(80, r.width / 2);
+        const py = Math.max(ar.top + 8, Math.min(ar.bottom - 8, r.top + 48));
+        const elAt = document.elementFromPoint(px, py);
+        return {
+          ok: Boolean(elAt && detail.contains(elAt)) && prev + app.clientHeight < app.scrollHeight,
+          px,
+          py,
+          prev,
+          scrollHeight: app.scrollHeight,
+          clientHeight: app.clientHeight,
+          hitTag: elAt?.tagName || null,
+        };
+      });
+      assert.ok(detailState.ok, `elementFromPoint/room failed for node detail at ${w}x${h}: ${JSON.stringify(detailState)}`);
+      await page.mouse.move(detailState.px, detailState.py);
+      await page.mouse.wheel(0, 400);
+      await waitForNamedState(
+        `wheel over node detail scrolls .ops-fleet-app at ${w}x${h}`,
+        (prev) => (document.querySelector(".ops-fleet-app")?.scrollTop || 0) > prev,
+        { containerSelector: ".ops-fleet-app", arg: detailState.prev, timeoutMs: 5000 },
+      );
+
+      // Keyboard scroll after clicking a table row
+      await page.evaluate(() => {
+        const app = document.querySelector(".ops-fleet-app");
+        if (app instanceof HTMLElement) app.scrollTo({ top: 0, behavior: "instant" });
+      });
+      await page.locator(".ops-fleet-app table.ops-fleet-table tbody tr").first().click();
+      await page.keyboard.press("End");
+      await waitForNamedState(
+        `keyboard End after clicking row scrolls .ops-fleet-app at ${w}x${h}`,
+        () => {
+          const app = document.querySelector(".ops-fleet-app");
+          return Boolean(app && app.scrollTop > 0 && app.scrollTop + app.clientHeight >= app.scrollHeight - 4);
+        },
+        { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
+      );
+    }
 
     // Part 0 Item 5: Focus outline, input typing, ? shortcut -> modal -> Escape, text selection
     await page.evaluate(() => {
