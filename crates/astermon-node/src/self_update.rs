@@ -22,6 +22,65 @@ use crate::state::NodeStateStore;
 
 pub const DEFAULT_ROLLBACK_TIMEOUT_SECS: u64 = 60;
 
+/// Check whether the root self-update helper script and systemd units are installed
+/// and (optionally) whether `<service_name>-update.path` is active.
+pub fn check_self_update_helper_ready(
+    install_dir: &Path,
+    unit_dir: &Path,
+    service_name: &str,
+    check_systemd: bool,
+) -> bool {
+    let helper = install_dir.join("apply-node-update.sh");
+    let helper_ok = match fs::metadata(&helper) {
+        Ok(m) => m.is_file() && (m.permissions().mode() & 0o111 != 0),
+        Err(_) => false,
+    };
+    if !helper_ok {
+        return false;
+    }
+    let path_unit = unit_dir.join(format!("{service_name}-update.path"));
+    let svc_unit = unit_dir.join(format!("{service_name}-update.service"));
+    if !path_unit.is_file() || !svc_unit.is_file() {
+        return false;
+    }
+    if !check_systemd {
+        return true;
+    }
+    Command::new("systemctl")
+        .args(["is-active", "--quiet", &format!("{service_name}-update.path")])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+/// Detect whether the self-update helper and systemd units are installed and active
+/// on this host. Supports `ASTERMON_NODE_SELF_UPDATE_HELPER_READY=1|0` for tests.
+pub fn is_self_update_helper_ready() -> bool {
+    if let Ok(val) = std::env::var("ASTERMON_NODE_SELF_UPDATE_HELPER_READY") {
+        let v = val.trim().to_ascii_lowercase();
+        if v == "1" || v == "true" {
+            return true;
+        }
+        if v == "0" || v == "false" {
+            return false;
+        }
+    }
+    let install_dir = std::env::var_os("ASTERMON_NODE_INSTALL_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        })
+        .unwrap_or_else(|| PathBuf::from("/opt/astermon-node"));
+    let unit_dir = std::env::var_os("ASTERMON_NODE_UNIT_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/etc/systemd/system"));
+    let service_name = std::env::var("ASTERMON_NODE_SERVICE_NAME")
+        .unwrap_or_else(|_| "astermon-node".to_string());
+    check_self_update_helper_ready(&install_dir, &unit_dir, &service_name, true)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PendingUpdate {
     pub version: String,
@@ -246,4 +305,50 @@ fn parse_cli_version(stdout: &str) -> Result<String, String> {
         .last()
         .ok_or_else(|| format!("empty --version output: '{trimmed}'"))?;
     Ok(tok.trim_start_matches('v').to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn check_self_update_helper_ready_requires_executable_helper_and_both_units() {
+        let base = std::env::temp_dir().join(format!("astermon-su-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let install_dir = base.join("opt");
+        let unit_dir = base.join("units");
+        fs::create_dir_all(&install_dir).unwrap();
+        fs::create_dir_all(&unit_dir).unwrap();
+
+        // Missing everything -> false
+        assert!(!check_self_update_helper_ready(
+            &install_dir,
+            &unit_dir,
+            "astermon-node",
+            false
+        ));
+
+        // Non-executable helper + units -> false
+        let helper = install_dir.join("apply-node-update.sh");
+        fs::write(&helper, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::write(unit_dir.join("astermon-node-update.path"), "[Path]\n").unwrap();
+        fs::write(unit_dir.join("astermon-node-update.service"), "[Service]\n").unwrap();
+        assert!(!check_self_update_helper_ready(
+            &install_dir,
+            &unit_dir,
+            "astermon-node",
+            false
+        ));
+
+        // Executable helper + both units -> true
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(check_self_update_helper_ready(
+            &install_dir,
+            &unit_dir,
+            "astermon-node",
+            false
+        ));
+        let _ = fs::remove_dir_all(&base);
+    }
 }

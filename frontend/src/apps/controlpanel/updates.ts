@@ -15,7 +15,7 @@ import {
   type RolloutState,
 } from "../ops/api";
 import type { TabRenderContext } from "./common";
-import { evaluateNodeUpdateEligibility, isVersionCompatibleWithHub } from "./updates-logic";
+import { evaluateNodeUpdateEligibility, isVersionCompatibleWithHub, selfUpdateReadiness } from "./updates-logic";
 
 interface HubUpdatesResponse {
   currentVersion: string;
@@ -270,7 +270,7 @@ export function renderUpdatesTab(tab: TabRenderContext): () => void {
             h("td", {}, n.status),
             h("td", {}, n.agentVersion || "not reported"),
             h("td", {}, latestNodeVer || "unavailable"),
-            h("td", {}, n.allowSelfUpdate === null ? "not reported" : n.allowSelfUpdate ? "enabled" : "disabled"),
+            h("td", {}, n.allowSelfUpdate === null ? "not reported" : selfUpdateReadiness(n).label),
             h("td", {}, lastText),
             actionCell,
           ),

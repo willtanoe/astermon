@@ -40,6 +40,7 @@ export async function runControlPanelUpdatesSuite() {
         maxDiskPercent: 20,
         failedServiceCount: 0,
         allowSelfUpdate: true,
+        selfUpdateHelperReady: true,
         mutateEnabled: true,
         allowedToolsCount: 5,
         lastUpdateAt: null,
@@ -76,6 +77,7 @@ export async function runControlPanelUpdatesSuite() {
         maxDiskPercent: 20,
         failedServiceCount: 0,
         allowSelfUpdate: true,
+        selfUpdateHelperReady: true,
         mutateEnabled: true,
         allowedToolsCount: 5,
         lastUpdateAt: null,
@@ -112,6 +114,44 @@ export async function runControlPanelUpdatesSuite() {
         maxDiskPercent: 20,
         failedServiceCount: 0,
         allowSelfUpdate: false,
+        selfUpdateHelperReady: false,
+        mutateEnabled: false,
+        allowedToolsCount: 5,
+        lastUpdateAt: null,
+        lastUpdateStatus: null,
+        hubFingerprint: null,
+        history: [],
+      },
+      {
+        nodeId: "node_helper_missing",
+        label: "helper-missing-04",
+        status: "online",
+        online: true,
+        isLocal: false,
+        enrolledAt: Date.now() - 3600000,
+        lastSeenAt: Date.now(),
+        agentVersion: "0.10.0",
+        latestVersion: "0.10.2",
+        updateAvailable: true,
+        osShort: "AlmaLinux 10",
+        kernelShort: "6.12",
+        arch: "x86_64",
+        cores: 2,
+        uptimeSecs: 1000,
+        cpuPercent: 5,
+        load1: 0.1,
+        load5: 0.1,
+        load15: 0.1,
+        memUsedBytes: 1024,
+        memTotalBytes: 4096,
+        memUsedPercent: 25,
+        swapUsedBytes: 0,
+        swapTotalBytes: 0,
+        mounts: [],
+        maxDiskPercent: 20,
+        failedServiceCount: 0,
+        allowSelfUpdate: true,
+        selfUpdateHelperReady: false,
         mutateEnabled: false,
         allowedToolsCount: 5,
         lastUpdateAt: null,
@@ -216,7 +256,9 @@ export async function runControlPanelUpdatesSuite() {
     assert.ok(updatesText.includes("Astermon Hub (Read-only)"), "Hub row must be read-only");
     assert.ok(updatesText.includes("Latest (stable):"), "Updates must display the active update channel");
     assert.ok(updatesText.includes("Unavailable"), "Ineligible nodes must show Unavailable");
-    assert.ok(updatesText.includes("Self-update disabled"), `Disabled reason must explain self-update disabled`);
+    assert.ok(updatesText.includes("policy flag off"), "Policy-off node must show policy flag off");
+    assert.ok(updatesText.includes("helper not installed"), "Helper-missing node must show helper not installed");
+    assert.ok(updatesText.includes("ready"), "Ready nodes must show ready");
     assert.ok(updatesText.includes("Update All Eligible (2)"), "Two eligible nodes must be offered for rollout");
 
     await page.locator('.app-controlpanel button:has-text("Request Update")').first().click();

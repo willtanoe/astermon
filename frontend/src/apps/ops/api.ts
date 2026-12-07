@@ -476,6 +476,7 @@ export interface FleetNodeSummary {
   updateAvailable: boolean;
   latestVersion: string | null;
   allowSelfUpdate: boolean | null;
+  selfUpdateHelperReady?: boolean | null;
   osShort: string | null;
   kernelShort: string | null;
   arch: string | null;

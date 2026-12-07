@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { evaluateNodeUpdateEligibility, isVersionCompatibleWithHub } from "../src/apps/controlpanel/updates-logic";
+import { evaluateNodeUpdateEligibility, isVersionCompatibleWithHub, selfUpdateReadiness } from "../src/apps/controlpanel/updates-logic";
 import { buildNodeInstallCommand } from "../src/apps/fleet/index";
 import { computeFleetCounts, filterAndSortFleet, fullestMountLabel } from "../src/apps/fleet/logic";
 import type { FleetNodeSummary } from "../src/apps/ops/api";
@@ -29,6 +29,7 @@ function makeNode(overrides: Partial<FleetNodeSummary> = {}): FleetNodeSummary {
     updateAvailable: false,
     latestVersion: "0.10.1",
     allowSelfUpdate: true,
+    selfUpdateHelperReady: true,
     osShort: "Ubuntu 24.04",
     kernelShort: "6.8.0",
     arch: "x86_64",
@@ -124,8 +125,19 @@ test("compatibility gating and update eligibility enforce hub-first ordering and
   assert.equal(el2.eligible, false);
   assert.match(el2.reason || "", /offline/i);
 
-  const eligible = makeNode({ updateAvailable: true, allowSelfUpdate: true });
+  const eligible = makeNode({ updateAvailable: true, allowSelfUpdate: true, selfUpdateHelperReady: true });
   assert.equal(evaluateNodeUpdateEligibility(eligible, "0.10.1", "0.10.2").eligible, true);
+  assert.equal(selfUpdateReadiness(eligible).label, "ready");
+
+  const policyOff = makeNode({ updateAvailable: true, allowSelfUpdate: false, selfUpdateHelperReady: false });
+  assert.equal(selfUpdateReadiness(policyOff).label, "policy flag off");
+  assert.equal(evaluateNodeUpdateEligibility(policyOff, "0.10.1", "0.10.2").eligible, false);
+
+  const helperMissing = makeNode({ updateAvailable: true, allowSelfUpdate: true, selfUpdateHelperReady: false });
+  assert.equal(selfUpdateReadiness(helperMissing).label, "helper not installed");
+  const hmElig = evaluateNodeUpdateEligibility(helperMissing, "0.10.1", "0.10.2");
+  assert.equal(hmElig.eligible, false);
+  assert.match(hmElig.reason || "", /helper not installed/i);
 });
 
 test("buildNodeInstallCommand appends --enable-self-update before --token-stdin when checked", () => {

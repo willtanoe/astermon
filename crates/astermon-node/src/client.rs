@@ -380,6 +380,12 @@ where
         return mk_err(reason);
     }
 
+    if !crate::self_update::is_self_update_helper_ready() {
+        return mk_err(
+            "self-update helper and systemd units are not installed or astermon-node-update.path is inactive (run install-node.sh --enable-self-update-only)".to_string(),
+        );
+    }
+
     let version = env
         .args
         .get("version")
@@ -520,4 +526,75 @@ where
     ws.send(Message::Text(raw.into()))
         .await
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use astermon_proto::envelope::build_signed_envelope;
+    use ed25519_dalek::SigningKey;
+
+    #[tokio::test]
+    async fn self_update_fails_clearly_when_policy_enabled_but_helper_units_missing() {
+        let base = std::env::temp_dir().join(format!("astermon-client-su-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let policy_path = base.join("policy.toml");
+        std::fs::write(&policy_path, "allow_self_update = true\n").unwrap();
+        let policy = Policy::load(&policy_path).unwrap();
+        assert!(policy.allow_self_update);
+        assert!(policy.allows_tool("node.self_update"));
+
+        let store = NodeStateStore::new(&base);
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        let hub_vk = sk.verifying_key();
+
+        let now = now_ms();
+        let env = build_signed_envelope(
+            &sk,
+            "act_selfupd_1",
+            "node_test",
+            "node.self_update",
+            1,
+            serde_json::json!({ "version": "99.99.0", "sha256": "a".repeat(64) }),
+            "nonce_1",
+            now,
+            now + 60_000,
+            Some("apr_1"),
+        );
+
+        let (a, _b) = tokio::io::duplex(1024);
+        let mut ws = tokio_tungstenite::WebSocketStream::from_raw_socket(
+            a,
+            tokio_tungstenite::tungstenite::protocol::Role::Client,
+            None,
+        )
+        .await;
+        let mut nonces = NonceCache::new();
+
+        unsafe {
+            std::env::set_var("ASTERMON_NODE_SELF_UPDATE_HELPER_READY", "0");
+        }
+        let res = handle_self_update_action(
+            &mut ws,
+            &env,
+            &hub_vk,
+            "node_test",
+            &policy,
+            &mut nonces,
+            &store,
+        )
+        .await;
+        unsafe {
+            std::env::remove_var("ASTERMON_NODE_SELF_UPDATE_HELPER_READY");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+
+        assert!(!res.ok);
+        let err = res.error.unwrap_or_default();
+        assert!(
+            err.contains("self-update helper and systemd units are not installed"),
+            "unexpected error: {err}"
+        );
+    }
 }

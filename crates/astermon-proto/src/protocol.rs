@@ -83,6 +83,8 @@ pub struct HeartbeatMetrics {
     pub swap_total_kb: Option<u64>,
     #[serde(default)]
     pub swap_used_kb: Option<u64>,
+    #[serde(default)]
+    pub self_update_helper_ready: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

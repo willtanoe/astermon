@@ -576,6 +576,7 @@ pub fn collect_heartbeat_metrics() -> astermon_proto::protocol::HeartbeatMetrics
         mem_used_percent,
         swap_total_kb,
         swap_used_kb,
+        self_update_helper_ready: Some(crate::self_update::is_self_update_helper_ready()),
     }
 }
 

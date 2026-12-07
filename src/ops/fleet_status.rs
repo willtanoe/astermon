@@ -95,6 +95,7 @@ pub struct FleetNodeSummary {
     pub update_available: bool,
     pub latest_version: Option<String>,
     pub allow_self_update: Option<bool>,
+    pub self_update_helper_ready: Option<bool>,
     pub os_short: Option<String>,
     pub kernel_short: Option<String>,
     pub arch: Option<String>,
@@ -463,6 +464,9 @@ pub async fn ingest_heartbeat_metrics(
     if let Some(su) = m.swap_used_kb {
         ov.insert("swapUsedKb".into(), json!(su));
     }
+    if let Some(ready) = m.self_update_helper_ready {
+        ov.insert("selfUpdateHelperReady".into(), json!(ready));
+    }
     let ov_val = Value::Object(ov);
 
     let sample = NodeMetricSample {
@@ -710,6 +714,9 @@ pub fn node_summary_from_parts(
         }))
     };
 
+    let self_update_helper_ready = ov
+        .and_then(|v| v.get("selfUpdateHelperReady"))
+        .and_then(Value::as_bool);
     FleetNodeSummary {
         node_id: node.id.clone(),
         label: node.label.clone(),
@@ -721,6 +728,7 @@ pub fn node_summary_from_parts(
         update_available,
         latest_version: latest_version.map(str::to_string),
         allow_self_update,
+        self_update_helper_ready,
         os_short: ov
             .and_then(|v| v.get("os"))
             .and_then(Value::as_str)

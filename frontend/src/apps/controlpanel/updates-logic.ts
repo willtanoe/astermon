@@ -27,6 +27,47 @@ export function isVersionCompatibleWithHub(
   return { ok: true };
 }
 
+export interface SelfUpdateReadiness {
+  state: "unknown" | "policy_off" | "helper_missing" | "ready";
+  label: string;
+  reason: string | null;
+}
+
+export function selfUpdateReadiness(node: FleetNodeSummary): SelfUpdateReadiness {
+  if (node.allowSelfUpdate === null) {
+    return {
+      state: "unknown",
+      label: "not reported",
+      reason: "Agent version does not report self-update capability.",
+    };
+  }
+  if (node.allowSelfUpdate !== true) {
+    return {
+      state: "policy_off",
+      label: "policy flag off",
+      reason:
+        "Policy flag off: run install-node.sh --enable-self-update-only on the node (or set allow_self_update = true and install the update helper units).",
+    };
+  }
+  if (node.selfUpdateHelperReady === false) {
+    return {
+      state: "helper_missing",
+      label: "helper not installed",
+      reason:
+        "Helper not installed or astermon-node-update.path is inactive: run install-node.sh --enable-self-update-only on this node.",
+    };
+  }
+  if (node.selfUpdateHelperReady !== true) {
+    return {
+      state: "helper_missing",
+      label: "helper not verified",
+      reason:
+        "Helper readiness not reported by this agent version; verify update units or upgrade the node agent.",
+    };
+  }
+  return { state: "ready", label: "ready", reason: null };
+}
+
 export interface UpdateEligibility {
   eligible: boolean;
   reason: string | null;
@@ -50,11 +91,9 @@ export function evaluateNodeUpdateEligibility(
   if (!isNodeUpdateAvailable(node, latestVersion)) {
     return { eligible: false, reason: "Already at latest version." };
   }
-  if (node.allowSelfUpdate !== true) {
-    return {
-      eligible: false,
-      reason: "Self-update disabled (set allow_self_update = true in /etc/astermon-node/policy.toml or reinstall with --enable-self-update).",
-    };
+  const readiness = selfUpdateReadiness(node);
+  if (readiness.state !== "ready") {
+    return { eligible: false, reason: readiness.reason };
   }
   return { eligible: true, reason: null };
 }
