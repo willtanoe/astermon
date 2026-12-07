@@ -214,6 +214,7 @@ export async function runControlPanelUpdatesSuite() {
 
     const updatesText = await page.locator(".app-controlpanel").innerText();
     assert.ok(updatesText.includes("Astermon Hub (Read-only)"), "Hub row must be read-only");
+    assert.ok(updatesText.includes("Latest (stable):"), "Updates must display the active update channel");
     assert.ok(updatesText.includes("Unavailable"), "Ineligible nodes must show Unavailable");
     assert.ok(updatesText.includes("Self-update disabled"), `Disabled reason must explain self-update disabled`);
     assert.ok(updatesText.includes("Update All Eligible (2)"), "Two eligible nodes must be offered for rollout");

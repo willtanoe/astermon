@@ -50,7 +50,7 @@ pub struct NodeUpdateCache {
     inner: Arc<RwLock<Option<ReleaseMeta>>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct GhRelease {
     tag_name: String,
     html_url: String,
@@ -60,7 +60,7 @@ struct GhRelease {
     assets: Vec<GhAsset>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct GhAsset {
     name: String,
     browser_download_url: String,
@@ -181,30 +181,8 @@ fn fetch_and_cache_latest(config: &Config) -> Result<Option<ReleaseMeta>, String
     let releases: Vec<GhRelease> =
         serde_json::from_str(&body).map_err(|e| format!("invalid releases JSON: {e}"))?;
 
-    type BestRelease = (GhRelease, (u64, u64, u64, u8, u64), String);
-    let mut best: Option<BestRelease> = None;
-    for r in releases {
-        if r.draft {
-            continue;
-        }
-        if !r.tag_name.starts_with('v') {
-            continue;
-        }
-        if config.update_channel == UpdateChannel::Stable
-            && (r.prerelease || r.tag_name.contains("-rc"))
-        {
-            continue;
-        }
-        let Ok(parsed) = parse_release_semver(&r.tag_name) else {
-            continue;
-        };
-        let ver = r.tag_name.trim_start_matches('v').to_string();
-        if best.as_ref().is_none_or(|(_, b, _)| parsed > *b) {
-            best = Some((r, parsed, ver));
-        }
-    }
-
-    let Some((rel, _, latest_ver)) = best else {
+    let best = select_best_release(&releases, config.update_channel);
+    let Some((rel, latest_ver)) = best else {
         return Ok(None);
     };
 
@@ -267,6 +245,30 @@ fn fetch_and_cache_latest(config: &Config) -> Result<Option<ReleaseMeta>, String
         fetched_at_ms: now_ms(),
         assets: cached_assets,
     }))
+}
+
+fn select_best_release(
+    releases: &[GhRelease],
+    channel: UpdateChannel,
+) -> Option<(GhRelease, String)> {
+    type BestRelease = (GhRelease, (u64, u64, u64, u8, u64), String);
+    let mut best: Option<BestRelease> = None;
+    for r in releases {
+        if r.draft || !r.tag_name.starts_with('v') {
+            continue;
+        }
+        if channel == UpdateChannel::Stable && (r.prerelease || r.tag_name.contains("-rc")) {
+            continue;
+        }
+        let Ok(parsed) = parse_release_semver(&r.tag_name) else {
+            continue;
+        };
+        let ver = r.tag_name.trim_start_matches('v').to_string();
+        if best.as_ref().is_none_or(|(_, b, _)| parsed > *b) {
+            best = Some((r.clone(), parsed, ver));
+        }
+    }
+    best.map(|(r, _, v)| (r, v))
 }
 
 fn download_bytes(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, String> {
@@ -437,5 +439,36 @@ mod tests {
         assert_eq!(r.status, "stopped");
         assert_eq!(r.stop_reason.as_deref(), Some("reconnect timeout"));
         assert_eq!(r.items[1].stage, "stopped");
+    }
+
+    #[test]
+    fn stable_channel_never_offers_rc_release() {
+        let releases = vec![
+            GhRelease {
+                tag_name: "v0.10.2-rc1".into(),
+                draft: false,
+                prerelease: true,
+                html_url: "https://example.invalid/rc1".into(),
+                assets: vec![],
+            },
+            GhRelease {
+                tag_name: "v0.10.2-rc2".into(),
+                draft: false,
+                prerelease: false,
+                html_url: "https://example.invalid/rc2".into(),
+                assets: vec![],
+            },
+            GhRelease {
+                tag_name: "v0.10.1".into(),
+                draft: false,
+                prerelease: false,
+                html_url: "https://example.invalid/0101".into(),
+                assets: vec![],
+            },
+        ];
+        let (_, stable_ver) = select_best_release(&releases, UpdateChannel::Stable).unwrap();
+        assert_eq!(stable_ver, "0.10.1");
+        let (_, rc_ver) = select_best_release(&releases, UpdateChannel::Rc).unwrap();
+        assert_eq!(rc_ver, "0.10.2-rc2");
     }
 }
