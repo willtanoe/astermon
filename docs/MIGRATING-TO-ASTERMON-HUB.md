@@ -2,7 +2,7 @@
 
 This guide describes the one-time manual migration for an existing hub installation when upgrading to `astermon-hub`.
 
-There are no compatibility symlinks and no dual-name fallbacks in code. Managed nodes (`astermon-node`, including `0.10.1` and `0.10.4`) require no changes because the WebSocket protocol is unchanged.
+There are no compatibility symlinks and no dual-name fallbacks in code. Remote managed nodes (`astermon-node`, including `0.10.1` and `0.10.4`) require no changes because the WebSocket protocol is unchanged. However, an older `astermon-node` agent running on the hub host itself does not protect the new `astermon-hub` and `astermon-hub-backup` unit names, so the co-located node agent must be upgraded before or together with the hub.
 
 ## 1. Stop and Disable Old Units
 

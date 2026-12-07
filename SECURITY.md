@@ -244,7 +244,7 @@ and upgrade Astermon once a build with the patched SQLite is published.
 * [ ] Review Activity Logs periodically and after any suspicious event.
 * [ ] Set `ASTERMON_MAX_UPLOAD_BYTES` and proxy body limits to values you need;
       missing limits allow disk-filling uploads by authenticated users.
-* [ ] Run `sudo -u astermon astermon doctor` after upgrades or configuration changes.
+* [ ] Run `sudo -u astermon-hub astermon-hub doctor` after upgrades or configuration changes.
 * [ ] Verify release checksums **and** build-provenance attestations
       (`sha256sum --check --strict SHA256SUMS`, `gh attestation verify …`)
       before installing, especially on internet-facing servers.

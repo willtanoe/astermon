@@ -29,6 +29,7 @@ else
   echo "yamllint not installed locally; skipping local YAML lint"
 fi
 python3 scripts/check-workflow-pins.py
+python3 scripts/check-deprecated-hub-names.py
 
 echo "[4/12] Third-party license inventory check"
 scripts/generate-third-party-licenses.sh --check

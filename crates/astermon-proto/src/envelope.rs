@@ -311,6 +311,7 @@ pub fn validate_config_path(p: &str) -> Result<(), ValidationError> {
         "secret",
         "id_rsa",
         "id_ed25519",
+        "astermon.env",
         "astermon-hub.env",
     ];
     if denied_fragments.iter().any(|frag| lower.contains(frag)) {
@@ -527,5 +528,13 @@ mod tests {
         assert!(validate_tool_args("services_list", &json!({"state": "bogus"})).is_err());
         assert!(validate_tool_args("pm2_status", &json!({})).is_ok());
         assert!(validate_tool_args("pm2_status", &json!({"extra": 1})).is_err());
+    }
+
+    #[test]
+    fn hub_config_path_and_env_denylist() {
+        assert!(validate_config_path("/etc/astermon-hub/astermon-hub.toml").is_ok());
+        assert!(validate_config_path("/etc/astermon/astermon.toml").is_err());
+        assert!(validate_config_path("/etc/astermon/astermon.env").is_err());
+        assert!(validate_config_path("/etc/astermon-hub/astermon-hub.env").is_err());
     }
 }

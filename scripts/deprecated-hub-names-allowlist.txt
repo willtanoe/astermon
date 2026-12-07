@@ -1,0 +1,12 @@
+# Allowlist for scripts/check-deprecated-hub-names.py
+# Format: <repo-relative-path> | <literal-substring-or-empty-for-whole-file> | <reason>
+
+scripts/check-deprecated-hub-names.py | | Guard script defines the deprecated patterns it checks for.
+scripts/deprecated-hub-names-allowlist.txt | | Allowlist file itself.
+crates/astermon-node/src/policy.rs | "astermon" | Legacy hub unit name retained in protected unit list for defense-in-depth.
+crates/astermon-node/src/policy.rs | "astermon-backup" | Legacy backup unit name retained in protected unit list for defense-in-depth.
+crates/astermon-node/tests/node_tests.rs | astermon | Tests that legacy hub unit names remain protected in is_protected_hub_unit.
+crates/astermon-proto/src/envelope.rs | "astermon.env" | Legacy hub env filename retained in config_read denied_fragments.
+crates/astermon-proto/src/envelope.rs | /etc/astermon/astermon.env | Tests that config_read rejects the deprecated hub env path.
+crates/astermon-proto/src/envelope.rs | /etc/astermon/astermon.toml | Tests that config_read rejects the deprecated hub config path.
+src/ops/envelope.rs | /etc/astermon/astermon.toml | Tests that config_read rejects the deprecated hub config path.

@@ -322,7 +322,7 @@ export function renderSetup(
       ? "Generate one on the server with the command below, then paste it here."
       : "This server does not require a setup token.",
   });
-  const command = "sudo -u astermon astermon setup-token";
+  const command = "sudo -u astermon-hub astermon-hub setup-token";
   const copyCommand = h(
     "button",
     {

@@ -16,7 +16,7 @@ Lowest to highest:
 2. `/etc/astermon-hub/astermon-hub.toml`;
 3. `ASTERMON_*` environment variables (including those in `/etc/astermon-hub/astermon-hub.env`,
    loaded by `astermon-hub.service`);
-4. explicit CLI flags (`--config`, `--log-level`, `astermon serve --bind`).
+4. explicit CLI flags (`--config`, `--log-level`, `astermon-hub serve --bind`).
 
 Config file resolution:
 
@@ -34,8 +34,8 @@ never goes silently unnoticed - the service will fail with the parse error in
 Validate a configuration at any time without starting the server:
 
 ```bash
-sudo -u astermon astermon --config /etc/astermon-hub/astermon-hub.toml doctor
-sudo -u astermon astermon status          # shows config file, database, health
+sudo -u astermon-hub astermon-hub --config /etc/astermon-hub/astermon-hub.toml doctor
+sudo -u astermon-hub astermon-hub status          # shows config file, database, health
 ```
 
 ## TOML keys
@@ -182,7 +182,7 @@ change is needed. Verify with:
 ```bash
 sudo astermon-hub worker            # internal, normally run by systemd
 systemctl status astermon-worker.service
-sudo -u astermon astermon doctor    # checks docker CLI and worker socket
+sudo -u astermon-hub astermon-hub doctor    # checks docker CLI and worker socket
 ```
 
 ### Environment-only configuration
@@ -257,7 +257,7 @@ Global flags accepted by every subcommand:
 | `--config PATH` | Configuration file to load |
 | `--log-level LEVEL` | Override `log_level` for this invocation |
 
-`astermon serve --bind ADDR` additionally overrides the listen address without
+`astermon-hub serve --bind ADDR` additionally overrides the listen address without
 touching the configuration file (useful for troubleshooting).
 
 ## Permissions

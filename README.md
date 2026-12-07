@@ -69,7 +69,7 @@ curl -fsSL https://github.com/willtanoe/astermon/releases/download/v<VERSION>/in
 2. **Generate the first-admin setup token** and complete `/api/setup` in your browser at `<HUB_URL>`:
 
 ```bash
-sudo -u astermon astermon setup-token
+sudo -u astermon-hub astermon-hub setup-token
 ```
 
 Example output:

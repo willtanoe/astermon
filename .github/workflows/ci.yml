@@ -73,6 +73,9 @@ jobs:
       - name: Workflow SHA pins and permissions check
         run: python3 scripts/check-workflow-pins.py
 
+      - name: Deprecated hub identifier guard
+        run: python3 scripts/check-deprecated-hub-names.py
+
       - name: Third-party license inventory is up to date
         run: scripts/generate-third-party-licenses.sh --check
 
