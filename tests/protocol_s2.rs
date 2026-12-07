@@ -123,3 +123,61 @@ fn s2_shared_vectors_file_matches_rust_output() {
         "s2-vectors.json must match Rust output"
     );
 }
+
+#[test]
+fn v0104_cross_version_golden_vectors_match_and_verify() {
+    use astermon_hub::ops::envelope::verify_envelope_at;
+    use ed25519_dalek::VerifyingKey;
+
+    let sk = test_signing_key();
+    let fixture_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("schemas/fixtures/v0.10.4-signed-actions.json");
+    let doc: Value = serde_json::from_str(&fs::read_to_string(&fixture_path).unwrap()).unwrap();
+    let pubkey_bytes = B64.decode(doc["hub_pubkey_b64"].as_str().unwrap()).unwrap();
+    let vk = VerifyingKey::from_bytes(&pubkey_bytes.try_into().unwrap()).unwrap();
+    let now_ms = doc["now_ms"].as_i64().unwrap();
+
+    let vectors = doc["vectors"].as_array().unwrap();
+    assert_eq!(vectors.len(), 3);
+
+    for entry in vectors {
+        let name = entry["name"].as_str().unwrap();
+        let expected_canonical = entry["canonical_bytes"].as_str().unwrap();
+        let env: ActionEnvelope = serde_json::from_value(entry["envelope"].clone()).unwrap();
+
+        assert!(
+            verify_envelope_rust(&vk, &env),
+            "{name}: verify_envelope_rust failed"
+        );
+        assert!(
+            verify_envelope_at(&vk, &env, now_ms),
+            "{name}: verify_envelope_at failed"
+        );
+
+        let rebuilt = build_signed_envelope(
+            &sk,
+            &env.action_id,
+            &env.node_id,
+            &env.tool,
+            env.tool_version,
+            env.args.clone(),
+            &env.nonce,
+            env.issued_at,
+            env.expires_at,
+            env.approval_id.as_deref(),
+        );
+        assert_eq!(
+            signing_payload(&rebuilt),
+            expected_canonical,
+            "{name}: canonical_bytes mismatch"
+        );
+        assert_eq!(
+            rebuilt.action_hash, env.action_hash,
+            "{name}: action_hash mismatch"
+        );
+        assert_eq!(
+            rebuilt.signature, env.signature,
+            "{name}: signature mismatch"
+        );
+    }
+}

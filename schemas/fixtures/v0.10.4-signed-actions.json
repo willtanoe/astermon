@@ -1,0 +1,64 @@
+{
+  "generated_from_tag": "v0.10.4",
+  "hub_pubkey_b64": "IVL40Zt5HSRFMkLhXy6rbLfP+ntqXtMAl5YOBpiB2xI=",
+  "now_ms": 1796137210000,
+  "vectors": [
+    {
+      "canonical_bytes": "{\"action_hash\":\"0145a8f2015025759d3d5d09dff05cad39cb7c565134f87ac87f9cf3a9eed7d9\",\"action_id\":\"act_01J0000000000000000301\",\"approval_id\":null,\"args\":{\"unit\":\"nginx.service\"},\"expires_at\":1796137260000,\"issued_at\":1796137200000,\"node_id\":\"web-01\",\"nonce\":\"nonce_v0104_read_0123456789\",\"tool\":\"service_status\",\"tool_version\":1}",
+      "envelope": {
+        "action_hash": "0145a8f2015025759d3d5d09dff05cad39cb7c565134f87ac87f9cf3a9eed7d9",
+        "action_id": "act_01J0000000000000000301",
+        "approval_id": null,
+        "args": {
+          "unit": "nginx.service"
+        },
+        "expires_at": 1796137260000,
+        "issued_at": 1796137200000,
+        "node_id": "web-01",
+        "nonce": "nonce_v0104_read_0123456789",
+        "signature": "v4GFQIou6DdwJ+M6H8ndzfLCmr8SklOTjvuTcXQy47raj22gadbEFkDuRmi2iBn/qLkZ+HKMIzzFwP9guQ6nBA==",
+        "tool": "service_status",
+        "tool_version": 1
+      },
+      "name": "read_service_status"
+    },
+    {
+      "canonical_bytes": "{\"action_hash\":\"cb763796e52d5863fd902723fcda9ea5399fe6921e32a2333ca43700b0f324c6\",\"action_id\":\"act_01J0000000000000000302\",\"approval_id\":\"apr_01J0000000000000000401\",\"args\":{\"unit\":\"nginx.service\"},\"expires_at\":1796137800000,\"issued_at\":1796137200000,\"node_id\":\"web-01\",\"nonce\":\"nonce_v0104_mut_0123456789a\",\"tool\":\"service_restart\",\"tool_version\":1}",
+      "envelope": {
+        "action_hash": "cb763796e52d5863fd902723fcda9ea5399fe6921e32a2333ca43700b0f324c6",
+        "action_id": "act_01J0000000000000000302",
+        "approval_id": "apr_01J0000000000000000401",
+        "args": {
+          "unit": "nginx.service"
+        },
+        "expires_at": 1796137800000,
+        "issued_at": 1796137200000,
+        "node_id": "web-01",
+        "nonce": "nonce_v0104_mut_0123456789a",
+        "signature": "jHLBVbv8uM5Go+NcLu7XTYIMPv2CU0K4/qjiG7KfZUGQTOWbprMQ7ufOToUO80/TAZBQMdb7+wu2HXpNAo5ZDQ==",
+        "tool": "service_restart",
+        "tool_version": 1
+      },
+      "name": "mutate_service_restart"
+    },
+    {
+      "canonical_bytes": "{\"action_hash\":\"388bc3da5f0dfbc353e3f227c215d7b21b44ce34e6cd1f61d05fcdf4e7168a28\",\"action_id\":\"act_01J0000000000000000303\",\"approval_id\":null,\"args\":{\"path\":\"/etc/astermon-hub/astermon-hub.toml\"},\"expires_at\":1796137260000,\"issued_at\":1796137200000,\"node_id\":\"web-01\",\"nonce\":\"nonce_v0104_cfg_0123456789a\",\"tool\":\"config_read\",\"tool_version\":1}",
+      "envelope": {
+        "action_hash": "388bc3da5f0dfbc353e3f227c215d7b21b44ce34e6cd1f61d05fcdf4e7168a28",
+        "action_id": "act_01J0000000000000000303",
+        "approval_id": null,
+        "args": {
+          "path": "/etc/astermon-hub/astermon-hub.toml"
+        },
+        "expires_at": 1796137260000,
+        "issued_at": 1796137200000,
+        "node_id": "web-01",
+        "nonce": "nonce_v0104_cfg_0123456789a",
+        "signature": "nL314BRWet5/MD7ub14iD5mZUyOW4fytaRKSakCYAA4VDt2/74qRvAFqJLruMmfvwVwStSsdb1nYkd2Zs1uwDQ==",
+        "tool": "config_read",
+        "tool_version": 1
+      },
+      "name": "read_config_new_hub"
+    }
+  ]
+}
