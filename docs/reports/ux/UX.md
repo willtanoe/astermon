@@ -9,11 +9,13 @@
 ## 0. Product Context, Hub vs. Node Separation, and Constraints
 
 ### Core Architecture & Trust Root
+
 - **Single-Binary Hub:** Rust/Axum server with embedded web UI, SQLite database, and SSE event stream.
 - **Trust Boundary:** The Hub is the trust root and never executes node tools directly. Nodes connect via outbound WebSocket and verify Ed25519-signed action envelopes against an allowlist (`policy.toml`). Approvals are single-use and human-only (`admin` role; `src/auth/mod.rs` defines only `Admin` and `User` roles). Model/MCP tokens can never approve actions.
 - **Users:** One primary sysadmin managing a small fleet (currently 2 nodes: the hub host running a local agent, plus one webhost; target: tens of nodes), assisted by an Ops Agent (LLM) that can propose actions.
 
 ### Strict Separation: Hub vs. Local Node vs. Managed Fleet
+
 The current UI mixes Hub control-plane health with Hub host OS metrics (via `/api/monitor/snapshot`) and node telemetry. This creates a false parallel telemetry path. Going forward:
 
 1. **Hub Scope (`hub`)** covers **only** Hub process and control-plane health: SQLite status, SSE stream health, Ops Agent LLM sidecar/budget, and Hub release version. **Remove** all machine metrics (OS, CPU, disk, host memory) and `/api/monitor/snapshot` as a parallel source from Hub scope.
@@ -22,6 +24,7 @@ The current UI mixes Hub control-plane health with Hub host OS metrics (via `/ap
 4. **Fleet Scope (`fleet`)** aggregates all enrolled nodes (including the local node on the hub host) and never mixes Hub process metrics into fleet averages.
 
 ### Hard Constraints
+
 - Zero external fonts, CDNs, or remote assets.
 - Full functionality at **1440x900** (desktop), **1024x768** (compact desktop), and **390x844** (mobile).
 - All core tasks must be **keyboard-only operable**.
@@ -58,16 +61,19 @@ In an ops tool where an LLM proposes system actions, **Audit (`D`) is part of th
 | **Mental Model** | **Hub-biased.** Permanent desktop widgets (`System Health`, `CPU & Memory`) are pinned to the Hub host. | **Fleet-first.** Landing is Fleet Overview; Hub is strictly control-plane health. |
 
 ### Recommendation & Resolved Design Decisions
+
 1. **Replace** the floating window metaphor completely with a standard responsive ops shell. On desktop (`1440x900`), provide an optional **Ops Agent side drawer** so the user can chat with Ops Agent while viewing Node Detail without overlapping windows.
 2. **Default Landing Page:** `/overview` (Attention-First Landing).
 3. **SQLite Telemetry Retention:** **7 days** of 1-minute downsampled rollups (auto-pruned).
 
 ### Migration Cost & Phased Rollout
+
 Replacing the window shell is **High cost if done as a single big-bang**, because the repository has 8+ Rust E2E integration suites (`tests/*.rs`), window/desktop harness tests (`frontend/tests/window-*.test.ts`, `taskbar.test.ts`, `desktop-space.test.ts`, `widgets.test.ts`, `icon-layout.test.ts`, `boot-splash.test.ts`, `fullscreen.test.ts`), and 100+ unit tests.
 
 **Routing Choice:** Use **Hash routing (`#/overview`, `#/nodes/:id/monitor`)** for the shell migration. History-API routing (`/nodes/:id/monitor`) requires adding an SPA fallback to the Axum static asset handler and risks colliding with API/asset paths; hash routing works immediately with zero Axum static-handler changes and full deep-link support.
 
 **Recommended 3-Stage Rollout:**
+
 - **Stage 1 (Data & Telemetry First):** Add new `HeartbeatMetrics` fields, Hub Attention engine (`[New - Backend]`), deterministic approval templates (`[New - Backend/Frontend]`), Hub health endpoint (`/api/hub/health` `[New - Backend]` covering DB/WAL size, SSE client count, sidecar health), SQLite 1m rollup table (`[New - Backend]`), and Resource Monitor fixes (subtitles, axes, pseudo-fs filtering, data-honesty states) *inside the existing UI*.
 - **Stage 2 (Shell & Router Second):** Build the responsive ops shell + hash router, mount existing app views, add the permanent top-bar Hub health indicator, retire `wm.ts` / `desktop*.ts` / `widgets.ts`, and update the window-dependent tests and E2E harnesses.
 - **Stage 3 (Visual Polish Third):** Apply typography, spacing, and visual design tokens.
@@ -77,6 +83,7 @@ Replacing the window shell is **High cost if done as a single big-bang**, becaus
 ## 3. Attention-First Landing View, Navigation & Cross-Screen Context
 
 ### Navigation Model
+
 - **Primary Rail (1440x900: expanded 220px; 1024x768: 56px icon rail; 390x844: sticky bottom bar for top 4 + drawer for rest):**
   1. `Overview` (`#/overview`) `[New - Frontend]`
   2. `Fleet` (`#/fleet`, includes `Nodes` & `Node Updates` tabs) `[Exists]`
@@ -106,12 +113,14 @@ Replacing the window shell is **High cost if done as a single big-bang**, becaus
 | **Control Panel** | Displays `"Scope: Hub (global settings)"` badge. | Same `"Hub-only"` badge. | Native scope. |
 
 ### Drill-Down & Cross-Screen Context
+
 - **Drill-Down:** `Overview (Attention item)` or `Fleet (Row)` -> `Monitor (#/nodes/:id/monitor)` -> `Deep Inspection Panel` or `Node Updates` tab.
 - **Cross-Screen Context:** Selecting Node X exposes one-click jumps updating both hash URL and `scope.ts`: `#/nodes/:id/monitor`, `#/nodes/:id/monitor?tab=updates`, `#/agent?node=:id`, `#/approvals?node=:id`, `#/audit?node=:id`.
 
 ### Landing View Text Wireframes (Attention-First)
 
 #### 1440x900 (Desktop)
+
 ```text
 +-----------------------------------------------------------------------------------+
 | ASTERMON  Scope: [ Fleet (All nodes) v ]  [Hub: ok]  [ / Jump to node or view ]   |
@@ -151,6 +160,7 @@ Replacing the window shell is **High cost if done as a single big-bang**, becaus
 ```
 
 #### 1024x768 & 390x844
+
 - **1024x768:** Rail collapses to 56px icons; top bar keeps `[Hub: ok/issue]` pill visible; KPI strip wraps 2x2; attention row buttons wrap cleanly without horizontal scroll.
 - **390x844:** Top bar with `[=]`, Scope dropdown, `[Hub: ok]` pill, and Refresh; 2x2 KPI grid (Updates card still splits `Hub: ...` and `Nodes: ...` on two labeled lines); stacked attention cards; sticky bottom bar (`Overview`, `Fleet`, `Agent`, `Approvals(1)`).
 
@@ -161,10 +171,12 @@ Replacing the window shell is **High cost if done as a single big-bang**, becaus
 ### 4a. Metric Inventory: Current State vs. Target Linux Telemetry
 
 #### Verified Codebase Findings
+
 - `HeartbeatMetrics` (`crates/astermon-proto/src/protocol.rs`, `crates/astermon-node/src/tools.rs`) currently sends only: `os_short`, `kernel_short`, `arch`, `cores`, `uptime_secs`, `load1`, `load5`, `load15`, `mem_total_kb`, `mem_used_percent`, `swap_total_kb`, `swap_used_kb`, `self_update_helper_ready`.
 - `cpu_percent`, `mounts`, `network`, and `failed_units` are **not** in `HeartbeatMetrics`, causing `"not reported by this agent version"` even on `0.10.4`.
 
 #### Prioritized Target Inventory
+
 1. **CPU & Saturation:** Total CPU%, breakdown (`user`, `system`, `iowait`, `steal`), per-core CPU% (detail), `load1/5/15`, and **load per core** (`load1 / cores`).
 2. **Memory & Swap:** `used`, `available`, `cache/buffers`, `total`; swap `used`, `total`, and **swap in/out rate** (`si/so` KiB/s from `/proc/vmstat`).
 3. **Storage (Real Mounts Only):** Filter out pseudo-filesystems (`efivarfs`, `tmpfs`, `devtmpfs`, `proc`, `sysfs`, `cgroup*`, `squashfs`, `udev`, `overlay` unless configured). Per mount: `mount`, `fs_type`, `used`, `total`, `free`, `used%`, `inode%`, plus `disk_read_bps` / `disk_write_bps`. **Glance metric:** **worst real mount** (highest `used%` among real non-pseudo mounts, not `/` only).
@@ -203,20 +215,25 @@ Replacing the window shell is **High cost if done as a single big-bang**, becaus
 | `journal_read` / `service_status` / `pm2_status` | **Deep** | logs / table | Signed tools | `[Exists]` | Distinguish **not supported** vs **not allowed by node policy** |
 
 **Deep Tool Policy State:** Because `astermon-node --upgrade-only` preserves the existing `policy.toml`, an upgraded node may support `top_processes` or `listening_ports` in binary while blocking them in `policy.toml`. UI must distinguish:
+
 1. **Not supported by agent version:** `"Requires agent vX.Y+ (current: v0.9.x)."`
 2. **Not allowed by this node's policy:** `"Blocked by node policy.toml. Add '<tool>' to allowed_tools on the node and restart astermon-node."`
 
 ### 4c. Trends, Charts & Retention
+
 - **Chart Spec:** Time range selector (`15m` | `1h` | `6h` | `24h` | `7d`), Y-axis with units/scale (`0-100%` fixed for CPU/Mem/Disk; auto-scaled for Load/IO/Net), X-axis local timestamps, dashed threshold lines, current value marker, and `Now / Min / Avg / Max` readout. CPU chart binds strictly to `cpu_percent` (never mirroring Load).
 - **Retention Decision:** The current 60-sample in-memory ring buffer (~5-15 min) is wiped on Hub restart. Keep the 60-sample RAM ring for live `15m` charts, and add a **`node_metric_rollups` SQLite table** `[New - Backend]` storing 1-minute buckets (avg/max) for **7 days** (~35 MB for 30 nodes) to power `1h / 6h / 24h / 7d` trends.
 
 ### 4d. Fleet Scope: Ranking, Comparison & Outliers
+
 When Monitor is in `Fleet` scope:
+
 - **Summary Strip:** Online/offline counts, Fleet Avg CPU, Fleet Memory (`used/total`), Peak Disk (worst real mount), Nodes with Failed Services.
 - **Quick Cards:** **Top 5 by Memory** and **Mounts > 80%**.
 - **Sortable Table:** `Node`, `Status`, `CPU%`, `Load/Core`, `Memory% (Used/Total)`, `Worst Mount% (Mount + Free)`, `Net Rx+Tx`, `Failed Units`, `Data Age`. Outliers (`>=80%` / `>=90%` / `load_per_core >= 1.0`) are highlighted with severity badges.
 
 ### 4e. Data Honesty & Data Age
+
 - **Four Absent States (Never rendered as `0`):**
   1. **Agent too old:** `"n/a"` (tooltip: `"Not reported by agent v0.9.x"`).
   2. **Not collected on this OS:** `"n/a"` (tooltip: `"Not supported on <OS>"`).
@@ -225,6 +242,7 @@ When Monitor is in `Fleet` scope:
 - **Data Age:** Every tile and node header shows `Updated Xs ago` (or `Cached (14m ago)` when stale/offline).
 
 ### 4f. Thresholds & Severity (Release 1: Hard-Coded Table)
+
 In Release 1, thresholds are **hard-coded in a single backend/shared table** (Attention engine `[New - Backend]`). Configurable `Control Panel > Alerts` UI is deferred to a later release.
 
 | Metric | Warning | Critical |
@@ -239,6 +257,7 @@ In Release 1, thresholds are **hard-coded in a single backend/shared table** (At
 | **Heartbeat Stale / Offline** | `> 45s` (`stale`) | **`> 90s` (`offline`)** |
 
 ### 4g. Data Requirements for Engineers
+
 All new `HeartbeatMetrics` fields must be `#[serde(default)]` `Option<T>`:
 `cpu_percent: Option<f32>`, `cpu_breakdown: Option<CpuBreakdown>`, `cpu_per_core: Option<Vec<f32>>`, `mem_available_kb: Option<u64>`, `mem_cached_buffers_kb: Option<u64>`, `swap_in_bps: Option<u64>`, `swap_out_bps: Option<u64>`, `mounts: Option<Vec<MountMetric>>`, `disk_read_bps: Option<u64>`, `disk_write_bps: Option<u64>`, `net_interfaces: Option<Vec<NetMetric>>`, `boot_time_ts: Option<i64>`, `process_count: Option<u32>`, `zombie_count: Option<u32>`, `failed_units: Option<Vec<FailedUnit>>`, `watchlist_services: Option<Vec<ServiceState>>`, `reboot_required: Option<bool>`, `time_sync_status: Option<String>`, `metric_errors: Option<HashMap<String, String>>`.
 
@@ -247,12 +266,14 @@ All new `HeartbeatMetrics` fields must be `#[serde(default)]` `Option<T>`:
 ## 5. Specifications for All Other Screens
 
 ### 5.1 Fleet (`#/fleet`) `[Exists - Reworked]`
+
 - **Primary Question:** *"What servers are in my fleet, what is their status and worst-case capacity, and how do I enroll or manage one?"*
 - **3-5 Facts:** (1) Status (`online`/`stale`/`offline`), (2) Worst real mount `%` & free space + failed units, (3) CPU%, Load/core, Memory%, (4) Agent version vs latest + OS/Kernel, (5) Last seen age.
 - **Actions:** Primary: `Add Node` (drawer/modal), `Monitor`. Secondary: `Ask Ops Agent`, `Rename`, `Updates`, `Copy ID`, `Revoke`.
 - **States:** `loading` (skeleton rows), `empty` (`"No nodes enrolled yet."` + `Add Node`), `partial/n-a`, `stale`/`offline` (dimmed + cached age), `error` (retry banner), `permission denied` (`User` role sees read-only table; admin actions hidden).
 - **Omitted:** Per-mount lists, historical charts, inline `node.self_update` button.
 - **Wireframe (1440x900):**
+
 ```text
 FLEET (2 nodes)                                        [Auto-refresh: 30s v] [Refresh] [+ Add Node]
 Filters: [All 2] [Online 1] [Offline 1] [Stale 0] [Outdated 1] [Failed Svcs 1] [Pending Apprv 1]
@@ -265,12 +286,14 @@ web-01      OFFLINE (14m)    n/a   n/a        n/a    / 64% (18G)     1       v0.
 ```
 
 ### 5.2 Approvals (`#/approvals`) `[Exists]`
+
 - **Primary Question:** *"What actions are waiting for my human approval, and is each one safe to run?"*
 - **3-5 Facts:** (1) Risk level, (2) Deterministic Hub summary + exact tool/params, (3) Target node + proposer, (4) Expiry countdown, (5) Execution outcome.
 - **Actions:** Primary: `Approve`, `Deny`. Secondary: Tabs (`Pending`, `Decided & Expired`, `All`), Node filter, Push Alerts toggle.
 - **States:** `loading`, `empty` (`"No pending approvals."`), `offline` (target node offline warning), `error`, `permission denied` (`User` role: decision buttons disabled with `"Admin role required. Model tokens cannot approve."`).
 - **Omitted:** Raw JSON envelope by default (under `"Technical details"`).
 - **Wireframe:**
+
 ```text
 APPROVALS  Policy: Human admin approval required. Model/MCP tokens can never approve.
 Tabs: [Pending (1)] [Decided & Expired] [All]   Node: [All nodes v]   [Refresh]
@@ -287,12 +310,14 @@ Tabs: [Pending (1)] [Decided & Expired] [All]   Node: [All nodes v]   [Refresh]
 ```
 
 ### 5.3 Audit (`#/audit`) `[Exists]`
+
 - **Primary Question:** *"What actions were proposed, approved, denied, or executed, and is the hash chain intact?"*
 - **3-5 Facts:** (1) Timestamp + Node, (2) Tool + deterministic summary, (3) Actor (proposer + approver), (4) Outcome, (5) Chain verification status.
 - **Actions:** Primary: Filter (Node / Tool / Event), `Verify Chain`. Secondary: Inspect row drawer.
 - **States:** `loading`, `empty`, `error` (broken hash chain = Critical banner), `permission denied`.
 - **Omitted:** Heartbeat metric reads.
 - **Wireframe:**
+
 ```text
 OPS AUDIT                                             [Verify Chain]  Status: Verified (42 rows)
 Filters: [Node: All v] [Tool: All v] [Event: All v]   [Apply]
@@ -303,6 +328,7 @@ Time          Node      Action / Tool          Actor            Outcome   Detail
 ```
 
 ### 5.4 Ops Agent (`#/agent`) `[Exists]`
+
 - **Primary Question:** *"Can the AI help me investigate this issue and propose a safe, reviewable fix?"*
 - **3-5 Facts:** (1) Target scope + node online/offline state, (2) Chat list, (3) Read-only tool evidence, (4) Deterministic Approval Card for mutations, (5) Daily token/cost budget.
 - **Actions:** Primary: Send prompt, Approve/Deny inline card. Secondary: `+ New Chat`, Switch scope, `Stop`.
@@ -310,6 +336,7 @@ Time          Node      Action / Tool          Actor            Outcome   Detail
 - **Omitted:** Global Hub settings and other nodes' approval queues.
 
 ### 5.5 Hub (`#/hub`) `[New - Frontend]`
+
 - **Primary Question:** *"Is the Hub control plane healthy, and is a Hub software update available?"*
 - **Zero Machine Metrics:** Hub screen never shows OS, CPU, host memory, or host disk. If no co-located local node is enrolled, display: `"Hub machine metrics unavailable: enroll the local node agent to monitor this host."`
 - **Data Inventory (`[Exists]` vs `[New - Backend]`):**
@@ -324,16 +351,19 @@ Time          Node      Action / Tool          Actor            Outcome   Detail
 - **States:** `loading`, `error` (sidecar down or DB error reflected in top-bar `Hub: N issue(s)` indicator), `permission denied`.
 
 ### 5.1b Fleet > Node Updates Tab (`#/fleet?tab=updates`) & Node Detail Updates (`#/nodes/:id/monitor?tab=updates`) `[Exists - Moved]`
+
 - **Primary Question:** *"Which nodes are running outdated agents, and which are ready for `node.self_update`?"*
 - **Facts:** Per-node current vs. latest version, readiness state (`up_to_date`, `policy_disabled`, `helper_missing`, `helper_unknown`, `ready`, `in_progress`, `failed`), canary rollout order, last release check age.
 - **Actions:** `Trigger Update` (opens High-risk `node.self_update` confirmation), `Check Node Releases`.
 
 ### 5.6 Control Panel (`#/settings/:section`) `[Exists - Scope Clarified]`
+
 - **Primary Question:** *"How do I manage Hub users, security policies, profile, and Hub logs?"*
 - **Sections:** `Users` (`Admin`/`User` roles only; remove `Groups`/`Operator` if unused), `Security`, `Profile`, `Appearance` (minimal light/dark only after desktop retirement), `Hub Logs` (`/api/logs`). *(Note: `Control Panel > Alerts` is deferred until thresholds become configurable post-Release 1.)*
 - **States:** `loading`, `empty`, `error`, `permission denied` (`User` role sees `Profile` only).
 
 ### 5.7 Login & Setup (`#/login`, `#/setup`) `[Exists]`
+
 - **Primary Question:** *"How do I sign in securely or bootstrap the first admin account?"*
 - **Facts:** Hub instance label, username/password, rate-limit/error feedback.
 - **Actions:** `Sign In` / `Create Admin Account`.
@@ -345,7 +375,9 @@ Time          Node      Action / Tool          Actor            Outcome   Detail
 ## 6. Action Security UX
 
 ### Mandatory Pre-Approval Visibility (Zero Extra Clicks)
+
 The Hub **must** render all 7 fields deterministically from `(tool, params)` using a per-tool template `[New - Backend/Frontend]`. Never rely on LLM-generated prose for safety facts:
+
 1. **Plain-Language Summary:** Hub-rendered from tool template (e.g., `"Reload systemd unit <unit> on <node>."`).
 2. **Exact Command & Parameters:** Tool name + exact parameters (`service_reload`, `unit = "nginx.service"`).
 3. **Target Node:** Label + live status (`web-01 (online)`).
@@ -357,10 +389,12 @@ The Hub **must** render all 7 fields deterministically from `(tool, params)` usi
 If the model provides commentary, display it in a separate block labeled **"Model explanation (unverified)"**.
 
 ### Policy Banner
+
 Always visible on Approvals and Ops Agent proposals:  
 **"Human admin approval required. Model and MCP tokens can never approve actions. Approvals are single-use."**
 
 ### Post-Decision & Update Flows
+
 - **Denied / Expired / Failed / Rolled Back:** Cards lock with explicit actor, timestamp, exit code + `stderr` (if failed), and link to follow-up rollback audit row if applicable.
 - **Node Self-Update (`node.self_update`, High Risk):**
   - If helper state is `helper_unknown` (offline or legacy agent), disable one-click update and instruct admin to verify `astermon-node-update.service` on the host.
@@ -372,6 +406,7 @@ Always visible on Approvals and Ops Agent proposals:
 ## 7. Glossary, Status Vocabulary & Formatting Rules
 
 ### Single-Name Glossary (Forbidden Internal Jargon)
+
 Never surface `envelope`, `nonce`, `action_hash`, `jti`, or `payload_sha256` as primary UI copy (keep only inside collapsed `"Technical details"`).
 
 | Concept | Canonical UI Term | Forbidden Jargon |
@@ -394,6 +429,7 @@ Never surface `envelope`, `nonce`, `action_hash`, `jti`, or `payload_sha256` as 
 | `unknown` | Metric / Helper | Field absent (`null`), collector error, or policy-blocked |
 
 ### Formatting & Microcopy Rules
+
 - **Numbers:** CPU/Mem `%` 1 decimal (`48.2%`), Disk `%` 0 decimals (`98%`), Bytes in IEC (`KiB/MiB/GiB/TiB`, 1 decimal), Load 2 decimals (`1.12`, `0.28x`).
 - **Time:** Relative age (`6s ago`, `14m ago`) with exact local timestamp on hover/focus.
 - **Empty:** State what is absent + next action (`"No nodes enrolled yet. Add a node to begin."`).

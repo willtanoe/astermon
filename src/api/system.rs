@@ -30,7 +30,7 @@ pub fn protected_routes() -> Router<AppState> {
         .route("/api/system/security", get(get_security).put(put_security))
 }
 
-/// GET /api/hub/health — Hub process & control-plane health only (no host OS metrics).
+/// GET /api/hub/health - Hub process & control-plane health only (no host OS metrics).
 async fn hub_health(State(state): State<AppState>, _user: AuthUser) -> AppResult<Json<Value>> {
     let db_ok = sqlx::query("SELECT 1").fetch_one(&state.db).await.is_ok();
     let db_path = state.config.db_path();

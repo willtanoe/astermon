@@ -5,6 +5,7 @@ Verified directly against the codebase at `v0.11.1` (`76c4ae3`) before implement
 ## 1. `HeartbeatMetrics` Fields (`crates/astermon-proto/src/protocol.rs:61-88`)
 
 `HeartbeatMetrics` uses `#[serde(rename_all = "camelCase")]` with `#[serde(default)]` on every field. Currently it contains only 13 `Option<T>` fields:
+
 - `os_short: Option<String>`
 - `kernel_short: Option<String>`
 - `arch: Option<String>`

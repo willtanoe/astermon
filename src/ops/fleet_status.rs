@@ -589,11 +589,12 @@ pub async fn ingest_heartbeat_and_rollup(
     };
 
     let free_bytes = crate::ops::rollups::free_disk_bytes(&state.config.data_dir);
+    let now = now_ms();
     let _ = crate::ops::rollups::record_rollup_sample_with_free_check(
         &state.db,
         free_bytes,
         node_id,
-        now_ms(),
+        now,
         &crate::ops::rollups::RollupInput {
             cpu_percent: m.cpu_percent.map(f64::from),
             load1: m.load1,
@@ -605,6 +606,27 @@ pub async fn ingest_heartbeat_and_rollup(
         },
     )
     .await;
+
+    static LAST_ROLLUP_PRUNE_MS: std::sync::atomic::AtomicI64 =
+        std::sync::atomic::AtomicI64::new(0);
+    let prev_prune = LAST_ROLLUP_PRUNE_MS.load(std::sync::atomic::Ordering::Relaxed);
+    if now.saturating_sub(prev_prune) >= 15 * 60_000
+        && LAST_ROLLUP_PRUNE_MS
+            .compare_exchange(
+                prev_prune,
+                now,
+                std::sync::atomic::Ordering::Relaxed,
+                std::sync::atomic::Ordering::Relaxed,
+            )
+            .is_ok()
+    {
+        let _ = crate::ops::rollups::prune_old_rollups(
+            &state.db,
+            now,
+            state.config.metrics_retention_days,
+        )
+        .await;
+    }
 
     crate::ops::attention::publish_attention_hint(state, node_id);
 }
