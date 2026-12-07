@@ -197,8 +197,12 @@ sudo -u astermon astermon doctor
 
 ## 9. Upgrade, Backup, Restore, and Uninstall
 
-- **Upgrade:** Re-run `sudo sh install.sh --version <VERSION>`. Existing `/etc/astermon`, `/var/lib/astermon`, `/etc/astermon-node`, and `/var/lib/astermon-node/identity.json` state are preserved, and (unless `--without-local-node` is passed) the local `astermon-node` binary is also upgraded from `astermon-node-<VERSION>-linux-<ARCH>.tar.gz` and `astermon-node.service` is restarted so the local agent does not lag behind the hub.
-  - If upgrading the hub binary manually instead of via `install.sh`, also download and verify `astermon-node-<VERSION>-linux-<ARCH>.tar.gz` against `SHA256SUMS`, atomically replace the `astermon-node` binary referenced by `astermon-node.service`, and run `sudo systemctl restart astermon-node.service`.
+- **Upgrade:** Re-run `sudo sh install.sh --version <VERSION>` for full hub installs, or replace `/usr/local/bin/astermon` atomically from the verified release binary. Existing `/etc/astermon`, `/var/lib/astermon`, `/etc/astermon-node`, and `/var/lib/astermon-node/identity.json` state are preserved.
+  - **Upgrading the local node agent on a running live hub:** `installer/install.sh` is **not** the supported way to upgrade the local node agent on a running live hub. Instead, download `install-node.sh`, `astermon-node-<VERSION>-linux-<ARCH>.tar.gz`, and `SHA256SUMS`, verify with `sha256sum --check --ignore-missing --strict SHA256SUMS`, and run `install-node.sh --upgrade-only` pointing `--install-dir` at the directory used by `astermon-node.service` (typically `/usr/local/bin` or `/opt/astermon-node`):
+
+    ```bash
+    sudo bash install-node.sh --upgrade-only --install-dir /usr/local/bin --tarball "astermon-node-<VERSION>-linux-<ARCH>.tar.gz"
+    ```
 - **Backup:** `astermon-backup.timer` creates daily backups; run a manual backup with:
 
   ```bash

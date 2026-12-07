@@ -153,6 +153,17 @@ Node self-updates are **off by default** (`allow_self_update = false` in `/etc/a
   ```
 
   This preserves `/var/lib/astermon-node/identity.json`, installs the root helper and hardened update units, sets `allow_self_update = true` in `/etc/astermon-node/policy.toml`, enables `astermon-node-update.path`, and restarts `astermon-node.service`.
+- **Manual binary upgrade on an existing node (`--upgrade-only`):** To upgrade an already-enrolled node (for example moving from `0.10.1` to a newer release without re-enrolling or needing a new token):
+
+  ```bash
+  curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/install-node.sh"
+  curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/astermon-node-<VERSION>-linux-<ARCH>.tar.gz"
+  curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/SHA256SUMS"
+  sha256sum --check --ignore-missing --strict SHA256SUMS
+  sudo bash install-node.sh --upgrade-only --tarball "astermon-node-<VERSION>-linux-<ARCH>.tar.gz"
+  ```
+
+  Add `--enable-self-update` to that command if you also want to install the self-update helper and units in the same step. `--upgrade-only` preserves `identity.json` and `policy.toml`, saves `.prev` for automatic rollback if the service fails to restart, and requires no token or hub URL.
 - **Managing updates:** All node self-update requests and **Update All Eligible** canary rollouts are managed from **Control Panel > Updates** on the hub. Nodes report their real readiness state (`policy flag off`, `helper not installed`, or `ready`), and **Request Update** stays disabled unless the node is `ready` (or `"not reported"` on older agents). Older node binaries that do not report `arch` or swap/policy fields render `"not reported by this agent version"` cleanly in **Fleet** and **Resource Monitor**.
 - **Trust model:**
   - **Update trust root:** The hub trusts GitHub Releases for the configured repository (`SHA256SUMS` and tarballs from the same tagged release), protected by GitHub tag protection and repository 2FA. The hub verifies tarball SHA-256 against `SHA256SUMS` from that release, but does **not** verify Sigstore build-provenance attestations automatically.

@@ -200,6 +200,83 @@ id_sha_third=$(sha256sum "$work/var/identity.json" | awk '{print $1}')
 test "$id_sha_before" = "$id_sha_third"
 test "$(grep -cE '^[[:space:]]*allow_self_update[[:space:]]*=' "$work/etc/policy.toml")" -eq 1
 
+# Upgrade mode (--upgrade-only) with fake systemctl harness
+mkdir -p "$work/fake-bin"
+cat > "$work/fake-bin/systemctl" <<'FAKECTL'
+#!/usr/bin/env bash
+set -euo pipefail
+log_file="${FAKE_SYSTEMCTL_LOG:?}"
+printf '%s\n' "$*" >> "$log_file"
+if [[ "${1:-}" == "is-active" && "${FAKE_SYSTEMCTL_FAIL_ACTIVE:-0}" == "1" ]]; then
+  exit 3
+fi
+exit 0
+FAKECTL
+chmod 0755 "$work/fake-bin/systemctl"
+: > "$work/fake-systemctl.log"
+
+policy_sha_before=$(sha256sum "$work/etc/policy.toml" | awk '{print $1}')
+bin_sha_before=$(sha256sum "$work/opt/astermon-node" | awk '{print $1}')
+
+# First --upgrade-only run (must preserve identity.json and policy.toml, create .prev, restart and check active)
+run_as_root env PATH="$work/fake-bin:$PATH" FAKE_SYSTEMCTL_LOG="$work/fake-systemctl.log" \
+  bash deploy/install-node.sh \
+  --upgrade-only \
+  --tarball "$TARBALL" \
+  --sha256 "$want_sha" \
+  --user "$(id -un)" \
+  --install-dir "$work/opt" \
+  --config-dir "$work/etc" \
+  --state-dir "$work/var" \
+  --unit-dir "$work/unit"
+
+test "$(sha256sum "$work/var/identity.json" | awk '{print $1}')" = "$id_sha_before"
+test "$(sha256sum "$work/etc/policy.toml" | awk '{print $1}')" = "$policy_sha_before"
+test -x "$work/opt/astermon-node.prev"
+grep -q 'restart astermon-node.service' "$work/fake-systemctl.log"
+grep -q 'is-active --quiet astermon-node.service' "$work/fake-systemctl.log"
+
+# Second --upgrade-only run (idempotent)
+run_as_root env PATH="$work/fake-bin:$PATH" FAKE_SYSTEMCTL_LOG="$work/fake-systemctl.log" \
+  bash deploy/install-node.sh \
+  --upgrade-only \
+  --tarball "$TARBALL" \
+  --sha256 "$want_sha" \
+  --user "$(id -un)" \
+  --install-dir "$work/opt" \
+  --config-dir "$work/etc" \
+  --state-dir "$work/var" \
+  --unit-dir "$work/unit"
+test "$(sha256sum "$work/var/identity.json" | awk '{print $1}')" = "$id_sha_before"
+test "$(sha256sum "$work/etc/policy.toml" | awk '{print $1}')" = "$policy_sha_before"
+
+# Simulated failure in --upgrade-only -> automatic rollback from .prev
+printf '#!/bin/sh\necho "previous-fake-node"\n' > "$work/prev-marker"
+run_as_root cp "$work/prev-marker" "$work/opt/astermon-node"
+run_as_root chmod 0755 "$work/opt/astermon-node"
+prev_marker_sha=$(sha256sum "$work/opt/astermon-node" | awk '{print $1}')
+: > "$work/fake-systemctl.log"
+set +e
+rb_err=$(run_as_root env PATH="$work/fake-bin:$PATH" FAKE_SYSTEMCTL_LOG="$work/fake-systemctl.log" FAKE_SYSTEMCTL_FAIL_ACTIVE=1 \
+  bash deploy/install-node.sh \
+  --upgrade-only \
+  --tarball "$TARBALL" \
+  --sha256 "$want_sha" \
+  --user "$(id -un)" \
+  --install-dir "$work/opt" \
+  --config-dir "$work/etc" \
+  --state-dir "$work/var" \
+  --unit-dir "$work/unit" 2>&1)
+rb_rc=$?
+set -e
+test "$rb_rc" -ne 0
+printf '%s\n' "$rb_err" | grep -q 'rolling back'
+test "$(sha256sum "$work/opt/astermon-node" | awk '{print $1}')" = "$prev_marker_sha"
+# Restore real binary for remaining checks
+run_as_root cp "$work/opt/astermon-node.prev" "$work/opt/astermon-node" 2>/dev/null || true
+test "$(sha256sum "$work/var/identity.json" | awk '{print $1}')" = "$id_sha_before"
+test "$(sha256sum "$work/etc/policy.toml" | awk '{print $1}')" = "$policy_sha_before"
+
 # Negative control: flip one byte of the tarball, verify against original SHA256SUMS
 nodes_before=$(curl -fsS -b "$work/ck" "http://127.0.0.1:${PORT}/api/ops/nodes" | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("items", [])))')
 mkdir -p "$work/tampered"
@@ -279,4 +356,20 @@ test ! -e "$work/fp-etc"
 test ! -e "$work/fp-var"
 test ! -e "$work/fp-unit"
 
-echo "install-node.sh verified on $tb_base + tampered 1-byte + mismatched fingerprint failure paths"
+# Negative control: tampered tarball in --upgrade-only must fail with exact checksum message
+set +e
+up_tamper=$(run_as_root bash deploy/install-node.sh \
+  --upgrade-only \
+  --tarball "$work/tampered/$tb_base" \
+  --skip-service \
+  --user "$(id -un)" \
+  --install-dir "$work/opt" \
+  --config-dir "$work/etc" \
+  --state-dir "$work/var" \
+  --unit-dir "$work/unit" 2>&1)
+up_tamper_rc=$?
+set -e
+test "$up_tamper_rc" -ne 0
+printf '%s\n' "$up_tamper" | grep -Eq 'Checksum verification failed for .* \(expected .*, got .*\)'
+
+echo "install-node.sh verified on $tb_base + --enable-self-update-only + --upgrade-only + tampered 1-byte + mismatched fingerprint failure paths"

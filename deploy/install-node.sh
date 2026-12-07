@@ -12,6 +12,7 @@ SKIP_CHECKSUM=0
 SKIP_SERVICE=0
 ENABLE_SELF_UPDATE=0
 ENABLE_SELF_UPDATE_ONLY=0
+UPGRADE_ONLY=0
 NODE_USER="astermon-node"
 INSTALL_DIR="/opt/astermon-node"
 CONFIG_DIR="/etc/astermon-node"
@@ -27,12 +28,17 @@ Usage: install-node.sh --hub-url <URL> --tarball <PATH> [--token-stdin | --token
        install-node.sh --enable-self-update-only --tarball <PATH> [--sha256 <HEX>] [--skip-checksum] [--skip-service]
                        [--user <USER>] [--install-dir <DIR>] [--config-dir <DIR>] [--state-dir <DIR>]
                        [--unit-dir <DIR>] [--service-name <NAME>]
+       install-node.sh --upgrade-only --tarball <PATH> [--sha256 <HEX>] [--enable-self-update] [--skip-checksum] [--skip-service]
+                       [--user <USER>] [--install-dir <DIR>] [--config-dir <DIR>] [--state-dir <DIR>]
+                       [--unit-dir <DIR>] [--service-name <NAME>]
 
 Installs astermon-node as an unprivileged user (default: astermon-node), writes default
 policy.toml if absent, enrolls with the hub, and enables the systemd service.
 With --enable-self-update-only on an already-enrolled node, preserves identity.json,
 installs only the root update helper and systemd update units, sets allow_self_update = true,
 and restarts the node service without requiring a new enrollment token.
+With --upgrade-only on an already-enrolled node, preserves identity.json and policy.toml,
+atomically upgrades the binary with a .prev backup, restarts the service, and rolls back on failure.
 Prefer --token-stdin or --token-file over --token (which exposes the token in ps/history).
 Never prints the enrollment token.
 EOF
@@ -83,6 +89,10 @@ while [[ $# -gt 0 ]]; do
     --enable-self-update-only)
       ENABLE_SELF_UPDATE=1
       ENABLE_SELF_UPDATE_ONLY=1
+      shift
+      ;;
+    --upgrade-only)
+      UPGRADE_ONLY=1
       shift
       ;;
     --user)
@@ -137,7 +147,7 @@ if [[ "$TOKEN_STDIN" -eq 1 ]]; then
   TOKEN="${TOKEN%$'\r'}"
 fi
 
-if [[ "$ENABLE_SELF_UPDATE_ONLY" -eq 0 && ! -f "$STATE_DIR/identity.json" ]]; then
+if [[ "$ENABLE_SELF_UPDATE_ONLY" -eq 0 && "$UPGRADE_ONLY" -eq 0 && ! -f "$STATE_DIR/identity.json" ]]; then
   if [[ -z "$HUB_URL" ]]; then
     echo "--hub-url is required for initial enrollment" >&2
     usage >&2
@@ -202,7 +212,13 @@ if [[ ! -d "$STATE_DIR" ]]; then
 fi
 install -d -m 0700 -o "$NODE_USER" -g "$NODE_USER" "$STATE_DIR"
 
-if [[ $ENABLE_SELF_UPDATE_ONLY -eq 1 ]]; then
+if [[ $UPGRADE_ONLY -eq 1 ]]; then
+  if [[ ! -f "$STATE_DIR/identity.json" ]]; then
+    echo "--upgrade-only requires an already-enrolled node at $STATE_DIR/identity.json" >&2
+    exit 1
+  fi
+  echo "Existing identity found at $STATE_DIR/identity.json; upgrading binary without re-enrollment"
+elif [[ $ENABLE_SELF_UPDATE_ONLY -eq 1 ]]; then
   if [[ ! -f "$STATE_DIR/identity.json" ]]; then
     echo "--enable-self-update-only requires an already-enrolled node at $STATE_DIR/identity.json" >&2
     exit 1
@@ -234,7 +250,15 @@ else
   echo "Existing identity found at $STATE_DIR/identity.json; skipping re-enrollment"
 fi
 
-if [[ $ENABLE_SELF_UPDATE_ONLY -eq 0 ]]; then
+if [[ $UPGRADE_ONLY -eq 1 ]]; then
+  install -d -m 0755 "$INSTALL_DIR"
+  if [[ -f "$INSTALL_DIR/astermon-node" ]]; then
+    cp -p "$INSTALL_DIR/astermon-node" "$INSTALL_DIR/astermon-node.prev"
+  fi
+  BIN_TMP="$INSTALL_DIR/.astermon-node.new.$$"
+  install -m 0755 "$SRC_DIR/astermon-node" "$BIN_TMP"
+  mv -f "$BIN_TMP" "$INSTALL_DIR/astermon-node"
+elif [[ $ENABLE_SELF_UPDATE_ONLY -eq 0 ]]; then
   install -d -m 0755 "$INSTALL_DIR"
   install -m 0755 "$SRC_DIR/astermon-node" "$INSTALL_DIR/astermon-node"
 else
@@ -255,7 +279,7 @@ fi
 
 install -d -m 0755 "$UNIT_DIR"
 UNIT_DST="$UNIT_DIR/${SERVICE_NAME}.service"
-if [[ $ENABLE_SELF_UPDATE_ONLY -eq 0 ]]; then
+if [[ $ENABLE_SELF_UPDATE_ONLY -eq 0 && $UPGRADE_ONLY -eq 0 ]]; then
   if [[ "$NODE_USER" == "astermon-node" && "$INSTALL_DIR" == "/opt/astermon-node" && "$CONFIG_DIR" == "/etc/astermon-node" && "$STATE_DIR" == "/var/lib/astermon-node" && "$SERVICE_NAME" == "astermon-node" ]]; then
     install -m 0644 "$SRC_DIR/astermon-node.service" "$UNIT_DST"
   else
@@ -294,8 +318,26 @@ fi
 
 if [[ $SKIP_SERVICE -eq 0 ]]; then
   systemctl daemon-reload
-  systemctl enable --now "${SERVICE_NAME}.service"
-  systemctl restart "${SERVICE_NAME}.service"
+  if [[ $UPGRADE_ONLY -eq 0 ]]; then
+    systemctl enable --now "${SERVICE_NAME}.service"
+  fi
+  rollback_upgrade() {
+    if [[ $UPGRADE_ONLY -eq 1 && -f "$INSTALL_DIR/astermon-node.prev" ]]; then
+      echo "Upgrade health check failed; rolling back to $INSTALL_DIR/astermon-node.prev" >&2
+      mv -f "$INSTALL_DIR/astermon-node.prev" "$INSTALL_DIR/astermon-node"
+      systemctl restart "${SERVICE_NAME}.service" || true
+    fi
+  }
+  if ! systemctl restart "${SERVICE_NAME}.service"; then
+    rollback_upgrade
+    exit 1
+  fi
+  if [[ $UPGRADE_ONLY -eq 1 ]]; then
+    if ! systemctl is-active --quiet "${SERVICE_NAME}.service" || ! "$INSTALL_DIR/astermon-node" --version >/dev/null 2>&1; then
+      rollback_upgrade
+      exit 1
+    fi
+  fi
   if [[ $ENABLE_SELF_UPDATE -eq 1 && -f "$UNIT_DIR/${SERVICE_NAME}-update.path" ]]; then
     systemctl enable --now "${SERVICE_NAME}-update.path"
   fi
