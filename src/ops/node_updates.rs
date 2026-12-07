@@ -596,14 +596,14 @@ mod tests {
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("");
             if mode == 1 && inm == "\"etag-v1\"" {
-                return (StatusCode::NOT_MODIFIED, HeaderMap::new(), String::new());
+                let mut h = HeaderMap::new();
+                h.insert("connection", "close".parse().unwrap());
+                return (StatusCode::NOT_MODIFIED, h, String::new());
             }
             if mode == 2 {
-                return (
-                    StatusCode::FORBIDDEN,
-                    HeaderMap::new(),
-                    "rate limit exceeded".to_string(),
-                );
+                let mut h = HeaderMap::new();
+                h.insert("connection", "close".parse().unwrap());
+                return (StatusCode::FORBIDDEN, h, "rate limit exceeded".to_string());
             }
             let (tag, etag) = if mode >= 3 {
                 ("v0.10.3", "\"etag-v2\"")
@@ -612,6 +612,7 @@ mod tests {
             };
             let mut resp_headers = HeaderMap::new();
             resp_headers.insert("etag", etag.parse().unwrap());
+            resp_headers.insert("connection", "close".parse().unwrap());
             let body = serde_json::json!([{
                 "tag_name": tag,
                 "html_url": format!("{}/rel/{}", st.base_url, tag),
@@ -626,13 +627,60 @@ mod tests {
             (StatusCode::OK, resp_headers, body)
         }
 
-        async fn sums_handler() -> &'static str {
-            ""
+        async fn sums_handler() -> impl IntoResponse {
+            let mut h = HeaderMap::new();
+            h.insert("connection", "close".parse().unwrap());
+            (StatusCode::OK, h, "")
+        }
+
+        async fn recv_ops_release(
+            rx: &mut tokio::sync::broadcast::Receiver<crate::events::Event>,
+            timeout: Duration,
+        ) -> crate::events::Event {
+            let deadline = tokio::time::Instant::now() + timeout;
+            loop {
+                let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+                assert!(!rem.is_zero(), "timed out waiting for ops.release event");
+                let ev = tokio::time::timeout(rem, rx.recv())
+                    .await
+                    .expect("timed out waiting for ops.release event")
+                    .expect("event bus closed");
+                if ev.kind == "ops.release" {
+                    return ev;
+                }
+            }
+        }
+
+        async fn assert_no_ops_release(
+            rx: &mut tokio::sync::broadcast::Receiver<crate::events::Event>,
+            window: Duration,
+        ) {
+            let deadline = tokio::time::Instant::now() + window;
+            loop {
+                let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if rem.is_zero() {
+                    return;
+                }
+                match tokio::time::timeout(rem, rx.recv()).await {
+                    Ok(Ok(ev)) => {
+                        assert_ne!(
+                            ev.kind, "ops.release",
+                            "unexpected ops.release event during {window:?}: {ev:?}"
+                        );
+                    }
+                    Ok(Err(_)) | Err(_) => return,
+                }
+            }
         }
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
+        assert!(addr.ip().is_loopback(), "mock server must bind loopback");
         let base_url = format!("http://{addr}");
+        assert!(
+            base_url.starts_with("http://127.0.0.1:"),
+            "test update_api_base must be loopback, got {base_url}"
+        );
         let mode = Arc::new(AtomicUsize::new(0));
         let mock_state = MockGhState {
             mode: mode.clone(),
@@ -646,8 +694,11 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
 
-        let temp_dir =
-            std::env::temp_dir().join(format!("astermon-gh-etag-{}", std::process::id()));
+        let temp_dir = std::env::temp_dir().join(format!(
+            "astermon-gh-etag-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
         let _ = fs::remove_dir_all(&temp_dir);
         fs::create_dir_all(&temp_dir).unwrap();
 
@@ -669,22 +720,14 @@ mod tests {
         let r1 = refresh_and_publish(&state, true).await.unwrap().unwrap();
         assert_eq!(r1.latest_version, "0.10.2");
         assert_eq!(r1.etag.as_deref(), Some("\"etag-v1\""));
-        let ev1 = tokio::time::timeout(Duration::from_secs(5), rx.recv())
-            .await
-            .unwrap()
-            .unwrap();
+        let ev1 = recv_ops_release(&mut rx, Duration::from_secs(5)).await;
         assert_eq!(ev1.kind, "ops.release");
 
         // 2. 304 Not Modified -> keeps 0.10.2, no ops.release event emitted
         mode.store(1, Ordering::SeqCst);
         let r2 = refresh_and_publish(&state, true).await.unwrap().unwrap();
         assert_eq!(r2.latest_version, "0.10.2");
-        assert!(
-            tokio::time::timeout(Duration::from_millis(80), rx.recv())
-                .await
-                .is_err(),
-            "304 must not emit ops.release"
-        );
+        assert_no_ops_release(&mut rx, Duration::from_millis(80)).await;
 
         // 3. 403 rate limit -> returns Err, but keeps cached 0.10.2 intact
         mode.store(2, Ordering::SeqCst);
@@ -696,10 +739,7 @@ mod tests {
         mode.store(3, Ordering::SeqCst);
         let r4 = refresh_and_publish(&state, true).await.unwrap().unwrap();
         assert_eq!(r4.latest_version, "0.10.3");
-        let ev2 = tokio::time::timeout(Duration::from_secs(5), rx.recv())
-            .await
-            .unwrap()
-            .unwrap();
+        let ev2 = recv_ops_release(&mut rx, Duration::from_secs(5)).await;
         assert_eq!(ev2.kind, "ops.release");
 
         let _ = fs::remove_dir_all(&temp_dir);
