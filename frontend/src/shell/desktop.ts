@@ -681,12 +681,12 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
       !options.solo &&
       !fromMemory &&
       !wm.isMobile &&
-      !wm.list().some((w) => w.appId === "overview") &&
+      wm.list().length === 0 &&
       !isOverviewClosed() &&
       isAppAllowed("overview", store.get().permissions, store.isAdmin())
     ) {
       window.requestAnimationFrame(() => {
-        if (disposed || wm.isMobile || wm.list().some((w) => w.appId === "overview") || isOverviewClosed()) return;
+        if (disposed || wm.isMobile || wm.list().length > 0 || isOverviewClosed()) return;
         const placement = findFreeOverviewPlacement();
         if (!placement) return;
         openApp("overview", undefined, {
