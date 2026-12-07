@@ -182,7 +182,24 @@ jobs:
         run: bash scripts/test-hygiene-check.sh
 
       - name: Tests
-        run: cargo test --locked --all-targets
+        run: |
+          set -o pipefail
+          if ! cargo test --locked --all-targets 2>&1 | tee /tmp/cargo-test.log; then
+            python3 - /tmp/cargo-test.log <<'PY'
+          import re, sys
+          txt = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+          blocks = re.findall(r"---- ([^\n]+) stdout ----\n(.*?)(?=\n---- |\nfailures:|\ntest result:|\Z)", txt, re.S)
+          if blocks:
+              for name, body in blocks:
+                  lines = [l.strip() for l in body.strip().splitlines() if l.strip()]
+                  msg = " | ".join(lines[:6])[:500]
+                  print(f"::error title={name.strip()}::{msg}")
+          else:
+              tail = " | ".join(txt.strip().splitlines()[-10:])[:500]
+              print(f"::error title=cargo test::{tail}")
+          PY
+            exit 1
+          fi
 
   # ---------------------------------------------------------------------------
   # Release-profile builds on native runners (arm64 is a real arm runner,
@@ -315,7 +332,15 @@ jobs:
       - name: Run Playwright browser E2E
         env:
           PLAYWRIGHT_ARTIFACTS_DIR: /tmp/astermon-playwright-artifacts
-        run: node scripts/playwright-e2e.mjs
+        run: |
+          set -o pipefail
+          if ! node scripts/playwright-e2e.mjs 2>&1 | tee /tmp/playwright-e2e.log; then
+            if ! grep -q '^::error::' /tmp/playwright-e2e.log; then
+              tail_msg=$(tail -n 10 /tmp/playwright-e2e.log | tr '\n' ' ' | head -c 500)
+              echo "::error title=playwright-e2e::${tail_msg}"
+            fi
+            exit 1
+          fi
 
       - name: Upload Playwright failure artifacts
         if: failure()
