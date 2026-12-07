@@ -583,10 +583,7 @@ pub async fn ingest_heartbeat_and_rollup(
             let tx: u64 = ifs.iter().filter_map(|i| i.tx_bps).sum();
             let has_rx = ifs.iter().any(|i| i.rx_bps.is_some());
             let has_tx = ifs.iter().any(|i| i.tx_bps.is_some());
-            (
-                has_rx.then_some(rx as f64),
-                has_tx.then_some(tx as f64),
-            )
+            (has_rx.then_some(rx as f64), has_tx.then_some(tx as f64))
         }
         _ => (None, None),
     };
@@ -937,7 +934,9 @@ pub fn node_summary_from_parts(
         .and_then(|v| v.get("memCachedBuffersKb"))
         .and_then(Value::as_u64);
     let mem_total_bytes = mem_total_kb.map(|kb| kb.saturating_mul(1024));
-    let mem_used_percent = ov.and_then(|v| v.get("memUsedPercent")).and_then(Value::as_f64);
+    let mem_used_percent = ov
+        .and_then(|v| v.get("memUsedPercent"))
+        .and_then(Value::as_f64);
     let mem_used_bytes = match (mem_total_kb, mem_avail_kb) {
         (Some(t), Some(a)) => Some(t.saturating_sub(a).saturating_mul(1024)),
         _ => match (mem_total_bytes, mem_used_percent) {
@@ -994,7 +993,10 @@ pub fn node_summary_from_parts(
     let worst_mount_free_bytes = worst.and_then(|m| m.free_bytes);
     let max_disk_percent = worst
         .and_then(|m| m.used_percent.map(|p| p.round() as u64))
-        .or_else(|| disk.and_then(|v| v.get("maxUsedPercent")).and_then(Value::as_u64));
+        .or_else(|| {
+            disk.and_then(|v| v.get("maxUsedPercent"))
+                .and_then(Value::as_u64)
+        });
 
     let mut failed_names: Vec<String> = failed_units
         .and_then(|v| v.get("units"))
@@ -1132,8 +1134,12 @@ pub fn node_summary_from_parts(
         swap_out_bps: ov.and_then(|v| v.get("swapOutBps")).and_then(Value::as_u64),
         worst_mount,
         worst_mount_free_bytes,
-        disk_read_bps: ov.and_then(|v| v.get("diskReadBps")).and_then(Value::as_u64),
-        disk_write_bps: ov.and_then(|v| v.get("diskWriteBps")).and_then(Value::as_u64),
+        disk_read_bps: ov
+            .and_then(|v| v.get("diskReadBps"))
+            .and_then(Value::as_u64),
+        disk_write_bps: ov
+            .and_then(|v| v.get("diskWriteBps"))
+            .and_then(Value::as_u64),
         net_interfaces: ov
             .and_then(|v| v.get("netInterfaces"))
             .and_then(|v| serde_json::from_value(v.clone()).ok()),
@@ -1149,7 +1155,9 @@ pub fn node_summary_from_parts(
         watchlist_services: ov
             .and_then(|v| v.get("watchlistServices"))
             .and_then(|v| serde_json::from_value(v.clone()).ok()),
-        reboot_required: ov.and_then(|v| v.get("rebootRequired")).and_then(Value::as_bool),
+        reboot_required: ov
+            .and_then(|v| v.get("rebootRequired"))
+            .and_then(Value::as_bool),
         time_sync_status: ov
             .and_then(|v| v.get("timeSyncStatus"))
             .and_then(Value::as_str)

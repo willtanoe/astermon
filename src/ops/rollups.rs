@@ -350,7 +350,8 @@ mod tests {
 
     #[tokio::test]
     async fn rollups_upsert_prune_pause_and_cap_500_points() {
-        let dir = std::env::temp_dir().join(format!("astermon-rollups-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("astermon-rollups-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let db = connect(&dir.join("test.db"), 2).await.unwrap();

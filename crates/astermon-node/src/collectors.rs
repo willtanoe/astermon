@@ -100,10 +100,7 @@ impl CpuSample {
             );
         let iowait_d = curr.iowait.saturating_sub(prev.iowait);
         let steal_d = curr.steal.saturating_sub(prev.steal);
-        let idle_d = curr
-            .idle
-            .saturating_sub(prev.idle)
-            .saturating_add(iowait_d);
+        let idle_d = curr.idle.saturating_sub(prev.idle).saturating_add(iowait_d);
 
         let total_f = total_d as f64;
         let round1 = |v: f64| ((v * 10.0).round() / 10.0) as f32;
@@ -567,7 +564,10 @@ fn parse_proc_stat(content: &str) -> (Option<CpuSample>, Vec<CpuSample>, Option<
 }
 
 fn parse_cpu_fields<'a>(parts: &mut impl Iterator<Item = &'a str>) -> Option<CpuSample> {
-    let vals: Vec<u64> = parts.take(8).filter_map(|s| s.parse::<u64>().ok()).collect();
+    let vals: Vec<u64> = parts
+        .take(8)
+        .filter_map(|s| s.parse::<u64>().ok())
+        .collect();
     if vals.len() < 4 {
         return None;
     }
@@ -588,7 +588,10 @@ fn parse_vmstat_swap(content: &str) -> Option<(u64, u64)> {
     let mut pswpout = None;
     for line in content.lines() {
         let mut parts = line.split_whitespace();
-        match (parts.next(), parts.next().and_then(|v| v.parse::<u64>().ok())) {
+        match (
+            parts.next(),
+            parts.next().and_then(|v| v.parse::<u64>().ok()),
+        ) {
             (Some("pswpin"), Some(v)) => pswpin = Some(v),
             (Some("pswpout"), Some(v)) => pswpout = Some(v),
             _ => {}
@@ -649,8 +652,8 @@ pub fn parse_real_mounts(
             (((info.used_bytes as f64 / info.total_bytes as f64) * 100.0) * 10.0).round() / 10.0;
         let inode_used_percent = if info.total_inodes > 0 {
             let used_inodes = info.total_inodes.saturating_sub(info.free_inodes);
-            let pct = ((used_inodes as f64 / info.total_inodes as f64) * 100.0 * 10.0).round()
-                / 10.0;
+            let pct =
+                ((used_inodes as f64 / info.total_inodes as f64) * 100.0 * 10.0).round() / 10.0;
             Some(pct as f32)
         } else {
             None
@@ -694,7 +697,11 @@ pub fn real_statvfs(mount: &str) -> Option<StatVfsInfo> {
 }
 
 fn is_whole_block_device(name: &str) -> bool {
-    if name.starts_with("sd") || name.starts_with("vd") || name.starts_with("xvd") || name.starts_with("hd") {
+    if name.starts_with("sd")
+        || name.starts_with("vd")
+        || name.starts_with("xvd")
+        || name.starts_with("hd")
+    {
         let suffix = name.trim_start_matches(|c: char| c.is_ascii_alphabetic());
         return suffix.is_empty();
     }
@@ -773,7 +780,9 @@ fn count_processes(proc_root: &Path) -> Result<(u32, u32), std::io::Error> {
     for entry in std::fs::read_dir(proc_root)? {
         let Ok(entry) = entry else { continue };
         let name = entry.file_name();
-        let Some(name_s) = name.to_str() else { continue };
+        let Some(name_s) = name.to_str() else {
+            continue;
+        };
         if !name_s.bytes().all(|b| b.is_ascii_digit()) {
             continue;
         }
@@ -990,7 +999,11 @@ mod tests {
         fs::write(sys_net.join("eth0/operstate"), "up\n").unwrap();
         fs::write(proc.join("123/stat"), "123 (init) S 0 1 1 0 -1 0\n").unwrap();
         fs::write(proc.join("124/stat"), "124 (defunct) Z 123 1 1 0 -1 0\n").unwrap();
-        fs::write(run.join("reboot-required"), "*** System restart required ***\n").unwrap();
+        fs::write(
+            run.join("reboot-required"),
+            "*** System restart required ***\n",
+        )
+        .unwrap();
         fs::write(run.join("systemd/timesync/synchronized"), "").unwrap();
 
         let mut collector =

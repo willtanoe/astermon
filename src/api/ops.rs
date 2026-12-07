@@ -1360,10 +1360,7 @@ struct HistoryQuery {
     range: Option<String>,
 }
 
-async fn get_attention(
-    State(state): State<AppState>,
-    user: AuthUser,
-) -> AppResult<Json<Value>> {
+async fn get_attention(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
     let snapshot = crate::ops::attention::evaluate_attention_for_user(&state, &user).await?;
     Ok(Json(serde_json::to_value(snapshot).map_err(|e| {
         AppError::internal(format!("attention serialize error: {e}"))
@@ -1489,9 +1486,9 @@ async fn run_node_deep_tool(
                 "result": result,
             })))
         }
-        crate::ops::dispatch::DispatchOutcome::ApprovalRequired { .. } => {
-            Err(AppError::internal("unexpected approval requirement for read tool"))
-        }
+        crate::ops::dispatch::DispatchOutcome::ApprovalRequired { .. } => Err(AppError::internal(
+            "unexpected approval requirement for read tool",
+        )),
     }
 }
 

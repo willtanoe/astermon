@@ -73,15 +73,9 @@ pub fn render_approval_details(
     node_label: &str,
     model_note: Option<&str>,
 ) -> ApprovalRender {
-    let unit = args
-        .get("unit")
-        .and_then(Value::as_str)
-        .unwrap_or("<unit>");
+    let unit = args.get("unit").and_then(Value::as_str).unwrap_or("<unit>");
     let ip = args.get("ip").and_then(Value::as_str).unwrap_or("<ip>");
-    let jail = args
-        .get("jail")
-        .and_then(Value::as_str)
-        .unwrap_or("<jail>");
+    let jail = args.get("jail").and_then(Value::as_str).unwrap_or("<jail>");
     let version = args
         .get("version")
         .and_then(Value::as_str)
@@ -90,7 +84,8 @@ pub fn render_approval_details(
     let (summary, effect, rollback) = match tool {
         "service_reload" => (
             format!("Reload systemd unit {unit} on {node_label}."),
-            "Brief configuration reload (~1s); existing connections are typically preserved.".into(),
+            "Brief configuration reload (~1s); existing connections are typically preserved."
+                .into(),
             format!("Restore the previous configuration file and run service_reload for {unit}."),
         ),
         "service_restart" => (
@@ -121,7 +116,8 @@ pub fn render_approval_details(
         "node.self_update" => (
             format!("Update astermon-node on {node_label} to version {version}."),
             "Streams verified tarball and restarts astermon-node (~5-15s reconnect).".into(),
-            "Automatic helper rollback on failed health check, or reinstall previous version.".into(),
+            "Automatic helper rollback on failed health check, or reinstall previous version."
+                .into(),
         ),
         _ => (
             format!("Execute tool {tool} on {node_label}."),

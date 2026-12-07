@@ -146,7 +146,10 @@ pub fn evaluate_node_attention(
                         node_label: n.label.clone(),
                         title: format!("{} - Disk {} at {:.0}%", n.label, m.mount, pct),
                         detail: format_free_gib(free_b),
-                        threshold: format!("Threshold >= {:.0}%", AttentionThresholds::DISK_CRIT_PCT),
+                        threshold: format!(
+                            "Threshold >= {:.0}%",
+                            AttentionThresholds::DISK_CRIT_PCT
+                        ),
                         route: format!("#/nodes/{}/monitor", n.node_id),
                         last_seen_at: n.last_seen_at,
                     });
@@ -240,12 +243,12 @@ pub fn evaluate_node_attention(
     }
 
     // Swap thrashing
-    let swap_io_5m = avg.swap_io_5m.or_else(|| {
-        match (n.swap_in_bps, n.swap_out_bps) {
+    let swap_io_5m = avg
+        .swap_io_5m
+        .or_else(|| match (n.swap_in_bps, n.swap_out_bps) {
             (Some(i), Some(o)) => Some((i + o) as f64),
             _ => None,
-        }
-    });
+        });
     if let Some(bps) = swap_io_5m {
         if bps >= AttentionThresholds::SWAP_THRASH_CRIT_BPS {
             items.push(AttentionItem {
@@ -299,7 +302,10 @@ pub fn evaluate_node_attention(
                 node_label: n.label.clone(),
                 title: format!("{} - CPU 5m avg at {:.1}%", n.label, cpu),
                 detail: "Sustained CPU saturation".into(),
-                threshold: format!("Threshold >= {:.0}% (5m avg)", AttentionThresholds::CPU_CRIT_PCT),
+                threshold: format!(
+                    "Threshold >= {:.0}% (5m avg)",
+                    AttentionThresholds::CPU_CRIT_PCT
+                ),
                 route: format!("#/nodes/{}/monitor", n.node_id),
                 last_seen_at: n.last_seen_at,
             });
@@ -312,7 +318,10 @@ pub fn evaluate_node_attention(
                 node_label: n.label.clone(),
                 title: format!("{} - CPU 5m avg at {:.1}%", n.label, cpu),
                 detail: "Sustained high CPU usage".into(),
-                threshold: format!("Threshold >= {:.0}% (5m avg)", AttentionThresholds::CPU_WARN_PCT),
+                threshold: format!(
+                    "Threshold >= {:.0}% (5m avg)",
+                    AttentionThresholds::CPU_WARN_PCT
+                ),
                 route: format!("#/nodes/{}/monitor", n.node_id),
                 last_seen_at: n.last_seen_at,
             });
@@ -332,7 +341,10 @@ pub fn evaluate_node_attention(
                     node_label: n.label.clone(),
                     title: format!("{} - Load/core at {:.2}x", n.label, lpc),
                     detail: format!("load1={l1:.2} across {cores} cores"),
-                    threshold: format!("Threshold >= {:.1}x", AttentionThresholds::LOAD_PER_CORE_CRIT),
+                    threshold: format!(
+                        "Threshold >= {:.1}x",
+                        AttentionThresholds::LOAD_PER_CORE_CRIT
+                    ),
                     route: format!("#/nodes/{}/monitor", n.node_id),
                     last_seen_at: n.last_seen_at,
                 });
@@ -345,7 +357,10 @@ pub fn evaluate_node_attention(
                     node_label: n.label.clone(),
                     title: format!("{} - Load/core at {:.2}x", n.label, lpc),
                     detail: format!("load1={l1:.2} across {cores} cores"),
-                    threshold: format!("Threshold >= {:.1}x", AttentionThresholds::LOAD_PER_CORE_WARN),
+                    threshold: format!(
+                        "Threshold >= {:.1}x",
+                        AttentionThresholds::LOAD_PER_CORE_WARN
+                    ),
                     route: format!("#/nodes/{}/monitor", n.node_id),
                     last_seen_at: n.last_seen_at,
                 });
@@ -363,8 +378,14 @@ pub fn evaluate_node_attention(
                     kind: "watchlist_service".into(),
                     node_id: n.node_id.clone(),
                     node_label: n.label.clone(),
-                    title: format!("{} - Watchlist service {} is {}", n.label, svc.name, svc.active_state),
-                    detail: svc.sub_state.clone().unwrap_or_else(|| svc.active_state.clone()),
+                    title: format!(
+                        "{} - Watchlist service {} is {}",
+                        n.label, svc.name, svc.active_state
+                    ),
+                    detail: svc
+                        .sub_state
+                        .clone()
+                        .unwrap_or_else(|| svc.active_state.clone()),
                     threshold: "Watchlist service down".into(),
                     route: format!("#/nodes/{}/monitor", n.node_id),
                     last_seen_at: n.last_seen_at,
@@ -447,7 +468,8 @@ pub async fn evaluate_attention_for_user(
         items.extend(evaluate_node_attention(n, &avg, now));
     }
 
-    if let Ok(pending) = approvals::list_approvals_for_user(&state.db, user, Some("pending")).await {
+    if let Ok(pending) = approvals::list_approvals_for_user(&state.db, user, Some("pending")).await
+    {
         for p in pending.into_iter().take(50) {
             items.push(AttentionItem {
                 id: format!("approval:{}", p.id),
@@ -469,7 +491,11 @@ pub async fn evaluate_attention_for_user(
         }
     }
 
-    items.sort_by(|a, b| a.severity.cmp(&b.severity).then_with(|| a.node_label.cmp(&b.node_label)));
+    items.sort_by(|a, b| {
+        a.severity
+            .cmp(&b.severity)
+            .then_with(|| a.node_label.cmp(&b.node_label))
+    });
 
     let mut counts = AttentionCounts::default();
     for item in &items {
@@ -593,16 +619,30 @@ mod tests {
         n.load1 = Some(8.5); // 8.5 / 4 = 2.125x >= 2.0x -> Critical
         n.failed_service_count = Some(1);
         let avg = NodeRollingAverages {
-            cpu_5m: Some(88.0), // >= 85% -> Warning
+            cpu_5m: Some(88.0),            // >= 85% -> Warning
             swap_io_5m: Some(2_000_000.0), // >= 1 MiB/s -> Critical
         };
         let items = evaluate_node_attention(&n, &avg, 1_060_000); // 60s -> stale Warning
-        assert!(items.iter().any(|i| i.kind == "disk" && i.severity == AttentionSeverity::Critical));
-        assert!(items.iter().any(|i| i.kind == "inode" && i.severity == AttentionSeverity::Warning));
-        assert!(items.iter().any(|i| i.kind == "load" && i.severity == AttentionSeverity::Critical));
-        assert!(items.iter().any(|i| i.kind == "cpu" && i.severity == AttentionSeverity::Warning));
-        assert!(items.iter().any(|i| i.kind == "swap" && i.severity == AttentionSeverity::Critical));
-        assert!(items.iter().any(|i| i.kind == "stale" && i.severity == AttentionSeverity::Warning));
-        assert!(items.iter().any(|i| i.kind == "failed_units" && i.severity == AttentionSeverity::Warning));
+        assert!(items
+            .iter()
+            .any(|i| i.kind == "disk" && i.severity == AttentionSeverity::Critical));
+        assert!(items
+            .iter()
+            .any(|i| i.kind == "inode" && i.severity == AttentionSeverity::Warning));
+        assert!(items
+            .iter()
+            .any(|i| i.kind == "load" && i.severity == AttentionSeverity::Critical));
+        assert!(items
+            .iter()
+            .any(|i| i.kind == "cpu" && i.severity == AttentionSeverity::Warning));
+        assert!(items
+            .iter()
+            .any(|i| i.kind == "swap" && i.severity == AttentionSeverity::Critical));
+        assert!(items
+            .iter()
+            .any(|i| i.kind == "stale" && i.severity == AttentionSeverity::Warning));
+        assert!(items
+            .iter()
+            .any(|i| i.kind == "failed_units" && i.severity == AttentionSeverity::Warning));
     }
 }
