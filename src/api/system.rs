@@ -22,11 +22,66 @@ use crate::{
 
 pub fn protected_routes() -> Router<AppState> {
     Router::new()
+        .route("/api/hub/health", get(hub_health))
         .route("/api/system/info", get(system_info))
         .route("/api/system/components", get(components))
         .route("/api/system/summary", get(system_summary))
         .route("/api/system/updates", get(system_updates))
         .route("/api/system/security", get(get_security).put(put_security))
+}
+
+/// GET /api/hub/health — Hub process & control-plane health only (no host OS metrics).
+async fn hub_health(State(state): State<AppState>, _user: AuthUser) -> AppResult<Json<Value>> {
+    let db_ok = sqlx::query("SELECT 1").fetch_one(&state.db).await.is_ok();
+    let db_path = state.config.db_path();
+    let db_size_bytes = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
+    let wal_path = std::path::PathBuf::from(format!("{}-wal", db_path.display()));
+    let wal_size_bytes = std::fs::metadata(&wal_path).map(|m| m.len()).unwrap_or(0);
+    let uptime_secs = ((db::now_ms().saturating_sub(state.started_at)) / 1000).max(0) as u64;
+    let sse_client_count = state.events.subscriber_count();
+    let rollups_paused = crate::ops::rollups::should_pause_rollup_writes(&state.config.data_dir);
+
+    let llm_cfg = state.run_engine.get_llm_config().await;
+    let sidecar_configured = !llm_cfg.api_key.trim().is_empty();
+    let opencode_bin = crate::ops::sidecar::resolve_opencode_bin();
+    let sidecar_reachable = sidecar_configured && opencode_bin.is_some();
+
+    let mut issues = Vec::new();
+    if !db_ok {
+        issues.push("SQLite database check failed".to_string());
+    }
+    if rollups_paused {
+        issues.push("Metric rollup writes paused (free disk below 500 MiB)".to_string());
+    }
+    if sidecar_configured && opencode_bin.is_none() {
+        issues.push("LLM sidecar binary (opencode) not found".to_string());
+    }
+
+    let status = if issues.is_empty() { "ok" } else { "degraded" };
+
+    Ok(Json(json!({
+        "status": status,
+        "version": crate::VERSION,
+        "commit": crate::GIT_SHA,
+        "uptimeSecs": uptime_secs,
+        "dbOk": db_ok,
+        "dbSizeBytes": db_size_bytes,
+        "walSizeBytes": wal_size_bytes,
+        "rollupsPaused": rollups_paused,
+        "retentionDays": state.config.metrics_retention_days,
+        "sseClientCount": sse_client_count,
+        "sidecar": {
+            "configured": sidecar_configured,
+            "reachable": sidecar_reachable,
+            "model": llm_cfg.default_model,
+            "lastError": if sidecar_configured && opencode_bin.is_none() {
+                Some("opencode binary not found")
+            } else {
+                None
+            },
+        },
+        "issues": issues,
+    })))
 }
 
 /// GET /healthz — minimal liveness probe for reverse proxies/monitoring.

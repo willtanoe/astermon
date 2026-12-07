@@ -302,6 +302,7 @@ mod tests {
             update_repo: "willtanoe/astermon".into(),
             update_api_base: "https://api.github.com".into(),
             release_check_enabled: false,
+            metrics_retention_days: 7,
             loaded_from: None,
         }
     }

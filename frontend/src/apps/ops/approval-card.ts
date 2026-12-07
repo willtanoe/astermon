@@ -92,6 +92,22 @@ export function createApprovalCard(
       ),
     ),
     selfUpdateSummary,
+    item.summary
+      ? h(
+          "div",
+          { class: "ops-approval-details" },
+          h("p", { class: "ops-approval-summary" }, `Summary: ${item.summary}`),
+          item.effect ? h("p", { class: "ops-muted" }, `Effect: ${item.effect}`) : null,
+          item.rollback ? h("p", { class: "ops-muted" }, `Rollback: ${item.rollback}`) : null,
+          item.modelExplanation
+            ? h(
+                "p",
+                { class: "ops-muted" },
+                `Model explanation (unverified): ${item.modelExplanation}`,
+              )
+            : null,
+        )
+      : null,
     h("pre", { class: "ops-pre" }, formatArgsSummary(item.args)),
   );
 

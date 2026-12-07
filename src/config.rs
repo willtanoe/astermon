@@ -82,6 +82,7 @@ pub const DEFAULT_SESSION_TTL_HOURS: i64 = 168;
 pub const DEFAULT_MONITOR_INTERVAL_SECS: u64 = 5;
 pub const DEFAULT_DB_MAX_CONNECTIONS: u32 = 8;
 pub const DEFAULT_JOB_CONCURRENCY: usize = 2;
+pub const DEFAULT_METRICS_RETENTION_DAYS: u32 = 7;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
@@ -130,6 +131,7 @@ pub struct FileConfig {
     pub update_repo: Option<String>,
     pub update_api_base: Option<String>,
     pub release_check_enabled: Option<bool>,
+    pub metrics_retention_days: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -182,6 +184,7 @@ pub struct Config {
     pub update_repo: String,
     pub update_api_base: String,
     pub release_check_enabled: bool,
+    pub metrics_retention_days: u32,
     /// Config file that was actually loaded, if any.
     pub loaded_from: Option<PathBuf>,
 }
@@ -402,6 +405,13 @@ impl Config {
             file.release_check_enabled,
         )?
         .unwrap_or(true);
+        let metrics_retention_days = parse_env_num(
+            &env,
+            "ASTERMON_METRICS_RETENTION_DAYS",
+            file.metrics_retention_days,
+        )?
+        .unwrap_or(DEFAULT_METRICS_RETENTION_DAYS)
+        .clamp(1, 30);
 
         if data_dir.as_os_str().is_empty() {
             return Err(ConfigError::Invalid("data_dir must not be empty".into()));
@@ -429,6 +439,7 @@ impl Config {
             update_repo,
             update_api_base,
             release_check_enabled,
+            metrics_retention_days,
             loaded_from,
         })
     }

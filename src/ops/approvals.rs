@@ -47,6 +47,100 @@ pub struct ApprovalRecord {
     pub node_self_update_helper_ready: Option<bool>,
     pub run_status: Option<String>,
     pub run_error: Option<String>,
+    #[serde(default)]
+    pub summary: Option<String>,
+    #[serde(default)]
+    pub effect: Option<String>,
+    #[serde(default)]
+    pub rollback: Option<String>,
+    #[serde(default)]
+    pub model_explanation: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovalRender {
+    pub summary: String,
+    pub effect: String,
+    pub rollback: String,
+    pub model_explanation: Option<String>,
+}
+
+/// Deterministic Hub-rendered approval card summary, effect, and rollback from `(tool, params)`.
+/// Never relies on LLM-generated prose for safety facts.
+pub fn render_approval_details(
+    tool: &str,
+    args: &Value,
+    node_label: &str,
+    model_note: Option<&str>,
+) -> ApprovalRender {
+    let unit = args
+        .get("unit")
+        .and_then(Value::as_str)
+        .unwrap_or("<unit>");
+    let ip = args.get("ip").and_then(Value::as_str).unwrap_or("<ip>");
+    let jail = args
+        .get("jail")
+        .and_then(Value::as_str)
+        .unwrap_or("<jail>");
+    let version = args
+        .get("version")
+        .and_then(Value::as_str)
+        .unwrap_or("latest");
+
+    let (summary, effect, rollback) = match tool {
+        "service_reload" => (
+            format!("Reload systemd unit {unit} on {node_label}."),
+            "Brief configuration reload (~1s); existing connections are typically preserved.".into(),
+            format!("Restore the previous configuration file and run service_reload for {unit}."),
+        ),
+        "service_restart" => (
+            format!("Restart systemd unit {unit} on {node_label}."),
+            format!("Stops and restarts {unit}; brief service interruption during restart."),
+            format!("Restore previous unit/config state and run service_restart for {unit}."),
+        ),
+        "fail2ban_ban" => (
+            format!("Ban IP {ip} in fail2ban jail {jail} on {node_label}."),
+            format!("Immediately blocks inbound traffic from {ip} via jail {jail}."),
+            format!("Run fail2ban_unban for {ip} in jail {jail}."),
+        ),
+        "fail2ban_unban" => (
+            format!("Unban IP {ip} from fail2ban jail {jail} on {node_label}."),
+            format!("Restores inbound access for {ip} in jail {jail}."),
+            format!("Run fail2ban_ban for {ip} in jail {jail}."),
+        ),
+        "firewall_block_ip" => (
+            format!("Block IP {ip} in host firewall on {node_label}."),
+            format!("Drops packets from {ip} at the host firewall."),
+            format!("Run firewall_unblock_ip for {ip}."),
+        ),
+        "firewall_unblock_ip" => (
+            format!("Unblock IP {ip} in host firewall on {node_label}."),
+            format!("Removes firewall block rule for {ip}."),
+            format!("Run firewall_block_ip for {ip}."),
+        ),
+        "node.self_update" => (
+            format!("Update astermon-node on {node_label} to version {version}."),
+            "Streams verified tarball and restarts astermon-node (~5-15s reconnect).".into(),
+            "Automatic helper rollback on failed health check, or reinstall previous version.".into(),
+        ),
+        _ => (
+            format!("Execute tool {tool} on {node_label}."),
+            "Runs the signed tool with the exact parameters shown above.".into(),
+            "Inspect Ops Audit and revert any configuration or service state manually.".into(),
+        ),
+    };
+
+    let model_explanation = model_note
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    ApprovalRender {
+        summary,
+        effect,
+        rollback,
+        model_explanation,
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -141,11 +235,15 @@ pub async fn list_approvals_for_user(
         }
         let args_raw: String = row.get("args_json");
         let args: Value = serde_json::from_str(&args_raw).unwrap_or(Value::Null);
+        let tool: String = row.get("tool");
+        let node_label: Option<String> = row.try_get("node_label").ok().flatten();
+        let label_ref = node_label.as_deref().unwrap_or(&node_id);
+        let rendered = render_approval_details(&tool, &args, label_ref, None);
         out.push(ApprovalRecord {
             id: row.get("id"),
             run_id: row.get("run_id"),
             node_id,
-            tool: row.get("tool"),
+            tool,
             tool_version: row.get("tool_version"),
             args,
             action_hash: row.get("action_hash"),
@@ -159,11 +257,15 @@ pub async fn list_approvals_for_user(
             expires_at: row.get("expires_at"),
             decided_at: row.get("decided_at"),
             consumed_at: row.get("consumed_at"),
-            node_label: row.try_get("node_label").ok().flatten(),
+            node_label,
             node_agent_version: row.try_get("node_agent_version").ok().flatten(),
             node_self_update_helper_ready: None,
             run_status: row.try_get("run_status").ok().flatten(),
             run_error: row.try_get("run_error").ok().flatten(),
+            summary: Some(rendered.summary),
+            effect: Some(rendered.effect),
+            rollback: Some(rendered.rollback),
+            model_explanation: rendered.model_explanation,
         });
     }
     Ok(out)
@@ -660,5 +762,32 @@ mod tests {
         .unwrap();
         responder2.await.unwrap();
         assert_eq!(out2.status, "consumed");
+    }
+
+    #[test]
+    fn render_approval_details_is_deterministic_and_separates_model_note() {
+        let rendered = render_approval_details(
+            "service_reload",
+            &serde_json::json!({"unit": "nginx.service"}),
+            "web-01",
+            Some("Model says config changed"),
+        );
+        assert!(rendered.summary.contains("nginx.service"));
+        assert!(rendered.summary.contains("web-01"));
+        assert!(rendered.effect.contains("reload"));
+        assert!(rendered.rollback.contains("service_reload"));
+        assert_eq!(
+            rendered.model_explanation.as_deref(),
+            Some("Model says config changed")
+        );
+
+        let no_note = render_approval_details(
+            "node.self_update",
+            &serde_json::json!({"version": "0.12.0"}),
+            "hub-host",
+            Some("   "),
+        );
+        assert!(no_note.summary.contains("0.12.0"));
+        assert!(no_note.model_explanation.is_none());
     }
 }

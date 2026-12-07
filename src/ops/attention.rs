@@ -1,0 +1,608 @@
+//! Fleet Attention Engine: hard-coded Release 1 threshold table (`UX.md` Section 4f).
+
+use serde::Serialize;
+
+use crate::{
+    auth::AuthUser,
+    db::now_ms,
+    error::AppResult,
+    ops::{
+        approvals,
+        fleet_status::{self, FleetNodeSummary},
+        rollups,
+    },
+    state::AppState,
+};
+
+/// Single source of truth for Release 1 attention thresholds (`UX.md` Section 4f).
+pub struct AttentionThresholds;
+
+impl AttentionThresholds {
+    pub const DISK_WARN_PCT: f64 = 80.0;
+    pub const DISK_CRIT_PCT: f64 = 90.0;
+    pub const DISK_WARN_MIN_FREE_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB
+    pub const INODE_WARN_PCT: f64 = 80.0;
+    pub const INODE_CRIT_PCT: f64 = 90.0;
+    pub const MEM_WARN_PCT: f64 = 85.0;
+    pub const MEM_CRIT_PCT: f64 = 95.0;
+    pub const SWAP_USED_WARN_PCT: f64 = 50.0;
+    pub const SWAP_THRASH_CRIT_BPS: f64 = 1_048_576.0; // 1 MiB/s (5-min avg)
+    pub const CPU_WARN_PCT: f64 = 85.0; // 5-min avg
+    pub const CPU_CRIT_PCT: f64 = 95.0; // 5-min avg
+    pub const LOAD_PER_CORE_WARN: f64 = 1.0;
+    pub const LOAD_PER_CORE_CRIT: f64 = 2.0;
+    pub const STALE_SECS: i64 = 45;
+    pub const OFFLINE_SECS: i64 = 90;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AttentionSeverity {
+    Critical = 0,
+    Warning = 1,
+    Action = 2,
+    Info = 3,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttentionItem {
+    pub id: String,
+    pub severity: AttentionSeverity,
+    pub kind: String,
+    pub node_id: String,
+    pub node_label: String,
+    pub title: String,
+    pub detail: String,
+    pub threshold: String,
+    pub route: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_seen_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttentionCounts {
+    pub critical: usize,
+    pub warning: usize,
+    pub action: usize,
+    pub info: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttentionSnapshot {
+    pub generated_at: i64,
+    pub counts: AttentionCounts,
+    pub items: Vec<AttentionItem>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct NodeRollingAverages {
+    pub cpu_5m: Option<f64>,
+    pub swap_io_5m: Option<f64>,
+}
+
+pub fn evaluate_node_attention(
+    n: &FleetNodeSummary,
+    avg: &NodeRollingAverages,
+    now: i64,
+) -> Vec<AttentionItem> {
+    let mut items = Vec::new();
+    let age_secs = n
+        .last_seen_at
+        .map(|ts| now.saturating_sub(ts) / 1000)
+        .unwrap_or(i64::MAX);
+
+    // Heartbeat stale / offline
+    if n.status == "offline" || age_secs > AttentionThresholds::OFFLINE_SECS {
+        let age_str = if n.last_seen_at.is_some() {
+            format!("{age_secs}s ago")
+        } else {
+            "never".to_string()
+        };
+        items.push(AttentionItem {
+            id: format!("offline:{}", n.node_id),
+            severity: AttentionSeverity::Critical,
+            kind: "offline".into(),
+            node_id: n.node_id.clone(),
+            node_label: n.label.clone(),
+            title: format!("{} - Node offline (last seen {age_str})", n.label),
+            detail: n
+                .worst_mount
+                .as_ref()
+                .map(|m| format!("Last known: {m} {}%", n.max_disk_percent.unwrap_or(0)))
+                .unwrap_or_else(|| "No cached telemetry".into()),
+            threshold: format!("Heartbeat > {}s", AttentionThresholds::OFFLINE_SECS),
+            route: format!("#/nodes/{}/monitor", n.node_id),
+            last_seen_at: n.last_seen_at,
+        });
+    } else if n.status == "stale" || age_secs > AttentionThresholds::STALE_SECS {
+        items.push(AttentionItem {
+            id: format!("stale:{}", n.node_id),
+            severity: AttentionSeverity::Warning,
+            kind: "stale".into(),
+            node_id: n.node_id.clone(),
+            node_label: n.label.clone(),
+            title: format!("{} - Heartbeat stale ({age_secs}s ago)", n.label),
+            detail: "Waiting for next node heartbeat".into(),
+            threshold: format!("Heartbeat > {}s", AttentionThresholds::STALE_SECS),
+            route: format!("#/nodes/{}/monitor", n.node_id),
+            last_seen_at: n.last_seen_at,
+        });
+    }
+
+    // Real mounts & inodes
+    if let Some(mounts) = n.mounts.as_ref() {
+        for m in mounts {
+            if let Some(pct) = m.used_percent {
+                let free_b = m.free_bytes.unwrap_or(u64::MAX);
+                if pct >= AttentionThresholds::DISK_CRIT_PCT {
+                    items.push(AttentionItem {
+                        id: format!("disk:{}:{}", n.node_id, m.mount),
+                        severity: AttentionSeverity::Critical,
+                        kind: "disk".into(),
+                        node_id: n.node_id.clone(),
+                        node_label: n.label.clone(),
+                        title: format!("{} - Disk {} at {:.0}%", n.label, m.mount, pct),
+                        detail: format_free_gib(free_b),
+                        threshold: format!("Threshold >= {:.0}%", AttentionThresholds::DISK_CRIT_PCT),
+                        route: format!("#/nodes/{}/monitor", n.node_id),
+                        last_seen_at: n.last_seen_at,
+                    });
+                } else if pct >= AttentionThresholds::DISK_WARN_PCT
+                    || free_b < AttentionThresholds::DISK_WARN_MIN_FREE_BYTES
+                {
+                    items.push(AttentionItem {
+                        id: format!("disk:{}:{}", n.node_id, m.mount),
+                        severity: AttentionSeverity::Warning,
+                        kind: "disk".into(),
+                        node_id: n.node_id.clone(),
+                        node_label: n.label.clone(),
+                        title: format!("{} - Disk {} at {:.0}%", n.label, m.mount, pct),
+                        detail: format_free_gib(free_b),
+                        threshold: format!(
+                            "Threshold >= {:.0}% or < 2 GiB free",
+                            AttentionThresholds::DISK_WARN_PCT
+                        ),
+                        route: format!("#/nodes/{}/monitor", n.node_id),
+                        last_seen_at: n.last_seen_at,
+                    });
+                }
+            }
+            if let Some(ipct) = m.inode_used_percent {
+                if ipct >= AttentionThresholds::INODE_CRIT_PCT {
+                    items.push(AttentionItem {
+                        id: format!("inode:{}:{}", n.node_id, m.mount),
+                        severity: AttentionSeverity::Critical,
+                        kind: "inode".into(),
+                        node_id: n.node_id.clone(),
+                        node_label: n.label.clone(),
+                        title: format!("{} - Inodes on {} at {:.0}%", n.label, m.mount, ipct),
+                        detail: "Filesystem inode capacity critical".into(),
+                        threshold: format!(
+                            "Threshold >= {:.0}%",
+                            AttentionThresholds::INODE_CRIT_PCT
+                        ),
+                        route: format!("#/nodes/{}/monitor", n.node_id),
+                        last_seen_at: n.last_seen_at,
+                    });
+                } else if ipct >= AttentionThresholds::INODE_WARN_PCT {
+                    items.push(AttentionItem {
+                        id: format!("inode:{}:{}", n.node_id, m.mount),
+                        severity: AttentionSeverity::Warning,
+                        kind: "inode".into(),
+                        node_id: n.node_id.clone(),
+                        node_label: n.label.clone(),
+                        title: format!("{} - Inodes on {} at {:.0}%", n.label, m.mount, ipct),
+                        detail: "Filesystem inode usage elevated".into(),
+                        threshold: format!(
+                            "Threshold >= {:.0}%",
+                            AttentionThresholds::INODE_WARN_PCT
+                        ),
+                        route: format!("#/nodes/{}/monitor", n.node_id),
+                        last_seen_at: n.last_seen_at,
+                    });
+                }
+            }
+        }
+    }
+
+    // Memory
+    if let Some(mem_pct) = n.mem_used_percent {
+        if mem_pct >= AttentionThresholds::MEM_CRIT_PCT {
+            items.push(AttentionItem {
+                id: format!("memory:{}", n.node_id),
+                severity: AttentionSeverity::Critical,
+                kind: "memory".into(),
+                node_id: n.node_id.clone(),
+                node_label: n.label.clone(),
+                title: format!("{} - Memory at {:.1}%", n.label, mem_pct),
+                detail: "System memory critically high".into(),
+                threshold: format!("Threshold >= {:.0}%", AttentionThresholds::MEM_CRIT_PCT),
+                route: format!("#/nodes/{}/monitor", n.node_id),
+                last_seen_at: n.last_seen_at,
+            });
+        } else if mem_pct >= AttentionThresholds::MEM_WARN_PCT {
+            items.push(AttentionItem {
+                id: format!("memory:{}", n.node_id),
+                severity: AttentionSeverity::Warning,
+                kind: "memory".into(),
+                node_id: n.node_id.clone(),
+                node_label: n.label.clone(),
+                title: format!("{} - Memory at {:.1}%", n.label, mem_pct),
+                detail: "System memory elevated".into(),
+                threshold: format!("Threshold >= {:.0}%", AttentionThresholds::MEM_WARN_PCT),
+                route: format!("#/nodes/{}/monitor", n.node_id),
+                last_seen_at: n.last_seen_at,
+            });
+        }
+    }
+
+    // Swap thrashing
+    let swap_io_5m = avg.swap_io_5m.or_else(|| {
+        match (n.swap_in_bps, n.swap_out_bps) {
+            (Some(i), Some(o)) => Some((i + o) as f64),
+            _ => None,
+        }
+    });
+    if let Some(bps) = swap_io_5m {
+        if bps >= AttentionThresholds::SWAP_THRASH_CRIT_BPS {
+            items.push(AttentionItem {
+                id: format!("swap_thrashing:{}", n.node_id),
+                severity: AttentionSeverity::Critical,
+                kind: "swap".into(),
+                node_id: n.node_id.clone(),
+                node_label: n.label.clone(),
+                title: format!(
+                    "{} - Swap thrashing ({:.1} MiB/s)",
+                    n.label,
+                    bps / 1_048_576.0
+                ),
+                detail: "Sustained swap in/out activity".into(),
+                threshold: "Swap in + out >= 1 MiB/s (5-min avg)".into(),
+                route: format!("#/nodes/{}/monitor", n.node_id),
+                last_seen_at: n.last_seen_at,
+            });
+        }
+    } else if let (Some(su), Some(st)) = (n.swap_used_bytes, n.swap_total_bytes) {
+        if st > 0 {
+            let swap_pct = (su as f64 / st as f64) * 100.0;
+            if swap_pct >= AttentionThresholds::SWAP_USED_WARN_PCT {
+                items.push(AttentionItem {
+                    id: format!("swap_used:{}", n.node_id),
+                    severity: AttentionSeverity::Warning,
+                    kind: "swap".into(),
+                    node_id: n.node_id.clone(),
+                    node_label: n.label.clone(),
+                    title: format!("{} - Swap used at {:.0}%", n.label, swap_pct),
+                    detail: "Swap space usage >= 50%".into(),
+                    threshold: format!(
+                        "Threshold >= {:.0}%",
+                        AttentionThresholds::SWAP_USED_WARN_PCT
+                    ),
+                    route: format!("#/nodes/{}/monitor", n.node_id),
+                    last_seen_at: n.last_seen_at,
+                });
+            }
+        }
+    }
+
+    // CPU total % (5-min avg)
+    if let Some(cpu) = avg.cpu_5m {
+        if cpu >= AttentionThresholds::CPU_CRIT_PCT {
+            items.push(AttentionItem {
+                id: format!("cpu:{}", n.node_id),
+                severity: AttentionSeverity::Critical,
+                kind: "cpu".into(),
+                node_id: n.node_id.clone(),
+                node_label: n.label.clone(),
+                title: format!("{} - CPU 5m avg at {:.1}%", n.label, cpu),
+                detail: "Sustained CPU saturation".into(),
+                threshold: format!("Threshold >= {:.0}% (5m avg)", AttentionThresholds::CPU_CRIT_PCT),
+                route: format!("#/nodes/{}/monitor", n.node_id),
+                last_seen_at: n.last_seen_at,
+            });
+        } else if cpu >= AttentionThresholds::CPU_WARN_PCT {
+            items.push(AttentionItem {
+                id: format!("cpu:{}", n.node_id),
+                severity: AttentionSeverity::Warning,
+                kind: "cpu".into(),
+                node_id: n.node_id.clone(),
+                node_label: n.label.clone(),
+                title: format!("{} - CPU 5m avg at {:.1}%", n.label, cpu),
+                detail: "Sustained high CPU usage".into(),
+                threshold: format!("Threshold >= {:.0}% (5m avg)", AttentionThresholds::CPU_WARN_PCT),
+                route: format!("#/nodes/{}/monitor", n.node_id),
+                last_seen_at: n.last_seen_at,
+            });
+        }
+    }
+
+    // Load per core
+    if let (Some(l1), Some(cores)) = (n.load1, n.cores) {
+        if cores > 0 {
+            let lpc = l1 / (cores as f64);
+            if lpc >= AttentionThresholds::LOAD_PER_CORE_CRIT {
+                items.push(AttentionItem {
+                    id: format!("load:{}", n.node_id),
+                    severity: AttentionSeverity::Critical,
+                    kind: "load".into(),
+                    node_id: n.node_id.clone(),
+                    node_label: n.label.clone(),
+                    title: format!("{} - Load/core at {:.2}x", n.label, lpc),
+                    detail: format!("load1={l1:.2} across {cores} cores"),
+                    threshold: format!("Threshold >= {:.1}x", AttentionThresholds::LOAD_PER_CORE_CRIT),
+                    route: format!("#/nodes/{}/monitor", n.node_id),
+                    last_seen_at: n.last_seen_at,
+                });
+            } else if lpc >= AttentionThresholds::LOAD_PER_CORE_WARN {
+                items.push(AttentionItem {
+                    id: format!("load:{}", n.node_id),
+                    severity: AttentionSeverity::Warning,
+                    kind: "load".into(),
+                    node_id: n.node_id.clone(),
+                    node_label: n.label.clone(),
+                    title: format!("{} - Load/core at {:.2}x", n.label, lpc),
+                    detail: format!("load1={l1:.2} across {cores} cores"),
+                    threshold: format!("Threshold >= {:.1}x", AttentionThresholds::LOAD_PER_CORE_WARN),
+                    route: format!("#/nodes/{}/monitor", n.node_id),
+                    last_seen_at: n.last_seen_at,
+                });
+            }
+        }
+    }
+
+    // Watchlist service down (Critical)
+    if let Some(watchlist) = n.watchlist_services.as_ref() {
+        for svc in watchlist {
+            if svc.active_state != "active" {
+                items.push(AttentionItem {
+                    id: format!("watchlist:{}:{}", n.node_id, svc.name),
+                    severity: AttentionSeverity::Critical,
+                    kind: "watchlist_service".into(),
+                    node_id: n.node_id.clone(),
+                    node_label: n.label.clone(),
+                    title: format!("{} - Watchlist service {} is {}", n.label, svc.name, svc.active_state),
+                    detail: svc.sub_state.clone().unwrap_or_else(|| svc.active_state.clone()),
+                    threshold: "Watchlist service down".into(),
+                    route: format!("#/nodes/{}/monitor", n.node_id),
+                    last_seen_at: n.last_seen_at,
+                });
+            }
+        }
+    }
+
+    // Failed systemd units (Warning)
+    if let Some(fc) = n.failed_service_count {
+        if fc >= 1 {
+            let names = n
+                .failed_service_names
+                .as_ref()
+                .map(|v| v.join(", "))
+                .unwrap_or_default();
+            items.push(AttentionItem {
+                id: format!("failed_units:{}", n.node_id),
+                severity: AttentionSeverity::Warning,
+                kind: "failed_units".into(),
+                node_id: n.node_id.clone(),
+                node_label: n.label.clone(),
+                title: format!("{} - {fc} failed systemd unit(s)", n.label),
+                detail: if names.is_empty() {
+                    "Check failed systemd units".into()
+                } else {
+                    names
+                },
+                threshold: "Failed units >= 1".into(),
+                route: format!("#/nodes/{}/monitor", n.node_id),
+                last_seen_at: n.last_seen_at,
+            });
+        }
+    }
+
+    // Agent update available (Info)
+    if n.update_available {
+        items.push(AttentionItem {
+            id: format!("update:{}", n.node_id),
+            severity: AttentionSeverity::Info,
+            kind: "node_update".into(),
+            node_id: n.node_id.clone(),
+            node_label: n.label.clone(),
+            title: format!(
+                "{} - Agent update available ({} -> {})",
+                n.label,
+                n.agent_version.as_deref().unwrap_or("unknown"),
+                n.latest_version.as_deref().unwrap_or("latest")
+            ),
+            detail: format!(
+                "Self-update helper: {}",
+                match n.self_update_helper_ready {
+                    Some(true) => "ready",
+                    Some(false) => "not ready",
+                    None => "unknown",
+                }
+            ),
+            threshold: "Newer node release available".into(),
+            route: format!("#/nodes/{}/monitor?tab=updates", n.node_id),
+            last_seen_at: n.last_seen_at,
+        });
+    }
+
+    items
+}
+
+pub async fn evaluate_attention_for_user(
+    state: &AppState,
+    user: &AuthUser,
+) -> AppResult<AttentionSnapshot> {
+    let summaries = fleet_status::fetch_fleet_summaries(state, user, false).await?;
+    let now = now_ms();
+    let mut items = Vec::new();
+
+    for n in &summaries {
+        let (cpu_5m, swap_io_5m) = rollups::recent_5m_averages(&state.db, &n.node_id, now)
+            .await
+            .unwrap_or((None, None));
+        let avg = NodeRollingAverages { cpu_5m, swap_io_5m };
+        items.extend(evaluate_node_attention(n, &avg, now));
+    }
+
+    if let Ok(pending) = approvals::list_approvals_for_user(&state.db, user, Some("pending")).await {
+        for p in pending.into_iter().take(50) {
+            items.push(AttentionItem {
+                id: format!("approval:{}", p.id),
+                severity: AttentionSeverity::Action,
+                kind: "approval".into(),
+                node_id: p.node_id.clone(),
+                node_label: p.node_label.clone().unwrap_or_else(|| p.node_id.clone()),
+                title: format!(
+                    "{} - Pending approval: {} ({})",
+                    p.node_label.as_deref().unwrap_or(&p.node_id),
+                    p.tool,
+                    p.risk_level
+                ),
+                detail: p.summary.clone().unwrap_or_default(),
+                threshold: "Human admin approval required".into(),
+                route: format!("#/approvals?node={}", p.node_id),
+                last_seen_at: Some(p.created_at),
+            });
+        }
+    }
+
+    items.sort_by(|a, b| a.severity.cmp(&b.severity).then_with(|| a.node_label.cmp(&b.node_label)));
+
+    let mut counts = AttentionCounts::default();
+    for item in &items {
+        match item.severity {
+            AttentionSeverity::Critical => counts.critical += 1,
+            AttentionSeverity::Warning => counts.warning += 1,
+            AttentionSeverity::Action => counts.action += 1,
+            AttentionSeverity::Info => counts.info += 1,
+        }
+    }
+
+    Ok(AttentionSnapshot {
+        generated_at: now,
+        counts,
+        items,
+    })
+}
+
+pub fn publish_attention_hint(state: &AppState, node_id: &str) {
+    state.events.publish(
+        "ops.attention",
+        serde_json::json!({ "nodeId": node_id, "ts": now_ms() }),
+    );
+}
+
+fn format_free_gib(free_bytes: u64) -> String {
+    if free_bytes == u64::MAX {
+        return "Free space unknown".into();
+    }
+    let gib = (free_bytes as f64) / (1024.0 * 1024.0 * 1024.0);
+    format!("{gib:.1} GiB free")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ops::fleet_status::MountSummary;
+
+    fn base_node() -> FleetNodeSummary {
+        FleetNodeSummary {
+            node_id: "node_1".into(),
+            label: "web-01".into(),
+            online: true,
+            status: "online".into(),
+            is_local: false,
+            since_at: Some(1_000_000),
+            agent_version: Some("0.12.0".into()),
+            latest_version: Some("0.12.0".into()),
+            update_available: false,
+            allow_self_update: Some(true),
+            self_update_helper_ready: Some(true),
+            os_short: None,
+            kernel_short: None,
+            arch: None,
+            cores: Some(4),
+            uptime_secs: Some(100),
+            cpu_percent: Some(10.0),
+            cpu_breakdown: None,
+            cpu_per_core: None,
+            load1: Some(0.5),
+            load5: None,
+            load15: None,
+            mem_used_percent: Some(30.0),
+            mem_used_bytes: None,
+            mem_total_bytes: None,
+            mem_available_kb: None,
+            mem_cached_buffers_kb: None,
+            swap_used_bytes: None,
+            swap_total_bytes: None,
+            swap_in_bps: None,
+            swap_out_bps: None,
+            max_disk_percent: Some(40),
+            worst_mount: Some("/".into()),
+            worst_mount_free_bytes: Some(50 * 1024 * 1024 * 1024),
+            mounts: Some(vec![MountSummary {
+                mount: "/".into(),
+                fs_type: Some("ext4".into()),
+                used_percent: Some(40.0),
+                used_bytes: Some(40_000),
+                total_bytes: Some(100_000),
+                free_bytes: Some(50 * 1024 * 1024 * 1024),
+                inode_used_percent: Some(10.0),
+            }]),
+            disk_read_bps: None,
+            disk_write_bps: None,
+            net_interfaces: None,
+            boot_time_ts: None,
+            process_count: None,
+            zombie_count: None,
+            failed_service_count: Some(0),
+            failed_service_names: None,
+            watchlist_services: None,
+            reboot_required: None,
+            time_sync_status: None,
+            hostname: None,
+            primary_ip: None,
+            metric_errors: None,
+            allowed_tools_count: None,
+            supported_tools: Vec::new(),
+            last_seen_at: Some(1_000_000),
+            enrolled_at: 900_000,
+            hub_fingerprint: None,
+            cached_at: Some(1_000_000),
+            mutate_enabled: None,
+            history: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn attention_thresholds_trigger_exact_severities() {
+        let mut n = base_node();
+        n.mounts = Some(vec![MountSummary {
+            mount: "/".into(),
+            fs_type: Some("ext4".into()),
+            used_percent: Some(92.0),
+            used_bytes: Some(92),
+            total_bytes: Some(100),
+            free_bytes: Some(500 * 1024 * 1024),
+            inode_used_percent: Some(85.0),
+        }]);
+        n.load1 = Some(8.5); // 8.5 / 4 = 2.125x >= 2.0x -> Critical
+        n.failed_service_count = Some(1);
+        let avg = NodeRollingAverages {
+            cpu_5m: Some(88.0), // >= 85% -> Warning
+            swap_io_5m: Some(2_000_000.0), // >= 1 MiB/s -> Critical
+        };
+        let items = evaluate_node_attention(&n, &avg, 1_060_000); // 60s -> stale Warning
+        assert!(items.iter().any(|i| i.kind == "disk" && i.severity == AttentionSeverity::Critical));
+        assert!(items.iter().any(|i| i.kind == "inode" && i.severity == AttentionSeverity::Warning));
+        assert!(items.iter().any(|i| i.kind == "load" && i.severity == AttentionSeverity::Critical));
+        assert!(items.iter().any(|i| i.kind == "cpu" && i.severity == AttentionSeverity::Warning));
+        assert!(items.iter().any(|i| i.kind == "swap" && i.severity == AttentionSeverity::Critical));
+        assert!(items.iter().any(|i| i.kind == "stale" && i.severity == AttentionSeverity::Warning));
+        assert!(items.iter().any(|i| i.kind == "failed_units" && i.severity == AttentionSeverity::Warning));
+    }
+}

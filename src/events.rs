@@ -143,6 +143,10 @@ impl EventBus {
         self.tx.subscribe()
     }
 
+    pub fn subscriber_count(&self) -> usize {
+        self.tx.receiver_count()
+    }
+
     /// Sequence number of the last published event (`0` before the first one).
     ///
     /// The internal counter holds the *next* sequence value, so the last

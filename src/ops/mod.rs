@@ -2,6 +2,7 @@
 
 pub mod alerts;
 pub mod approvals;
+pub mod attention;
 pub mod audit;
 pub mod dispatch;
 pub mod envelope;
@@ -15,6 +16,7 @@ pub mod prompt;
 pub mod push;
 pub mod rbac;
 pub mod redact;
+pub mod rollups;
 pub mod run_engine;
 pub mod runs;
 pub mod sidecar;

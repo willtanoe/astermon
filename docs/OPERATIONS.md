@@ -533,6 +533,7 @@ existing encrypted app secrets unreadable. Procedure if rotation is required:
 | --- | --- |
 | Service fails to start | `journalctl -u astermon-hub.service -n 100`; TOML syntax/unknown keys; directory ownership; port conflicts (`ss -ltnp \| grep 8720`) |
 | `/healthz` returns `degraded` | Database path/permissions or disk full; run `astermon-hub doctor`; check `journalctl` for SQLite errors |
+| `GET /api/hub/health` shows `rollupsPaused: true` | Free disk on `data_dir` dropped below 500 MiB; free disk space so `node_metric_rollups` writes resume |
 | Web UI loads but API calls fail | Proxy path rules, `/api` routing, CSP/CORS misconfiguration; check browser console and proxy logs |
 | SSE (live monitor/jobs) frozen | Proxy buffering (`proxy_buffering off`, `X-Accel-Buffering: no`, Caddy `flush_interval -1`) |
 | Login blocked | Rate limiting or per-account lockout (15 min after repeated failures); check `login_attempts`, wait or reset the password |

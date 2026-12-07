@@ -48,6 +48,10 @@ export interface OpsApproval {
   nodeSelfUpdateHelperReady?: boolean | null;
   runStatus?: string | null;
   runError?: string | null;
+  summary?: string | null;
+  effect?: string | null;
+  rollback?: string | null;
+  modelExplanation?: string | null;
 }
 
 export interface OpsConversation {
@@ -492,8 +496,12 @@ export interface FleetNodeSummary {
   memUsedPercent: number | null;
   swapUsedBytes: number | null;
   swapTotalBytes: number | null;
+  swapInBps?: number | null;
+  swapOutBps?: number | null;
   mounts: MountSummary[] | null;
   maxDiskPercent: number | null;
+  worstMount?: string | null;
+  worstMountFreeBytes?: number | null;
   failedServiceCount: number | null;
   failedServiceNames: string[] | null;
   lastSeenAt: number | null;

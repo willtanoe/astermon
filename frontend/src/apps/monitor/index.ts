@@ -757,7 +757,13 @@ class MonitorApp {
             h("td", {}, staleNote),
             h("td", {}, formatAbsentMetric(n.cpuPercent, (v) => formatPercent(v))),
             h("td", {}, formatAbsentMetric(n.memUsedPercent, (v) => formatPercent(v))),
-            h("td", {}, formatAbsentMetric(n.maxDiskPercent, (v) => `${v}%`)),
+            h(
+              "td",
+              {},
+              formatAbsentMetric(n.maxDiskPercent, (v) =>
+                n.worstMount ? `${n.worstMount} ${v}%` : `${v}%`,
+              ),
+            ),
             h("td", {}, formatAbsentMetric(n.load1, (v) => v.toFixed(2))),
             h("td", {}, formatAbsentMetric(n.failedServiceCount, (v) => String(v))),
           );
@@ -802,7 +808,9 @@ class MonitorApp {
         node.load1 !== null
           ? `${node.load1.toFixed(2)} / ${node.load5?.toFixed(2) ?? "-"} / ${node.load15?.toFixed(2) ?? "-"}`
           : "not reported by this agent version",
-        node.osShort || "not reported by this agent version",
+        node.load1 !== null && node.cores !== null && node.cores > 0
+          ? `${(node.load1 / node.cores).toFixed(2)}x per core (${node.cores} cores)`
+          : "Load average",
         loadHist,
       ),
       this.staticCard(
@@ -818,12 +826,19 @@ class MonitorApp {
         node.swapUsedBytes !== null && node.swapTotalBytes !== null
           ? `${formatBytes(node.swapUsedBytes)} / ${formatBytes(node.swapTotalBytes)}`
           : "not reported by this agent version",
-        node.arch || "not reported by this agent version",
+        node.swapInBps !== null &&
+          node.swapInBps !== undefined &&
+          node.swapOutBps !== null &&
+          node.swapOutBps !== undefined
+          ? `In ${formatBytes(node.swapInBps)}/s / Out ${formatBytes(node.swapOutBps)}/s`
+          : "Swap I/O not reported",
       ),
       this.staticCard(
         "Uptime",
         formatAbsentMetric(node.uptimeSecs, (v) => formatDuration(v)),
-        `Agent ${node.agentVersion || "not reported by this agent version"}`,
+        node.osShort
+          ? `${node.osShort}${node.arch ? ` (${node.arch})` : ""}`
+          : node.arch || "Host uptime",
       ),
     );
     this.fleetHost.appendChild(cards);

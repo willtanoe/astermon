@@ -66,6 +66,9 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/ops/fleet/status", get(get_fleet_status))
         .route("/api/ops/fleet/summaries", get(get_fleet_summaries))
+        .route("/api/ops/attention", get(get_attention))
+        .route("/api/ops/nodes/{id}/history", get(get_node_history))
+        .route("/api/ops/nodes/{id}/deep-tool", post(run_node_deep_tool))
         .route("/api/ops/nodes/{id}/revoke", post(revoke_node))
         .route("/api/ops/approvals", get(list_approvals))
         .route("/api/ops/approvals/{id}/decision", post(decide_approval))
@@ -1349,6 +1352,147 @@ async fn get_fleet_summaries(
         "channel": state.config.update_channel.as_str(),
         "latestVersion": latest_version,
     })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryQuery {
+    range: Option<String>,
+}
+
+async fn get_attention(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> AppResult<Json<Value>> {
+    let snapshot = crate::ops::attention::evaluate_attention_for_user(&state, &user).await?;
+    Ok(Json(serde_json::to_value(snapshot).map_err(|e| {
+        AppError::internal(format!("attention serialize error: {e}"))
+    })?))
+}
+
+async fn get_node_history(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Query(q): Query<HistoryQuery>,
+) -> AppResult<Json<Value>> {
+    crate::ops::rbac::require_node_permission(&state.db, &user, &id, OpsPerm::Run).await?;
+    let range = q.range.as_deref().unwrap_or("1h");
+    let ring = fleet_status::get_node_ring_samples(&id).await;
+    let hist =
+        crate::ops::rollups::query_node_history(&state.db, &id, range, crate::db::now_ms(), &ring)
+            .await?;
+    Ok(Json(serde_json::to_value(hist).map_err(|e| {
+        AppError::internal(format!("history serialize error: {e}"))
+    })?))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeepToolBody {
+    tool: String,
+    #[serde(default)]
+    args: Value,
+}
+
+async fn run_node_deep_tool(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<DeepToolBody>,
+) -> AppResult<Json<Value>> {
+    let tool = body.tool.trim();
+    if !matches!(
+        tool,
+        "top_processes" | "listening_ports" | "journal_read" | "service_status" | "pm2_status"
+    ) {
+        return Err(AppError::bad_request(format!(
+            "unsupported deep inspection tool '{tool}'"
+        )));
+    }
+    crate::ops::rbac::require_node_permission(&state.db, &user, &id, OpsPerm::Run).await?;
+
+    let online_ids = state.node_registry.online_node_ids().await;
+    let node = nodes::list_nodes_for_user(&state.db, &user, &online_ids)
+        .await?
+        .into_iter()
+        .find(|n| n.id == id)
+        .ok_or(AppError::NotFound("node not found"))?;
+
+    if !node.agent_version.trim().is_empty()
+        && astermon_proto::protocol::is_semver_newer("0.10.0", &node.agent_version).unwrap_or(false)
+    {
+        return Ok(Json(json!({
+            "state": "not_supported",
+            "tool": tool,
+            "message": format!("Requires agent v0.10.0+ (current: {}).", node.agent_version),
+        })));
+    }
+
+    if !node.supported_tools.is_empty() && !node.supported_tools.iter().any(|t| t == tool) {
+        return Ok(Json(json!({
+            "state": "not_allowed_by_policy",
+            "tool": tool,
+            "message": format!(
+                "Blocked by node policy.toml. Add '{tool}' to allowed_tools on the node and restart astermon-node."
+            ),
+        })));
+    }
+
+    let args = if body.args.is_null() {
+        json!({})
+    } else {
+        body.args
+    };
+    let outcome = crate::ops::dispatch::dispatch_action(
+        crate::ops::dispatch::DispatchContext {
+            db: &state.db,
+            hub_keys: &state.hub_keys,
+            registry: &state.node_registry,
+            user: &user,
+            run_id: None,
+            timeout: std::time::Duration::from_secs(12),
+        },
+        &id,
+        tool,
+        args,
+    )
+    .await?;
+
+    match outcome {
+        crate::ops::dispatch::DispatchOutcome::Executed {
+            action_id,
+            action_hash,
+            result,
+        } => {
+            let err_text = result
+                .error
+                .as_deref()
+                .or(result.stderr.as_deref())
+                .unwrap_or("");
+            if !result.ok && err_text.contains("denied by local policy.toml") {
+                return Ok(Json(json!({
+                    "state": "not_allowed_by_policy",
+                    "tool": tool,
+                    "actionId": action_id,
+                    "actionHash": action_hash,
+                    "message": format!(
+                        "Blocked by node policy.toml. Add '{tool}' to allowed_tools on the node and restart astermon-node."
+                    ),
+                })));
+            }
+            Ok(Json(json!({
+                "state": if result.ok { "ok" } else { "error" },
+                "tool": tool,
+                "actionId": action_id,
+                "actionHash": action_hash,
+                "result": result,
+            })))
+        }
+        crate::ops::dispatch::DispatchOutcome::ApprovalRequired { .. } => {
+            Err(AppError::internal("unexpected approval requirement for read tool"))
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]

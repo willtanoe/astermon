@@ -454,7 +454,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                 .execute(&state.db)
                 .await;
                 if let Some(m) = metrics {
-                    crate::ops::fleet_status::ingest_heartbeat_metrics(nid, &m).await;
+                    crate::ops::fleet_status::ingest_heartbeat_and_rollup(&state, nid, &m).await;
                 }
                 let _ = out_tx.send(HubOutbound::HeartbeatAck { ts: now }).await;
             }

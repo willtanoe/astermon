@@ -20,6 +20,44 @@ this file by `scripts/changelog-section.sh`.
 - Static musl builds are **not** planned for 0.1.x (see
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
+## [0.12.0] - 2026-12-07
+
+### Added
+
+- Extended `HeartbeatMetrics` (`crates/astermon-proto`) with `#[serde(default)]`
+  `Option<T>` fields, `FIELD_INTRODUCED_IN` version table, and `MetricReasonCode`
+  for CPU%, CPU breakdown, per-core CPU%, memory available/cached, swap I/O
+  rates, filtered real mounts with inode%, disk/network I/O rates, process and
+  zombie counts, failed systemd units, `status_services` watchlist, boot time,
+  reboot-required, and time-sync status while preserving bidirectional
+  `0.10.x`/`0.11.x` compatibility.
+- Added 50 ms-budget `/proc`-based collectors in `crates/astermon-node` with
+  injectable proc roots, pseudo-filesystem filtering (`efivarfs`, `tmpfs`,
+  etc.), and plain `systemctl list-units --failed --no-legend --plain` parsing.
+- Added SQLite 1-minute telemetry rollups (`node_metric_rollups`) with
+  configurable 1-30 day retention (`ASTERMON_METRICS_RETENTION_DAYS`, default 7),
+  automatic write pause below 500 MiB free disk, and `GET /api/ops/nodes/{id}/history`
+  capped at 500 points.
+- Added the Fleet Attention Engine (`GET /api/ops/attention` and `ops.attention`
+  SSE events) using the Release 1 threshold table (`> 45s` stale, `> 90s`
+  offline, disk/inode/memory/swap/CPU/load/failed-unit/watchlist thresholds).
+- Added `GET /api/hub/health` for Hub control-plane health (uptime, SQLite/WAL
+  sizes, rollup pause state, active SSE clients, LLM sidecar status) without
+  mixing host OS metrics.
+- Added `POST /api/ops/nodes/{id}/deep-tool` for audited on-demand deep
+  inspection (`top_processes`, `listening_ports`, `journal_read`,
+  `service_status`, `pm2_status`) distinguishing `not_supported` from
+  `not_allowed_by_policy`.
+- Added deterministic Hub-rendered approval card `summary`, `effect`, and
+  `rollback` templates with isolated `"Model explanation (unverified)"` display.
+
+### Fixed
+
+- Fixed swapped Resource Monitor card subtitles (`Load`, `Swap`, `Uptime`),
+  stopped synthesizing `cpu_percent` from `load1 / cores` in history samples,
+  filtered pseudo-filesystems from storage mounts, and surfaced the worst real
+  mount in Fleet summaries.
+
 ## [0.11.1] - 2026-12-07
 
 ### Fixed

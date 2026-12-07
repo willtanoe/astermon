@@ -414,6 +414,14 @@ host with `/api/system/info`, `astermon-hub status --json` and `df -h`.
 3. The release `install.sh` is pinned to its own tag and verifies the
    `SHA256SUMS` checksum of the downloaded binary before installing anything.
 
+## Telemetry Data Layer (`0.12.0`)
+
+* **Node `/proc` collectors (`crates/astermon-node/src/collectors.rs`):** Every 15s heartbeat collects CPU%, per-core%, breakdown (`user`, `system`, `iowait`, `steal`), load, memory/swap with swap in/out rates, real mounts with inode usage (filtering pseudo-filesystems such as `efivarfs`, `tmpfs`, `devtmpfs`, `proc`, `sysfs`, `cgroup*`), disk I/O rates, non-loopback network interfaces and rates, process/zombie counts, failed systemd units (plain `systemctl list-units --failed --no-legend --plain`), and configured `status_services` watchlist within a 50 ms collection budget.
+* **Protocol compatibility (`crates/astermon-proto/src/protocol.rs`):** New `HeartbeatMetrics` fields are `Option<T>` with `#[serde(default)]` and documented in `FIELD_INTRODUCED_IN`, preserving bidirectional compatibility with `0.10.x` and `0.11.x` nodes.
+* **Hub rollups & attention (`src/ops/rollups.rs`, `src/ops/attention.rs`):** Incoming heartbeats are clamped, stored in 1-minute SQLite buckets (`node_metric_rollups`, default 7-day retention configurable 1..=30 days, auto-paused below 500 MiB free disk), and evaluated against the Release 1 attention thresholds (`GET /api/ops/attention` and `ops.attention` SSE).
+* **Hub process health (`GET /api/hub/health`):** Reports Hub process uptime, SQLite DB/WAL sizes, rollup status, active SSE subscriber count, and LLM sidecar health without mixing in host OS metrics.
+* **Deterministic approvals (`src/ops/approvals.rs`):** Approval cards render Hub-owned summary, effect, and rollback templates from `(tool, params)`, isolating any model commentary under `"Model explanation (unverified)"`.
+
 ## Non-goals
 
 * No plugin/extension system; the binary is the product.

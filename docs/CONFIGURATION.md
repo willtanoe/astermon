@@ -299,5 +299,6 @@ touching the configuration file (useful for troubleshooting).
 | `ASTERMON_OPENCODE_BIN` | `opencode` | Path to the pinned OpenCode `2.4.3` binary |
 | `ASTERMON_SETUP_TOKEN_REQUIRED` | `true` | Require single-use `astermon-hub setup-token` for first-run `/api/setup` |
 | `ASTERMON_AUDIT_ANCHOR_URL` | `(unset)` | Optional external HTTP collector URL for signed `ops_audit` anchors |
+| `metrics_retention_days` / `ASTERMON_METRICS_RETENTION_DAYS` | `7` | Retention in days (`1..=30`) for 1-minute `node_metric_rollups` telemetry buckets |
 
 See also [DEPLOY-HUB.md](DEPLOY-HUB.md) and [OPERATIONS.md](OPERATIONS.md).

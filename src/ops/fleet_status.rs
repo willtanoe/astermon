@@ -23,7 +23,8 @@ use crate::{
 };
 
 const CACHE_TTL_MS: i64 = 20_000;
-const STALE_AFTER_MS: i64 = 90_000;
+const STALE_AFTER_MS: i64 = 45_000;
+const OFFLINE_AFTER_MS: i64 = 90_000;
 const STATUS_TIMEOUT: Duration = Duration::from_secs(12);
 pub const NODE_HISTORY_CAPACITY: usize = 60;
 const REFRESH_PER_NODE_COOLDOWN_MS: i64 = 5_000;
@@ -68,9 +69,15 @@ pub struct FleetSummaryRow {
 #[serde(rename_all = "camelCase")]
 pub struct MountSummary {
     pub mount: String,
+    #[serde(default)]
+    pub fs_type: Option<String>,
     pub used_bytes: Option<u64>,
     pub total_bytes: Option<u64>,
+    #[serde(default)]
+    pub free_bytes: Option<u64>,
     pub used_percent: Option<f64>,
+    #[serde(default)]
+    pub inode_used_percent: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -120,6 +127,48 @@ pub struct FleetNodeSummary {
     pub cached_at: Option<i64>,
     pub mutate_enabled: Option<bool>,
     pub allowed_tools_count: Option<usize>,
+    #[serde(default)]
+    pub supported_tools: Vec<String>,
+    #[serde(default)]
+    pub cpu_breakdown: Option<astermon_proto::protocol::CpuBreakdown>,
+    #[serde(default)]
+    pub cpu_per_core: Option<Vec<f32>>,
+    #[serde(default)]
+    pub mem_available_kb: Option<u64>,
+    #[serde(default)]
+    pub mem_cached_buffers_kb: Option<u64>,
+    #[serde(default)]
+    pub swap_in_bps: Option<u64>,
+    #[serde(default)]
+    pub swap_out_bps: Option<u64>,
+    #[serde(default)]
+    pub worst_mount: Option<String>,
+    #[serde(default)]
+    pub worst_mount_free_bytes: Option<u64>,
+    #[serde(default)]
+    pub disk_read_bps: Option<u64>,
+    #[serde(default)]
+    pub disk_write_bps: Option<u64>,
+    #[serde(default)]
+    pub net_interfaces: Option<Vec<astermon_proto::protocol::NetMetric>>,
+    #[serde(default)]
+    pub boot_time_ts: Option<i64>,
+    #[serde(default)]
+    pub process_count: Option<u32>,
+    #[serde(default)]
+    pub zombie_count: Option<u32>,
+    #[serde(default)]
+    pub watchlist_services: Option<Vec<astermon_proto::protocol::ServiceStateMetric>>,
+    #[serde(default)]
+    pub reboot_required: Option<bool>,
+    #[serde(default)]
+    pub time_sync_status: Option<String>,
+    #[serde(default)]
+    pub hostname: Option<String>,
+    #[serde(default)]
+    pub primary_ip: Option<String>,
+    #[serde(default)]
+    pub metric_errors: Option<HashMap<String, String>>,
     pub history: Vec<NodeMetricSample>,
 }
 
@@ -185,6 +234,14 @@ pub fn push_history_sample(
         ring.pop_front();
     }
     ring.push_back(sample);
+}
+
+pub async fn get_node_ring_samples(node_id: &str) -> Vec<NodeMetricSample> {
+    let hguard = history_cache().lock().await;
+    hguard
+        .get(node_id)
+        .map(|ring| ring.iter().cloned().collect())
+        .unwrap_or_default()
 }
 
 async fn run_read(
@@ -431,10 +488,167 @@ pub async fn get_node_helper_ready(node_id: &str) -> Option<bool> {
 
 /// Ingest lightweight host metrics carried in a node's periodic heartbeat without
 /// sending signed envelopes or writing audit rows.
+const MAX_MOUNTS: usize = 64;
+const MAX_NET_INTERFACES: usize = 32;
+const MAX_CPU_CORES: usize = 256;
+const MAX_FAILED_UNITS: usize = 50;
+const MAX_WATCHLIST_SERVICES: usize = 32;
+const MAX_STRING_BYTES: usize = 256;
+
+fn clamp_str(s: &str) -> String {
+    if s.len() <= MAX_STRING_BYTES {
+        return s.to_string();
+    }
+    let mut end = MAX_STRING_BYTES;
+    while !s.is_char_boundary(end) && end > 0 {
+        end -= 1;
+    }
+    s[..end].to_string()
+}
+
+pub fn clamp_heartbeat_metrics(
+    raw: &astermon_proto::protocol::HeartbeatMetrics,
+) -> astermon_proto::protocol::HeartbeatMetrics {
+    let mut m = raw.clone();
+    m.os_short = m.os_short.as_deref().map(clamp_str);
+    m.kernel_short = m.kernel_short.as_deref().map(clamp_str);
+    m.arch = m.arch.as_deref().map(clamp_str);
+    m.time_sync_status = m.time_sync_status.as_deref().map(clamp_str);
+    m.hostname = m.hostname.as_deref().map(clamp_str);
+    m.primary_ip = m.primary_ip.as_deref().map(clamp_str);
+    if let Some(ref mut cores) = m.cpu_per_core {
+        cores.truncate(MAX_CPU_CORES);
+    }
+    if let Some(ref mut mounts) = m.mounts {
+        mounts.truncate(MAX_MOUNTS);
+        for item in mounts.iter_mut() {
+            item.mount = clamp_str(&item.mount);
+            item.fs_type = clamp_str(&item.fs_type);
+        }
+    }
+    if let Some(ref mut nets) = m.net_interfaces {
+        nets.truncate(MAX_NET_INTERFACES);
+        for item in nets.iter_mut() {
+            item.name = clamp_str(&item.name);
+        }
+    }
+    if let Some(ref mut units) = m.failed_units {
+        units.truncate(MAX_FAILED_UNITS);
+        for item in units.iter_mut() {
+            item.name = clamp_str(&item.name);
+        }
+    }
+    if let Some(ref mut svcs) = m.watchlist_services {
+        svcs.truncate(MAX_WATCHLIST_SERVICES);
+        for item in svcs.iter_mut() {
+            item.name = clamp_str(&item.name);
+            item.active_state = clamp_str(&item.active_state);
+            item.sub_state = item.sub_state.as_deref().map(clamp_str);
+        }
+    }
+    if let Some(ref mut errs) = m.metric_errors {
+        let clamped: HashMap<String, String> = errs
+            .iter()
+            .take(32)
+            .map(|(k, v)| (clamp_str(k), clamp_str(v)))
+            .collect();
+        *errs = clamped;
+    }
+    m
+}
+
+pub async fn ingest_heartbeat_and_rollup(
+    state: &AppState,
+    node_id: &str,
+    raw_metrics: &astermon_proto::protocol::HeartbeatMetrics,
+) {
+    let m = clamp_heartbeat_metrics(raw_metrics);
+    ingest_heartbeat_metrics(node_id, &m).await;
+
+    let disk_worst_percent = m.mounts.as_ref().and_then(|ms| {
+        ms.iter()
+            .filter(|mt| !is_pseudo_fs_type(&mt.fs_type))
+            .map(|mt| f64::from(mt.used_percent))
+            .fold(None::<f64>, |acc, v| Some(acc.map_or(v, |a| a.max(v))))
+    });
+    let swap_io_bps = match (m.swap_in_bps, m.swap_out_bps) {
+        (Some(i), Some(o)) => Some((i.saturating_add(o)) as f64),
+        (Some(i), None) => Some(i as f64),
+        (None, Some(o)) => Some(o as f64),
+        (None, None) => None,
+    };
+    let (net_rx_bps, net_tx_bps) = match m.net_interfaces.as_ref() {
+        Some(ifs) if !ifs.is_empty() => {
+            let rx: u64 = ifs.iter().filter_map(|i| i.rx_bps).sum();
+            let tx: u64 = ifs.iter().filter_map(|i| i.tx_bps).sum();
+            let has_rx = ifs.iter().any(|i| i.rx_bps.is_some());
+            let has_tx = ifs.iter().any(|i| i.tx_bps.is_some());
+            (
+                has_rx.then_some(rx as f64),
+                has_tx.then_some(tx as f64),
+            )
+        }
+        _ => (None, None),
+    };
+
+    let free_bytes = crate::ops::rollups::free_disk_bytes(&state.config.data_dir);
+    let _ = crate::ops::rollups::record_rollup_sample_with_free_check(
+        &state.db,
+        free_bytes,
+        node_id,
+        now_ms(),
+        &crate::ops::rollups::RollupInput {
+            cpu_percent: m.cpu_percent.map(f64::from),
+            load1: m.load1,
+            mem_used_percent: m.mem_used_percent,
+            swap_io_bps,
+            disk_worst_percent,
+            net_rx_bps,
+            net_tx_bps,
+        },
+    )
+    .await;
+
+    crate::ops::attention::publish_attention_hint(state, node_id);
+}
+
+fn is_pseudo_fs_type(fs_type: &str) -> bool {
+    let lower = fs_type.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "efivarfs"
+            | "tmpfs"
+            | "devtmpfs"
+            | "proc"
+            | "sysfs"
+            | "cgroup"
+            | "cgroup2"
+            | "squashfs"
+            | "udev"
+            | "overlay"
+            | "autofs"
+            | "devpts"
+            | "fusectl"
+            | "hugetlbfs"
+            | "mqueue"
+            | "pstore"
+            | "rpc_pipefs"
+            | "securityfs"
+            | "tracefs"
+            | "debugfs"
+            | "configfs"
+            | "bpf"
+            | "ramfs"
+            | "nsfs"
+            | "binfmt_misc"
+    ) || lower.starts_with("cgroup")
+}
+
 pub async fn ingest_heartbeat_metrics(
     node_id: &str,
-    m: &astermon_proto::protocol::HeartbeatMetrics,
+    raw_metrics: &astermon_proto::protocol::HeartbeatMetrics,
 ) {
+    let m = clamp_heartbeat_metrics(raw_metrics);
     let now = now_ms();
     let mut ov = serde_json::Map::new();
     if let Some(ref os) = m.os_short {
@@ -464,6 +678,12 @@ pub async fn ingest_heartbeat_metrics(
     if let Some(t) = m.mem_total_kb {
         ov.insert("memTotalKb".into(), json!(t));
     }
+    if let Some(a) = m.mem_available_kb {
+        ov.insert("memAvailableKb".into(), json!(a));
+    }
+    if let Some(cb) = m.mem_cached_buffers_kb {
+        ov.insert("memCachedBuffersKb".into(), json!(cb));
+    }
     if let Some(pct) = m.mem_used_percent {
         ov.insert("memUsedPercent".into(), json!(pct));
     }
@@ -473,17 +693,101 @@ pub async fn ingest_heartbeat_metrics(
     if let Some(su) = m.swap_used_kb {
         ov.insert("swapUsedKb".into(), json!(su));
     }
+    if let Some(si) = m.swap_in_bps {
+        ov.insert("swapInBps".into(), json!(si));
+    }
+    if let Some(so) = m.swap_out_bps {
+        ov.insert("swapOutBps".into(), json!(so));
+    }
+    if let Some(cpu) = m.cpu_percent {
+        ov.insert("cpuPercent".into(), json!(cpu));
+    }
+    if let Some(ref bd) = m.cpu_breakdown {
+        ov.insert("cpuBreakdown".into(), json!(bd));
+    }
+    if let Some(ref per) = m.cpu_per_core {
+        ov.insert("cpuPerCore".into(), json!(per));
+    }
+    if let Some(dr) = m.disk_read_bps {
+        ov.insert("diskReadBps".into(), json!(dr));
+    }
+    if let Some(dw) = m.disk_write_bps {
+        ov.insert("diskWriteBps".into(), json!(dw));
+    }
+    if let Some(ref ifs) = m.net_interfaces {
+        ov.insert("netInterfaces".into(), json!(ifs));
+    }
+    if let Some(bt) = m.boot_time_ts {
+        ov.insert("bootTimeTs".into(), json!(bt));
+    }
+    if let Some(pc) = m.process_count {
+        ov.insert("processCount".into(), json!(pc));
+    }
+    if let Some(zc) = m.zombie_count {
+        ov.insert("zombieCount".into(), json!(zc));
+    }
+    if let Some(ref wl) = m.watchlist_services {
+        ov.insert("watchlistServices".into(), json!(wl));
+    }
+    if let Some(rr) = m.reboot_required {
+        ov.insert("rebootRequired".into(), json!(rr));
+    }
+    if let Some(ref ts) = m.time_sync_status {
+        ov.insert("timeSyncStatus".into(), json!(ts));
+    }
+    if let Some(ref hn) = m.hostname {
+        ov.insert("hostname".into(), json!(hn));
+    }
+    if let Some(ref ip) = m.primary_ip {
+        ov.insert("primaryIp".into(), json!(ip));
+    }
+    if let Some(ref errs) = m.metric_errors {
+        ov.insert("metricErrors".into(), json!(errs));
+    }
     if let Some(ready) = m.self_update_helper_ready {
         ov.insert("selfUpdateHelperReady".into(), json!(ready));
     }
     let ov_val = Value::Object(ov);
 
+    let disk_val = m.mounts.as_ref().map(|mounts| {
+        let filesystems: Vec<Value> = mounts
+            .iter()
+            .filter(|mt| !is_pseudo_fs_type(&mt.fs_type))
+            .map(|mt| {
+                json!({
+                    "mount": mt.mount,
+                    "fsType": mt.fs_type,
+                    "totalBytes": mt.total_bytes,
+                    "usedBytes": mt.used_bytes,
+                    "freeBytes": mt.free_bytes,
+                    "usedPercent": mt.used_percent,
+                    "inodeUsedPercent": mt.inode_used_percent,
+                })
+            })
+            .collect();
+        let max_used = mounts
+            .iter()
+            .filter(|mt| !is_pseudo_fs_type(&mt.fs_type))
+            .map(|mt| mt.used_percent.round() as u64)
+            .max();
+        json!({
+            "filesystems": filesystems,
+            "maxUsedPercent": max_used,
+        })
+    });
+
+    let failed_units_val = m.failed_units.as_ref().map(|units| {
+        let items: Vec<Value> = units
+            .iter()
+            .map(|u| json!({ "name": u.name, "sinceTs": u.since_ts }))
+            .collect();
+        json!({ "units": items })
+    });
+
+    // Bind cpu_percent strictly to real cpu_percent (never synthesized from load1/cores).
     let sample = NodeMetricSample {
         ts: now,
-        cpu_percent: m
-            .load1
-            .zip(m.cores)
-            .map(|(l1, c)| ((l1 / (c.max(1) as f64)) * 100.0).min(100.0)),
+        cpu_percent: m.cpu_percent.map(f64::from),
         load1: m.load1,
         mem_used_percent: m.mem_used_percent,
     };
@@ -492,6 +796,12 @@ pub async fn ingest_heartbeat_metrics(
         let mut guard = cache().lock().await;
         if let Some(existing) = guard.get_mut(node_id) {
             existing.overview = Some(ov_val);
+            if disk_val.is_some() {
+                existing.disk = disk_val;
+            }
+            if failed_units_val.is_some() {
+                existing.failed_units = failed_units_val;
+            }
             existing.cached_at = now;
             existing.online = true;
             existing.last_seen_at = Some(now);
@@ -506,11 +816,11 @@ pub async fn ingest_heartbeat_metrics(
                     last_seen_at: Some(now),
                     cached_at: now,
                     overview: Some(ov_val),
-                    disk: None,
+                    disk: disk_val,
                     services: None,
                     processes: None,
                     ports: None,
-                    failed_units: None,
+                    failed_units: failed_units_val,
                     pm2: None,
                     unavailable_tools: HashMap::new(),
                 },
@@ -604,7 +914,10 @@ pub fn node_summary_from_parts(
 
     let status = if node.online {
         if let Some(last) = node.last_seen_at {
-            if now.saturating_sub(last) > STALE_AFTER_MS {
+            let age = now.saturating_sub(last);
+            if age > OFFLINE_AFTER_MS {
+                "offline".to_string()
+            } else if age > STALE_AFTER_MS {
                 "stale".to_string()
             } else {
                 "online".to_string()
@@ -620,10 +933,17 @@ pub fn node_summary_from_parts(
     let mem_avail_kb = ov
         .and_then(|v| v.get("memAvailableKb"))
         .and_then(Value::as_u64);
+    let mem_cached_buffers_kb = ov
+        .and_then(|v| v.get("memCachedBuffersKb"))
+        .and_then(Value::as_u64);
     let mem_total_bytes = mem_total_kb.map(|kb| kb.saturating_mul(1024));
+    let mem_used_percent = ov.and_then(|v| v.get("memUsedPercent")).and_then(Value::as_f64);
     let mem_used_bytes = match (mem_total_kb, mem_avail_kb) {
         (Some(t), Some(a)) => Some(t.saturating_sub(a).saturating_mul(1024)),
-        _ => None,
+        _ => match (mem_total_bytes, mem_used_percent) {
+            (Some(tb), Some(pct)) => Some(((tb as f64) * (pct / 100.0)).round() as u64),
+            _ => None,
+        },
     };
 
     let swap_total_bytes = ov
@@ -642,16 +962,39 @@ pub fn node_summary_from_parts(
             arr.iter()
                 .filter_map(|item| {
                     let mount = item.get("mount").and_then(Value::as_str)?.to_string();
+                    let fs_type = item
+                        .get("fsType")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    if fs_type.as_deref().is_some_and(is_pseudo_fs_type) {
+                        return None;
+                    }
                     Some(MountSummary {
                         mount,
+                        fs_type,
                         used_bytes: item.get("usedBytes").and_then(Value::as_u64),
                         total_bytes: item.get("totalBytes").and_then(Value::as_u64),
+                        free_bytes: item.get("freeBytes").and_then(Value::as_u64),
                         used_percent: item.get("usedPercent").and_then(Value::as_f64),
+                        inode_used_percent: item.get("inodeUsedPercent").and_then(Value::as_f64),
                     })
                 })
                 .collect::<Vec<_>>()
         })
         .filter(|v| !v.is_empty());
+
+    let worst = mounts.as_ref().and_then(|ms| {
+        ms.iter().max_by(|a, b| {
+            a.used_percent
+                .unwrap_or(-1.0)
+                .total_cmp(&b.used_percent.unwrap_or(-1.0))
+        })
+    });
+    let worst_mount = worst.map(|m| m.mount.clone());
+    let worst_mount_free_bytes = worst.and_then(|m| m.free_bytes);
+    let max_disk_percent = worst
+        .and_then(|m| m.used_percent.map(|p| p.round() as u64))
+        .or_else(|| disk.and_then(|v| v.get("maxUsedPercent")).and_then(Value::as_u64));
 
     let mut failed_names: Vec<String> = failed_units
         .and_then(|v| v.get("units"))
@@ -767,9 +1110,7 @@ pub fn node_summary_from_parts(
         swap_used_bytes,
         swap_total_bytes,
         mounts,
-        max_disk_percent: disk
-            .and_then(|v| v.get("maxUsedPercent"))
-            .and_then(Value::as_u64),
+        max_disk_percent,
         failed_service_count,
         failed_service_names,
         last_seen_at: node.last_seen_at,
@@ -778,6 +1119,52 @@ pub fn node_summary_from_parts(
         cached_at: report.map(|r| r.cached_at),
         mutate_enabled,
         allowed_tools_count,
+        supported_tools: node.supported_tools.clone(),
+        cpu_breakdown: ov
+            .and_then(|v| v.get("cpuBreakdown"))
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        cpu_per_core: ov
+            .and_then(|v| v.get("cpuPerCore"))
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        mem_available_kb: mem_avail_kb,
+        mem_cached_buffers_kb,
+        swap_in_bps: ov.and_then(|v| v.get("swapInBps")).and_then(Value::as_u64),
+        swap_out_bps: ov.and_then(|v| v.get("swapOutBps")).and_then(Value::as_u64),
+        worst_mount,
+        worst_mount_free_bytes,
+        disk_read_bps: ov.and_then(|v| v.get("diskReadBps")).and_then(Value::as_u64),
+        disk_write_bps: ov.and_then(|v| v.get("diskWriteBps")).and_then(Value::as_u64),
+        net_interfaces: ov
+            .and_then(|v| v.get("netInterfaces"))
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        boot_time_ts: ov.and_then(|v| v.get("bootTimeTs")).and_then(Value::as_i64),
+        process_count: ov
+            .and_then(|v| v.get("processCount"))
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok()),
+        zombie_count: ov
+            .and_then(|v| v.get("zombieCount"))
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok()),
+        watchlist_services: ov
+            .and_then(|v| v.get("watchlistServices"))
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        reboot_required: ov.and_then(|v| v.get("rebootRequired")).and_then(Value::as_bool),
+        time_sync_status: ov
+            .and_then(|v| v.get("timeSyncStatus"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        hostname: ov
+            .and_then(|v| v.get("hostname"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        primary_ip: ov
+            .and_then(|v| v.get("primaryIp"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        metric_errors: ov
+            .and_then(|v| v.get("metricErrors"))
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
         history,
     }
 }
@@ -923,5 +1310,101 @@ mod tests {
         assert_eq!(summary.arch, None);
         assert_eq!(summary.swap_total_bytes, None);
         assert_eq!(summary.swap_used_bytes, None);
+    }
+
+    #[test]
+    fn clamp_heartbeat_enforces_bounds_and_string_limits() {
+        let long_str = "a".repeat(400);
+        let mut mounts = Vec::new();
+        for i in 0..80 {
+            mounts.push(astermon_proto::protocol::MountMetric {
+                mount: format!("/mnt/{i}/{long_str}"),
+                fs_type: "ext4".into(),
+                total_bytes: 1000,
+                used_bytes: 500,
+                free_bytes: 500,
+                used_percent: 50.0,
+                inode_used_percent: None,
+            });
+        }
+        let hb = astermon_proto::protocol::HeartbeatMetrics {
+            os_short: Some(long_str),
+            cpu_per_core: Some(vec![10.0; 300]),
+            mounts: Some(mounts),
+            ..Default::default()
+        };
+        let clamped = clamp_heartbeat_metrics(&hb);
+        assert_eq!(clamped.os_short.as_ref().unwrap().len(), MAX_STRING_BYTES);
+        assert_eq!(clamped.cpu_per_core.as_ref().unwrap().len(), MAX_CPU_CORES);
+        let cm = clamped.mounts.as_ref().unwrap();
+        assert_eq!(cm.len(), MAX_MOUNTS);
+        assert_eq!(cm[0].mount.len(), MAX_STRING_BYTES);
+    }
+
+    #[tokio::test]
+    async fn ingest_heartbeat_does_not_synthesize_cpu_from_load_and_selects_worst_real_mount() {
+        let nid = "node_phase1_test";
+        let hb = astermon_proto::protocol::HeartbeatMetrics {
+            cores: Some(4),
+            load1: Some(2.0),
+            cpu_percent: None,
+            mounts: Some(vec![
+                astermon_proto::protocol::MountMetric {
+                    mount: "/boot".into(),
+                    fs_type: "ext4".into(),
+                    total_bytes: 1000,
+                    used_bytes: 200,
+                    free_bytes: 800,
+                    used_percent: 20.0,
+                    inode_used_percent: None,
+                },
+                astermon_proto::protocol::MountMetric {
+                    mount: "/".into(),
+                    fs_type: "ext4".into(),
+                    total_bytes: 1000,
+                    used_bytes: 910,
+                    free_bytes: 90,
+                    used_percent: 91.0,
+                    inode_used_percent: None,
+                },
+                astermon_proto::protocol::MountMetric {
+                    mount: "/run".into(),
+                    fs_type: "tmpfs".into(),
+                    total_bytes: 1000,
+                    used_bytes: 990,
+                    free_bytes: 10,
+                    used_percent: 99.0,
+                    inode_used_percent: None,
+                },
+            ]),
+            ..Default::default()
+        };
+        ingest_heartbeat_metrics(nid, &hb).await;
+        let ring = get_node_ring_samples(nid).await;
+        assert!(ring.last().unwrap().cpu_percent.is_none());
+
+        let node = nodes::NodeSummary {
+            id: nid.into(),
+            label: "test-node".into(),
+            status: "online".into(),
+            online: true,
+            is_local: false,
+            local_mutate_enabled: false,
+            agent_version: "0.12.0".into(),
+            supported_tools: vec![],
+            last_seen_at: Some(1_000_000),
+            created_at: 900_000,
+            revoked_at: None,
+        };
+        let report = cache().lock().await.get(nid).cloned();
+        let stale_summary =
+            node_summary_from_parts(&node, report.as_ref(), None, None, ring.clone(), 1_050_000);
+        assert_eq!(stale_summary.status, "stale");
+        assert_eq!(stale_summary.worst_mount.as_deref(), Some("/"));
+        assert_eq!(stale_summary.max_disk_percent, Some(91));
+
+        let offline_summary =
+            node_summary_from_parts(&node, report.as_ref(), None, None, ring, 1_100_000);
+        assert_eq!(offline_summary.status, "offline");
     }
 }
