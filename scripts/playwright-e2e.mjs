@@ -38,7 +38,9 @@ async function main() {
       console.log(`[e2e] PASS ${name} (${Date.now() - t0}ms)`);
     } catch (err) {
       failed += 1;
-      console.error(`[e2e] FAIL ${name} (${Date.now() - t0}ms): ${err?.message || err}`);
+      const msg = String(err?.message || err);
+      console.error(`[e2e] FAIL ${name} (${Date.now() - t0}ms): ${msg}`);
+      console.log(`::error::[${name}] ${msg.replace(/\n/g, " | ").slice(0, 800)}`);
     }
   }
 
