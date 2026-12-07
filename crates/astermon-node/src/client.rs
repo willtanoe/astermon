@@ -253,7 +253,7 @@ async fn run_single_session(
         tokio::select! {
             _ = hb.tick() => {
                 let metrics = collector.collect_heartbeat_metrics(&policy.status_services_list());
-                let ping = NodeInbound::Heartbeat { ts: Some(now_ms()), metrics: Some(metrics) };
+                let ping = NodeInbound::Heartbeat { ts: Some(now_ms()), metrics: Some(Box::new(metrics)) };
                 if let Err(e) = send_json(&mut ws, &ping).await {
                     return SessionOutcome::Disconnected(format!("heartbeat send failed: {e}"));
                 }

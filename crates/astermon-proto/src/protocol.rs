@@ -33,7 +33,7 @@ pub enum NodeInbound {
         #[serde(default)]
         ts: Option<i64>,
         #[serde(default)]
-        metrics: Option<HeartbeatMetrics>,
+        metrics: Option<Box<HeartbeatMetrics>>,
     },
     Result {
         action_id: String,
@@ -554,7 +554,7 @@ mod tests {
         };
         let new_frame = NodeInbound::Heartbeat {
             ts: Some(1_733_500_015_000),
-            metrics: Some(new_metrics),
+            metrics: Some(Box::new(new_metrics)),
         };
         let new_json = serde_json::to_string(&new_frame).unwrap();
         let old_parsed: V0111NodeInbound = serde_json::from_str(&new_json).unwrap();
