@@ -17,14 +17,15 @@
 set -eu
 
 REPO_SLUG="willtanoe/astermon"
-DEFAULT_DATA_DIR="/var/lib/astermon"
-CONFIG_DIR="/etc/astermon"
-ENV_FILE="/etc/astermon/astermon.env"
-BIN_PATH="/usr/local/bin/astermon"
-LIB_DIR="/usr/local/lib/astermon"
-UNIT_DIR="/etc/systemd/system"
-RUNTIME_DIR="/run/astermon"
-MAIN_DROPIN_DIR="/etc/systemd/system/astermon.service.d"
+DEFAULT_DATA_DIR="${ASTERMON_DEFAULT_DATA_DIR:-/var/lib/astermon}"
+CONFIG_DIR="${ASTERMON_CONFIG_DIR:-/etc/astermon}"
+ENV_FILE="${ASTERMON_ENV_FILE:-$CONFIG_DIR/astermon.env}"
+BIN_PATH="${ASTERMON_BIN_PATH:-/usr/local/bin/astermon}"
+LIB_DIR="${ASTERMON_LIB_DIR:-/usr/local/lib/astermon}"
+UNIT_DIR="${ASTERMON_UNIT_DIR:-/etc/systemd/system}"
+RUNTIME_DIR="${ASTERMON_RUNTIME_DIR:-/run/astermon}"
+MAIN_DROPIN_DIR="${ASTERMON_MAIN_DROPIN_DIR:-$UNIT_DIR/astermon.service.d}"
+SYSTEMD_RUN_DIR="${ASTERMON_SYSTEMD_RUN_DIR:-/run/systemd/system}"
 UNITS="astermon.service astermon-backup.timer astermon-backup.service"
 
 ASTERMON_PURGE=${ASTERMON_PURGE:-0}
@@ -161,7 +162,7 @@ run() {
 }
 
 have_systemd() {
-    command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]
+    command -v systemctl >/dev/null 2>&1 && [ -d "$SYSTEMD_RUN_DIR" ]
 }
 
 config_value() {
@@ -243,7 +244,6 @@ if [ "$PURGE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "$ASSUME_YES" -eq 0 ]; then
     printf '\n[astermon] WARNING: --purge permanently deletes configuration and user data:\n' >&2
     printf '         %s\n' "$CONFIG_DIR" >&2
     printf '         %s\n' "$DATA_DIR" >&2
-    printf '         %s\n' "$STORAGE_DIR" >&2
     printf '         There is no undo unless you have a backup.\n\n' >&2
     printf 'Type PURGE to continue: ' >&2
     _confirm=""
