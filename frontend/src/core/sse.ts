@@ -54,6 +54,7 @@ const KNOWN_EVENTS = [
   "ops.fleet",
   "ops.node",
   "ops.rollout",
+  "ops.release",
   "package.changed",
   "package.catalog",
   "ai.delta",
