@@ -195,6 +195,43 @@ if ! ./scripts/changelog-section.sh "$VERSION" >/dev/null 2>&1; then
   exit 1
 fi
 
+verify_release_node_tarball() {
+  local pkg_ver="$1"
+  local arch target pkg tmp_rel_verify
+  arch="$(uname -m)"
+  case "$arch" in
+    x86_64|aarch64) ;;
+    *)
+      echo "ERROR: unsupported architecture '$arch' for node tarball verification" >&2
+      exit 1
+      ;;
+  esac
+  target="${arch}-unknown-linux-musl"
+  export PATH="$HOME/.cargo/bin:$PATH"
+  if ! rustup target list --installed | grep -qx "$target"; then
+    rustup target add "$target"
+  fi
+  cargo build --release --locked -p astermon
+  cargo build --release --locked --target "$target" -p astermon-node
+
+  tmp_rel_verify=$(mktemp -d "${TMPDIR:-/tmp}/astermon-release-verify.XXXXXX")
+  trap 'rm -rf "$tmp_rel_verify"' RETURN
+  pkg="astermon-node-${pkg_ver}-linux-${arch}"
+  bash scripts/package-node-tarball.sh \
+    --node-bin "target/${target}/release/astermon-node" \
+    --arch "$arch" \
+    --out-dir "$tmp_rel_verify" \
+    --version "$pkg_ver"
+  (cd "$tmp_rel_verify" && sha256sum "${pkg}.tar.gz" > SHA256SUMS)
+  bash scripts/verify-install-node.sh \
+    --hub-bin ./target/release/astermon \
+    --tarball "$tmp_rel_verify/${pkg}.tar.gz" \
+    --sha256sums "$tmp_rel_verify/SHA256SUMS" \
+    --port 18799
+  rm -rf "$tmp_rel_verify"
+  trap - RETURN
+}
+
 echo "Preconditions OK: ${CURRENT_VERSION} -> ${VERSION} on main (${HEAD_SHA:0:7}) (CHANGELOG.md verified)"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
@@ -208,9 +245,11 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   - docs/NODE-DEPLOY.md, docs/DEPLOY-HUB.md
 [dry-run] Would run ./scripts/generate-third-party-licenses.sh
 [dry-run] Would run bash scripts/pre-push-check.sh
+[dry-run] Would build, package, and verify node tarball for ${CURRENT_VERSION}
 [dry-run] Would commit "release: ${TAG}" and create annotated tag "${TAG}"
 [dry-run] Would print: git push origin main ${TAG}
 EOF
+  verify_release_node_tarball "$CURRENT_VERSION"
   exit 0
 fi
 
@@ -252,6 +291,7 @@ fi
 
 ./scripts/generate-third-party-licenses.sh
 bash scripts/pre-push-check.sh
+verify_release_node_tarball "$VERSION"
 
 git add -A
 git commit -m "release: ${TAG}"

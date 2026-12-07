@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+
+on_err() {
+  local rc=$?
+  if [[ $- == *e* ]]; then
+    echo "ERROR: verify-install-node.sh failed at line $LINENO (exit=$rc): $BASH_COMMAND" >&2
+  fi
+}
+trap on_err ERR
 
 HUB_BIN="./target/release/astermon"
 TARBALL=""
@@ -48,10 +56,71 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$TARBALL" || ! -f "$TARBALL" ]]; then
-  echo "ERROR: --tarball is required and must exist" >&2
+  echo "ERROR: --tarball is required and must exist (got '$TARBALL')" >&2
   exit 2
 fi
-test -x "$HUB_BIN"
+if [[ ! -x "$HUB_BIN" ]]; then
+  echo "ERROR: --hub-bin is not executable: '$HUB_BIN'" >&2
+  exit 2
+fi
+
+fail_assert() {
+  echo "ASSERTION FAILED: $1 (expected: $2, observed: $3)" >&2
+  exit 1
+}
+
+assert_eq() {
+  local desc="$1" expected="$2" actual="$3"
+  if [[ "$actual" != "$expected" ]]; then
+    fail_assert "$desc" "'$expected'" "'$actual'"
+  fi
+}
+
+assert_ne() {
+  local desc="$1" not_expected="$2" actual="$3"
+  if [[ "$actual" == "$not_expected" ]]; then
+    fail_assert "$desc" "not '$not_expected'" "'$actual'"
+  fi
+}
+
+assert_file() {
+  local desc="$1" path="$2"
+  if [[ ! -f "$path" ]]; then
+    local listing=""
+    listing=$(ls -la "$(dirname -- "$path")" 2>&1 || true)
+    fail_assert "$desc" "regular file at $path" "missing (dir listing: $listing)"
+  fi
+}
+
+assert_exec() {
+  local desc="$1" path="$2"
+  if [[ ! -x "$path" ]]; then
+    local listing=""
+    listing=$(ls -la "$(dirname -- "$path")" 2>&1 || true)
+    fail_assert "$desc" "executable file at $path" "missing or not executable (dir listing: $listing)"
+  fi
+}
+
+assert_not_exists() {
+  local desc="$1" path="$2"
+  if [[ -e "$path" ]]; then
+    fail_assert "$desc" "path not to exist ($path)" "exists ($(ls -ld "$path" 2>&1 || true))"
+  fi
+}
+
+assert_grep() {
+  local desc="$1" pattern="$2" file="$3"
+  if ! grep -qE -- "$pattern" "$file"; then
+    fail_assert "$desc" "match /$pattern/ in $file" "$(cat "$file" 2>&1 || echo '<unreadable>')"
+  fi
+}
+
+assert_str_grep() {
+  local desc="$1" pattern="$2" text="$3"
+  if ! printf '%s\n' "$text" | grep -qE -- "$pattern"; then
+    fail_assert "$desc" "output matching /$pattern/" "$text"
+  fi
+}
 
 run_as_root() {
   if [[ $EUID -eq 0 ]]; then
@@ -141,9 +210,15 @@ if [[ -z "$SHA256SUMS" ]]; then
   (cd "$(dirname -- "$TARBALL")" && sha256sum "$tb_base") > "$SHA256SUMS"
 fi
 want_sha=$(grep -E "[[:space:]]\*?${tb_base//./\\.}$" "$SHA256SUMS" | awk '{print $1; exit}')
-test -n "$want_sha"
+assert_ne "checksum entry for $tb_base in $SHA256SUMS" "" "$want_sha"
 
-printf '%s\n' "$tok" | run_as_root bash deploy/install-node.sh \
+INSTALL_SCRIPT="$work/install-node.sh"
+if ! tar -xzf "$TARBALL" -O --wildcards '*/install-node.sh' > "$INSTALL_SCRIPT" || [[ ! -s "$INSTALL_SCRIPT" ]]; then
+  fail_assert "extract install-node.sh from tarball $TARBALL" "non-empty */install-node.sh" "$(tar -tzf "$TARBALL" 2>&1 || true)"
+fi
+chmod 0755 "$INSTALL_SCRIPT"
+
+printf '%s\n' "$tok" | run_as_root bash "$INSTALL_SCRIPT" \
   --hub-url "http://127.0.0.1:${PORT}" \
   --tarball "$TARBALL" \
   --sha256 "$want_sha" \
@@ -156,16 +231,16 @@ printf '%s\n' "$tok" | run_as_root bash deploy/install-node.sh \
   --unit-dir "$work/unit"
 
 "$work/opt/astermon-node" --version
-test -f "$work/etc/policy.toml"
-test -f "$work/var/identity.json"
-test -f "$work/unit/astermon-node.service"
-test ! -f "$work/opt/apply-node-update.sh"
-test ! -f "$work/unit/astermon-node-update.path"
-test ! -f "$work/unit/astermon-node-update.service"
+assert_file "policy.toml created on initial install" "$work/etc/policy.toml"
+assert_file "identity.json created on initial install" "$work/var/identity.json"
+assert_file "astermon-node.service created on initial install" "$work/unit/astermon-node.service"
+assert_not_exists "apply-node-update.sh absent without --enable-self-update" "$work/opt/apply-node-update.sh"
+assert_not_exists "astermon-node-update.path absent without --enable-self-update" "$work/unit/astermon-node-update.path"
+assert_not_exists "astermon-node-update.service absent without --enable-self-update" "$work/unit/astermon-node-update.service"
 
 # Enable self-update on the already-enrolled node without --token or --hub-url
 id_sha_before=$(sha256sum "$work/var/identity.json" | awk '{print $1}')
-run_as_root bash deploy/install-node.sh \
+run_as_root bash "$INSTALL_SCRIPT" \
   --enable-self-update-only \
   --tarball "$TARBALL" \
   --sha256 "$want_sha" \
@@ -176,17 +251,17 @@ run_as_root bash deploy/install-node.sh \
   --state-dir "$work/var" \
   --unit-dir "$work/unit"
 id_sha_after=$(sha256sum "$work/var/identity.json" | awk '{print $1}')
-test "$id_sha_before" = "$id_sha_after"
-test -x "$work/opt/apply-node-update.sh"
-test -f "$work/unit/astermon-node-update.path"
-test -f "$work/unit/astermon-node-update.service"
-grep -qE '^[[:space:]]*allow_self_update[[:space:]]*=[[:space:]]*true$' "$work/etc/policy.toml"
-grep -q 'NoNewPrivileges=yes' "$work/unit/astermon-node-update.service"
-grep -q 'ProtectSystem=strict' "$work/unit/astermon-node-update.service"
-grep -q 'IPAddressDeny=any' "$work/unit/astermon-node-update.service"
+assert_eq "identity.json preserved after --enable-self-update-only" "$id_sha_before" "$id_sha_after"
+assert_exec "apply-node-update.sh installed and executable" "$work/opt/apply-node-update.sh"
+assert_file "astermon-node-update.path installed" "$work/unit/astermon-node-update.path"
+assert_file "astermon-node-update.service installed" "$work/unit/astermon-node-update.service"
+assert_grep "allow_self_update = true in policy.toml" '^[[:space:]]*allow_self_update[[:space:]]*=[[:space:]]*true$' "$work/etc/policy.toml"
+assert_grep "NoNewPrivileges=yes in update service" 'NoNewPrivileges=yes' "$work/unit/astermon-node-update.service"
+assert_grep "ProtectSystem=strict in update service" 'ProtectSystem=strict' "$work/unit/astermon-node-update.service"
+assert_grep "IPAddressDeny=any in update service" 'IPAddressDeny=any' "$work/unit/astermon-node-update.service"
 
 # Idempotent second run on an already-enabled node
-run_as_root bash deploy/install-node.sh \
+run_as_root bash "$INSTALL_SCRIPT" \
   --enable-self-update-only \
   --tarball "$TARBALL" \
   --sha256 "$want_sha" \
@@ -197,14 +272,23 @@ run_as_root bash deploy/install-node.sh \
   --state-dir "$work/var" \
   --unit-dir "$work/unit"
 id_sha_third=$(sha256sum "$work/var/identity.json" | awk '{print $1}')
-test "$id_sha_before" = "$id_sha_third"
-test "$(grep -cE '^[[:space:]]*allow_self_update[[:space:]]*=' "$work/etc/policy.toml")" -eq 1
+assert_eq "identity.json preserved on idempotent --enable-self-update-only" "$id_sha_before" "$id_sha_third"
+allow_self_update_count=$(grep -cE '^[[:space:]]*allow_self_update[[:space:]]*=' "$work/etc/policy.toml")
+assert_eq "single allow_self_update entry in policy.toml" "1" "$allow_self_update_count"
 
 # Upgrade mode (--upgrade-only) with fake systemctl harness
 mkdir -p "$work/fake-bin"
 cat > "$work/fake-bin/systemctl" <<'FAKECTL'
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+
+on_err() {
+  local rc=$?
+  if [[ $- == *e* ]]; then
+    echo "ERROR: verify-install-node.sh failed at line $LINENO (exit=$rc): $BASH_COMMAND" >&2
+  fi
+}
+trap on_err ERR
 log_file="${FAKE_SYSTEMCTL_LOG:?}"
 printf '%s\n' "$*" >> "$log_file"
 if [[ "${1:-}" == "is-active" && "${FAKE_SYSTEMCTL_FAIL_ACTIVE:-0}" == "1" ]]; then
@@ -220,7 +304,7 @@ bin_sha_before=$(sha256sum "$work/opt/astermon-node" | awk '{print $1}')
 
 # First --upgrade-only run (must preserve identity.json and policy.toml, create .prev, restart and check active)
 run_as_root env PATH="$work/fake-bin:$PATH" FAKE_SYSTEMCTL_LOG="$work/fake-systemctl.log" \
-  bash deploy/install-node.sh \
+  bash "$INSTALL_SCRIPT" \
   --upgrade-only \
   --tarball "$TARBALL" \
   --sha256 "$want_sha" \
@@ -230,16 +314,16 @@ run_as_root env PATH="$work/fake-bin:$PATH" FAKE_SYSTEMCTL_LOG="$work/fake-syste
   --state-dir "$work/var" \
   --unit-dir "$work/unit"
 
-test "$(sha256sum "$work/var/identity.json" | awk '{print $1}')" = "$id_sha_before"
-test "$(sha256sum "$work/etc/policy.toml" | awk '{print $1}')" = "$policy_sha_before"
-test -x "$work/opt/astermon-node.prev"
-test "$(sha256sum "$work/opt/astermon-node.prev" | awk '{print $1}')" = "$bin_sha_before"
-grep -q 'restart astermon-node.service' "$work/fake-systemctl.log"
-grep -q 'is-active --quiet astermon-node.service' "$work/fake-systemctl.log"
+assert_eq "identity.json preserved after --upgrade-only" "$id_sha_before" "$(sha256sum "$work/var/identity.json" | awk '{print $1}')"
+assert_eq "policy.toml preserved after --upgrade-only" "$policy_sha_before" "$(sha256sum "$work/etc/policy.toml" | awk '{print $1}')"
+assert_exec "astermon-node.prev backup created" "$work/opt/astermon-node.prev"
+assert_eq "astermon-node.prev matches previous binary" "$bin_sha_before" "$(sha256sum "$work/opt/astermon-node.prev" | awk '{print $1}')"
+assert_grep "systemctl restarted astermon-node.service" 'restart astermon-node.service' "$work/fake-systemctl.log"
+assert_grep "systemctl checked is-active astermon-node.service" 'is-active --quiet astermon-node.service' "$work/fake-systemctl.log"
 
 # Second --upgrade-only run (idempotent)
 run_as_root env PATH="$work/fake-bin:$PATH" FAKE_SYSTEMCTL_LOG="$work/fake-systemctl.log" \
-  bash deploy/install-node.sh \
+  bash "$INSTALL_SCRIPT" \
   --upgrade-only \
   --tarball "$TARBALL" \
   --sha256 "$want_sha" \
@@ -248,8 +332,8 @@ run_as_root env PATH="$work/fake-bin:$PATH" FAKE_SYSTEMCTL_LOG="$work/fake-syste
   --config-dir "$work/etc" \
   --state-dir "$work/var" \
   --unit-dir "$work/unit"
-test "$(sha256sum "$work/var/identity.json" | awk '{print $1}')" = "$id_sha_before"
-test "$(sha256sum "$work/etc/policy.toml" | awk '{print $1}')" = "$policy_sha_before"
+assert_eq "identity.json preserved on idempotent --upgrade-only" "$id_sha_before" "$(sha256sum "$work/var/identity.json" | awk '{print $1}')"
+assert_eq "policy.toml preserved on idempotent --upgrade-only" "$policy_sha_before" "$(sha256sum "$work/etc/policy.toml" | awk '{print $1}')"
 
 # Simulated failure in --upgrade-only -> automatic rollback from .prev
 printf '#!/bin/sh\necho "previous-fake-node"\n' > "$work/prev-marker"
@@ -259,7 +343,7 @@ prev_marker_sha=$(sha256sum "$work/opt/astermon-node" | awk '{print $1}')
 : > "$work/fake-systemctl.log"
 set +e
 rb_err=$(run_as_root env PATH="$work/fake-bin:$PATH" FAKE_SYSTEMCTL_LOG="$work/fake-systemctl.log" FAKE_SYSTEMCTL_FAIL_ACTIVE=1 \
-  bash deploy/install-node.sh \
+  bash "$INSTALL_SCRIPT" \
   --upgrade-only \
   --tarball "$TARBALL" \
   --sha256 "$want_sha" \
@@ -270,13 +354,13 @@ rb_err=$(run_as_root env PATH="$work/fake-bin:$PATH" FAKE_SYSTEMCTL_LOG="$work/f
   --unit-dir "$work/unit" 2>&1)
 rb_rc=$?
 set -e
-test "$rb_rc" -ne 0
-printf '%s\n' "$rb_err" | grep -q 'rolling back'
-test "$(sha256sum "$work/opt/astermon-node" | awk '{print $1}')" = "$prev_marker_sha"
+assert_ne "--upgrade-only must fail when systemctl is-active fails" "0" "$rb_rc"
+assert_str_grep "--upgrade-only rollback message" 'rolling back' "$rb_err"
+assert_eq "astermon-node rolled back to previous binary" "$prev_marker_sha" "$(sha256sum "$work/opt/astermon-node" | awk '{print $1}')"
 # Restore real binary for remaining checks
 run_as_root cp "$work/opt/astermon-node.prev" "$work/opt/astermon-node" 2>/dev/null || true
-test "$(sha256sum "$work/var/identity.json" | awk '{print $1}')" = "$id_sha_before"
-test "$(sha256sum "$work/etc/policy.toml" | awk '{print $1}')" = "$policy_sha_before"
+assert_eq "identity.json preserved after rollback" "$id_sha_before" "$(sha256sum "$work/var/identity.json" | awk '{print $1}')"
+assert_eq "policy.toml preserved after rollback" "$policy_sha_before" "$(sha256sum "$work/etc/policy.toml" | awk '{print $1}')"
 
 # Negative control: flip one byte of the tarball, verify against original SHA256SUMS
 nodes_before=$(curl -fsS -b "$work/ck" "http://127.0.0.1:${PORT}/api/ops/nodes" | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("items", [])))')
@@ -293,7 +377,7 @@ p.write_bytes(bytes(data))
 PY
 
 set +e
-bad_err=$(printf '%s\n' "$tok" | run_as_root bash deploy/install-node.sh \
+bad_err=$(printf '%s\n' "$tok" | run_as_root bash "$INSTALL_SCRIPT" \
   --hub-url "http://127.0.0.1:${PORT}" \
   --tarball "$work/tampered/$tb_base" \
   --token-stdin \
@@ -308,20 +392,14 @@ set -e
 
 echo "tampered_exit_code=$bad_rc"
 echo "tampered_output: $bad_err"
-if [[ "$bad_rc" -eq 0 ]]; then
-  echo "ERROR: install-node.sh must fail on tampered tarball" >&2
-  exit 1
-fi
-if ! printf '%s\n' "$bad_err" | grep -Eq 'Checksum verification failed for .* \(expected .*, got .*\)'; then
-  echo "ERROR: unexpected tampered tarball error message: $bad_err" >&2
-  exit 1
-fi
-test ! -e "$work/bad-opt"
-test ! -e "$work/bad-etc"
-test ! -e "$work/bad-var"
-test ! -e "$work/bad-unit"
+assert_ne "tampered tarball exit code" "0" "$bad_rc"
+assert_str_grep "tampered tarball checksum message" 'Checksum verification failed for .* \(expected .*, got .*\)' "$bad_err"
+assert_not_exists "bad-opt not created on tampered tarball" "$work/bad-opt"
+assert_not_exists "bad-etc not created on tampered tarball" "$work/bad-etc"
+assert_not_exists "bad-var not created on tampered tarball" "$work/bad-var"
+assert_not_exists "bad-unit not created on tampered tarball" "$work/bad-unit"
 nodes_after=$(curl -fsS -b "$work/ck" "http://127.0.0.1:${PORT}/api/ops/nodes" | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("items", [])))')
-test "$nodes_before" = "$nodes_after"
+assert_eq "hub nodes count unchanged after tampered tarball" "$nodes_before" "$nodes_after"
 echo "hub_nodes_unchanged: before=$nodes_before after=$nodes_after"
 
 tok_fp=$(curl -fsS -b "$work/ck" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
@@ -329,7 +407,7 @@ tok_fp=$(curl -fsS -b "$work/ck" -H "X-CSRF-Token: $csrf" -H 'Content-Type: appl
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
 wrong_fp="sha256:0000000000000000000000000000000000000000000000000000000000000000"
 set +e
-fp_err=$(printf '%s\n' "$tok_fp" | run_as_root bash deploy/install-node.sh \
+fp_err=$(printf '%s\n' "$tok_fp" | run_as_root bash "$INSTALL_SCRIPT" \
   --hub-url "http://127.0.0.1:${PORT}" \
   --tarball "$TARBALL" \
   --sha256 "$want_sha" \
@@ -344,22 +422,16 @@ fp_err=$(printf '%s\n' "$tok_fp" | run_as_root bash deploy/install-node.sh \
 fp_rc=$?
 set -e
 echo "bad_fingerprint_exit_code=$fp_rc"
-if [[ "$fp_rc" -eq 0 ]]; then
-  echo "ERROR: install-node.sh must fail on mismatched --hub-fingerprint" >&2
-  exit 1
-fi
-if ! printf '%s\n' "$fp_err" | grep -q 'fingerprint mismatch'; then
-  echo "ERROR: unexpected fingerprint mismatch output: $fp_err" >&2
-  exit 1
-fi
-test ! -e "$work/fp-opt"
-test ! -e "$work/fp-etc"
-test ! -e "$work/fp-var"
-test ! -e "$work/fp-unit"
+assert_ne "mismatched --hub-fingerprint exit code" "0" "$fp_rc"
+assert_str_grep "mismatched --hub-fingerprint message" 'fingerprint mismatch' "$fp_err"
+assert_not_exists "fp-opt not created on mismatched fingerprint" "$work/fp-opt"
+assert_not_exists "fp-etc not created on mismatched fingerprint" "$work/fp-etc"
+assert_not_exists "fp-var not created on mismatched fingerprint" "$work/fp-var"
+assert_not_exists "fp-unit not created on mismatched fingerprint" "$work/fp-unit"
 
 # Negative control: tampered tarball in --upgrade-only must fail with exact checksum message
 set +e
-up_tamper=$(run_as_root bash deploy/install-node.sh \
+up_tamper=$(run_as_root bash "$INSTALL_SCRIPT" \
   --upgrade-only \
   --tarball "$work/tampered/$tb_base" \
   --skip-service \
@@ -370,7 +442,7 @@ up_tamper=$(run_as_root bash deploy/install-node.sh \
   --unit-dir "$work/unit" 2>&1)
 up_tamper_rc=$?
 set -e
-test "$up_tamper_rc" -ne 0
-printf '%s\n' "$up_tamper" | grep -Eq 'Checksum verification failed for .* \(expected .*, got .*\)'
+assert_ne "--upgrade-only tampered tarball exit code" "0" "$up_tamper_rc"
+assert_str_grep "--upgrade-only tampered tarball checksum message" 'Checksum verification failed for .* \(expected .*, got .*\)' "$up_tamper"
 
 echo "install-node.sh verified on $tb_base + --enable-self-update-only + --upgrade-only + tampered 1-byte + mismatched fingerprint failure paths"
