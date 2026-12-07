@@ -28,6 +28,14 @@ export async function runAuditSuite() {
     );
 
     await resizeWindowAndSettle(".ops-workspace", { left: 24, top: 24, width: 750, height: 360 });
+    await waitForNamedState(
+      "audit workspace overflows at 750x360",
+      () => {
+        const ws = document.querySelector(".ops-workspace");
+        return Boolean(ws && ws.scrollHeight > ws.clientHeight);
+      },
+      { containerSelector: ".ops-workspace", timeoutMs: 5000 },
+    );
     const auditInitial = await page.evaluate(() => {
       const ws = document.querySelector(".ops-workspace");
       const cs = ws ? getComputedStyle(ws) : null;
