@@ -399,6 +399,7 @@ export async function runSuite(suiteName, opts, testFn) {
       tmp,
       dataDir,
       dbPath,
+      policyPath,
       baseUrl,
       loginCookie,
       csrf,
