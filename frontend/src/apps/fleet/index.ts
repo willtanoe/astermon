@@ -905,7 +905,7 @@ class FleetView {
             class: "btn btn-sm",
             onClick: (e: Event) => {
               e.stopPropagation();
-              this.openApp("controlpanel", { section: "updates" });
+              this.openApp("fleet", { tab: "updates" });
             },
           },
           "Updates",

@@ -205,10 +205,8 @@ function tabDescription(tabId: string, isAdmin: boolean): string {
       return isAdmin
         ? "System health, host resources and database"
         : "System status and basic server information (read-only)";
-    case "updates":
-      return isAdmin
-        ? "Hub release status, node self-updates, compatibility checks and canary rollout"
-        : "Hub release and node update status (read-only)";
+    case "logs":
+      return "Hub service logs and diagnostics";
     case "settings":
       return "Server-wide preferences and read-only configuration";
     default:

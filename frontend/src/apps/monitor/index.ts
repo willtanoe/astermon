@@ -87,6 +87,7 @@ class MonitorApp {
   private fleetSummaries: FleetNodeSummary[] = [];
   private fleetFetchedAt = 0;
   private fleetError: string | null = null;
+  private updatesCleanup: (() => void) | null = null;
   private scope: GlobalScope = getScope();
   private localScopeOverride = false;
   private readonly scopeSelect: HTMLSelectElement;
@@ -172,6 +173,8 @@ class MonitorApp {
 
     this.lc.add(() => {
       this.disposed = true;
+      this.updatesCleanup?.();
+      this.updatesCleanup = null;
       this.unsubMonitor?.();
       this.unsubMonitor = null;
       this.monitorController?.abort();
@@ -681,6 +684,8 @@ class MonitorApp {
     this.disksHost.classList.add("hidden");
     this.componentsHost.classList.add("hidden");
     clear(this.fleetHost);
+    this.updatesCleanup?.();
+    this.updatesCleanup = null;
     clear(this.bannerHost);
 
     if (this.fleetError && this.fleetSummaries.length === 0) {
@@ -956,7 +961,7 @@ class MonitorApp {
     // Node Updates section
     const updSection = h("section", { class: "mon-section" }, h("h3", { class: "mon-section-title" }, "Node Updates"));
     const updHost = h("div", {});
-    renderUpdatesTab({ ctx: this.ctx, host: updHost, actions: h("div", {}) });
+    this.updatesCleanup = renderUpdatesTab({ ctx: this.ctx, host: updHost, actions: h("div", {}) });
     updSection.appendChild(updHost);
     this.fleetHost.appendChild(updSection);
   }
