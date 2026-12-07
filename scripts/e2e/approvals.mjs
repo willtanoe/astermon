@@ -7,6 +7,8 @@ export async function runApprovalsSuite() {
     openApp,
     seedDb,
     waitForNamedState,
+    resizeWindowAndSettle,
+    wheelOverContainer,
   }) => {
     seedDb([
       "now = int(time.time() * 1000)",
@@ -29,30 +31,13 @@ export async function runApprovalsSuite() {
     );
 
     for (const [w, h] of [[800, 560], [1440, 900]]) {
-      await page.evaluate(([vw, vh]) => {
-        const apps = document.querySelectorAll(".ops-approvals-app");
-        const last = apps[apps.length - 1];
-        const win = last?.closest(".window");
-        if (win instanceof HTMLElement) {
-          win.style.left = "0px";
-          win.style.top = "0px";
-          win.style.width = `${vw}px`;
-          win.style.height = `${vh}px`;
-          win.style.zIndex = "9999";
-        }
-        const cards = last?.querySelector(".ops-cards");
-        if (cards) cards.scrollTop = 0;
-      }, [w, h]);
-      const aprMetrics = await page.evaluate(() => {
+      await resizeWindowAndSettle(".ops-approvals-app", { left: 0, top: 0, width: w, height: h });
+      await page.evaluate(() => {
         const apps = document.querySelectorAll(".ops-approvals-app");
         const cards = apps[apps.length - 1]?.querySelector(".ops-cards");
-        return cards ? { scrollHeight: cards.scrollHeight, clientHeight: cards.clientHeight, scrollTop: cards.scrollTop } : null;
+        if (cards instanceof HTMLElement) cards.scrollTo({ top: 0, behavior: "instant" });
       });
-      assert.ok(aprMetrics && aprMetrics.scrollHeight > aprMetrics.clientHeight, `Approvals list must overflow at ${w}x${h}`);
-      const aprBox = await page.locator(".ops-approvals-app .ops-cards").last().boundingBox();
-      assert.ok(aprBox);
-      await page.mouse.move(aprBox.x + aprBox.width / 2, aprBox.y + aprBox.height / 2);
-      await page.mouse.wheel(0, 300);
+      await wheelOverContainer(".ops-approvals-app .ops-cards", 300, { fromBottom: null, requireLast: true });
       await waitForNamedState(
         `approvals scrolled at ${w}x${h}`,
         () => {

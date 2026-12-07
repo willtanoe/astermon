@@ -7,6 +7,8 @@ export async function runAuditSuite() {
     openApp,
     seedDb,
     waitForNamedState,
+    resizeWindowAndSettle,
+    wheelOverContainer,
   }) => {
     seedDb([
       "now = int(time.time() * 1000)",
@@ -25,16 +27,7 @@ export async function runAuditSuite() {
       { containerSelector: ".ops-audit-app" },
     );
 
-    await page.evaluate(() => {
-      const apps = document.querySelectorAll(".ops-audit-app");
-      const auditWin = apps[apps.length - 1]?.closest(".window");
-      if (auditWin instanceof HTMLElement) {
-        auditWin.style.left = "24px";
-        auditWin.style.top = "24px";
-        auditWin.style.width = "750px";
-        auditWin.style.height = "220px";
-      }
-    });
+    await resizeWindowAndSettle(".ops-audit-app", { left: 24, top: 24, width: 750, height: 220 });
     const auditInitial = await page.evaluate(() => {
       const apps = document.querySelectorAll(".ops-audit-app");
       const body = apps[apps.length - 1];
@@ -48,11 +41,7 @@ export async function runAuditSuite() {
     assert.notEqual(auditInitial.overflowY, "hidden", "Audit .win-body must not clip with overflow: hidden");
     assert.ok(auditInitial.scrollHeight > auditInitial.clientHeight, "Audit table wrap must overflow at 750x220");
 
-    const auditWrap = page.locator(".ops-audit-app .ops-table-wrap").last();
-    const auditBox = await auditWrap.boundingBox();
-    assert.ok(auditBox);
-    await page.mouse.move(auditBox.x + auditBox.width / 2, auditBox.y + auditBox.height / 2);
-    await page.mouse.wheel(0, 200);
+    await wheelOverContainer(".ops-audit-app .ops-table-wrap", 200, { fromBottom: null, requireLast: true });
     await waitForNamedState(
       "audit wheel scroll updates scrollTop",
       () => {

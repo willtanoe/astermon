@@ -8,6 +8,8 @@ export async function runOpsAgentSuite() {
     seedDb,
     restartHub,
     waitForNamedState,
+    resizeWindowAndSettle,
+    wheelOverContainer,
     getNavigations,
     navAfterLogin,
   }) => {
@@ -108,16 +110,7 @@ export async function runOpsAgentSuite() {
       { containerSelector: ".ops-agent-app" },
     );
     for (const [w, h] of [[800, 560], [1440, 900]]) {
-      await page.evaluate(([vw, vh]) => {
-        const win = document.querySelector(".ops-agent-app")?.closest(".window");
-        if (win instanceof HTMLElement) {
-          win.style.left = "0px";
-          win.style.top = "0px";
-          win.style.width = `${vw}px`;
-          win.style.height = `${vh}px`;
-          win.style.zIndex = "9999";
-        }
-      }, [w, h]);
+      await resizeWindowAndSettle(".ops-agent-app", { left: 0, top: 0, width: w, height: h });
       const agentMetrics = await page.evaluate(() => {
         const stream = document.querySelector(".ops-agent-app .ops-thread");
         const composer = document.querySelector(".ops-agent-app .ops-composer-input");
@@ -139,11 +132,8 @@ export async function runOpsAgentSuite() {
       });
       assert.ok(agentMetrics && agentMetrics.streamScrollH > agentMetrics.streamClientH, `Ops Agent stream must overflow at ${w}x${h}`);
       assert.ok(agentMetrics.composerBottom <= agentMetrics.winBottom + 2 && agentMetrics.composerTop >= agentMetrics.winTop, `Ops Agent composer must stay pinned at ${w}x${h}`);
-      const streamBox = await page.locator(".ops-agent-app .ops-thread").boundingBox();
-      assert.ok(streamBox);
       const beforeScroll = await page.evaluate(() => document.querySelector(".ops-agent-app .ops-thread")?.scrollTop || 0);
-      await page.mouse.move(streamBox.x + streamBox.width / 2, streamBox.y + streamBox.height / 2);
-      await page.mouse.wheel(0, -300);
+      await wheelOverContainer(".ops-agent-app .ops-thread", -300, { fromBottom: null });
       await waitForNamedState(
         `ops agent thread scrolled at ${w}x${h}`,
         (prev) => (document.querySelector(".ops-agent-app .ops-thread")?.scrollTop ?? prev) !== prev,

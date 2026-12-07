@@ -7,6 +7,8 @@ export async function runFleetSuite() {
     openApp,
     seedDb,
     waitForNamedState,
+    resizeWindowAndSettle,
+    wheelOverContainer,
   }) => {
     await openApp("fleet");
     await waitForNamedState(
@@ -17,16 +19,7 @@ export async function runFleetSuite() {
 
     // Part 0 Item 4a: Primary node row visible without scrolling at 800x560 and 1440x900 (fresh open at scrollTop=0)
     for (const [w, h] of [[800, 560], [1440, 900]]) {
-      await page.evaluate(([vw, vh]) => {
-        const win = document.querySelector(".ops-fleet-app")?.closest(".window");
-        if (win instanceof HTMLElement) {
-          win.style.left = "0px";
-          win.style.top = "0px";
-          win.style.width = `${vw}px`;
-          win.style.height = `${vh}px`;
-          win.style.zIndex = "9999";
-        }
-      }, [w, h]);
+      await resizeWindowAndSettle(".ops-fleet-app", { left: 0, top: 0, width: w, height: h });
       const vis = await page.evaluate(() => {
         const app = document.querySelector(".ops-fleet-app");
         const row = document.querySelector(".ops-fleet-app table.ops-fleet-table tbody tr");
@@ -40,16 +33,7 @@ export async function runFleetSuite() {
     }
 
     // Part 0: Window scrolling at 750x520
-    await page.evaluate(() => {
-      const fleetWin = document.querySelector(".ops-fleet-app")?.closest(".window");
-      if (fleetWin instanceof HTMLElement) {
-        fleetWin.style.left = "16px";
-        fleetWin.style.top = "16px";
-        fleetWin.style.width = "750px";
-        fleetWin.style.height = "520px";
-        fleetWin.style.zIndex = "9999";
-      }
-    });
+    await resizeWindowAndSettle(".ops-fleet-app", { left: 16, top: 16, width: 750, height: 520 });
     await waitForNamedState(
       "fleet overflows at 750x520",
       () => {
@@ -58,10 +42,7 @@ export async function runFleetSuite() {
       },
       { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
     );
-    const fleetBox = await page.locator(".ops-fleet-app").boundingBox();
-    assert.ok(fleetBox);
-    await page.mouse.move(fleetBox.x + 32, fleetBox.y + fleetBox.height - 32);
-    await page.mouse.wheel(0, 400);
+    await wheelOverContainer(".ops-fleet-app", 400, { targetChildSelector: ".ops-fleet-summary", avoidNestedSelector: ".ops-table-wrap" });
     await waitForNamedState(
       "fleet wheel scroll updates scrollTop",
       () => {
@@ -109,19 +90,12 @@ export async function runFleetSuite() {
     );
 
     // Part 0 Item 4b: Many-node wheel and End scroll at 800x560
+    await resizeWindowAndSettle(".ops-fleet-app", { left: 0, top: 0, width: 800, height: 560 });
     await page.evaluate(() => {
-      const win = document.querySelector(".ops-fleet-app")?.closest(".window");
-      if (win instanceof HTMLElement) {
-        win.style.width = "800px";
-        win.style.height = "560px";
-      }
       const app = document.querySelector(".ops-fleet-app");
       if (app instanceof HTMLElement) app.scrollTo({ top: 0, behavior: "instant" });
     });
-    const fleet800Box = await page.locator(".ops-fleet-app").boundingBox();
-    assert.ok(fleet800Box);
-    await page.mouse.move(fleet800Box.x + fleet800Box.width / 2, fleet800Box.y + fleet800Box.height / 2);
-    await page.mouse.wheel(0, 600);
+    await wheelOverContainer(".ops-fleet-app", 600, { targetChildSelector: ".ops-fleet-summary", avoidNestedSelector: ".ops-table-wrap" });
     await waitForNamedState(
       "many-node fleet wheel scroll",
       () => (document.querySelector(".ops-fleet-app")?.scrollTop || 0) > 0,

@@ -213,20 +213,33 @@ export async function runSuite(suiteName, opts, testFn) {
     const screenshotPath = path.join(ARTIFACTS_DIR, `${suiteName}-failure.png`);
     const tracePath = path.join(ARTIFACTS_DIR, `${suiteName}-trace.zip`);
     let domSnapshot = "<unavailable>";
+    let containerMetrics = null;
     if (page) {
-      domSnapshot = await page
+      const snap = await page
         .evaluate((sel) => {
           const el = document.querySelector(sel) || document.body;
-          return el ? el.outerHTML.slice(0, 2500) : "<no element>";
+          if (!el) return { html: "<no element>", metrics: null };
+          const cs = getComputedStyle(el);
+          return {
+            html: el.outerHTML.slice(0, 2500),
+            metrics: {
+              scrollHeight: el.scrollHeight,
+              clientHeight: el.clientHeight,
+              scrollTop: el.scrollTop,
+              overflowY: cs.overflowY,
+            },
+          };
         }, containerSelector)
-        .catch(() => "<dom evaluation failed>");
+        .catch(() => ({ html: "<dom evaluation failed>", metrics: null }));
+      domSnapshot = snap.html;
+      containerMetrics = snap.metrics;
       await page.screenshot({ path: screenshotPath }).catch(() => {});
     }
     if (context && !traceSaved) {
       traceSaved = true;
       await context.tracing.stop({ path: tracePath }).catch(() => {});
     }
-    return { screenshotPath, tracePath, domSnapshot };
+    return { screenshotPath, tracePath, domSnapshot, containerMetrics };
   }
 
   async function waitForNamedState(stateName, fn, optsWait = {}) {
@@ -238,6 +251,7 @@ export async function runSuite(suiteName, opts, testFn) {
       throw new Error(
         [
           `[${suiteName}] Timed out waiting for state "${stateName}" (${timeoutMs}ms): ${err?.message || err}`,
+          `Container (${containerSelector}) metrics: ${JSON.stringify(diag.containerMetrics)}`,
           `Container (${containerSelector}) DOM: ${diag.domSnapshot}`,
           `Last 20 console messages: ${JSON.stringify(consoleMessages)}`,
           `Failed network requests: ${JSON.stringify(failedRequests.slice(-20))}`,
@@ -318,6 +332,11 @@ export async function runSuite(suiteName, opts, testFn) {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await context.tracing.start({ screenshots: true, snapshots: true });
     page = await context.newPage();
+    const cpuThrottle = Number(process.env.PW_CPU_THROTTLE || 0);
+    if (cpuThrottle > 1) {
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpuThrottle });
+    }
 
     page.on("pageerror", (err) => pushConsole(`[pageerror] ${err.message}`));
     page.on("console", (msg) => pushConsole(`[${msg.type()}] ${msg.text()}`));
@@ -395,6 +414,83 @@ export async function runSuite(suiteName, opts, testFn) {
       }
     };
 
+    const resizeWindowAndSettle = async (appSelector, { left = 0, top = 0, width, height }) => {
+      await page.evaluate(
+        ([sel, l, t, w, h]) => {
+          const win = document.querySelector(sel)?.closest(".window");
+          if (win instanceof HTMLElement) {
+            win.style.left = `${l}px`;
+            win.style.top = `${t}px`;
+            win.style.width = `${w}px`;
+            win.style.height = `${h}px`;
+            win.style.zIndex = "9999";
+          }
+        },
+        [appSelector, left, top, width, height],
+      );
+      await waitForNamedState(
+        `window ${appSelector} settled at ${width}x${height}`,
+        ([sel, l, t, w, h]) => {
+          const win = document.querySelector(sel)?.closest(".window");
+          if (!(win instanceof HTMLElement)) return false;
+          const r = win.getBoundingClientRect();
+          return (
+            Math.abs(r.width - w) <= 1.5 &&
+            Math.abs(r.height - h) <= 1.5 &&
+            Math.abs(r.left - l) <= 1.5 &&
+            Math.abs(r.top - t) <= 1.5
+          );
+        },
+        { containerSelector: appSelector, arg: [appSelector, left, top, width, height], timeoutMs: 5000 },
+      );
+    };
+
+    const wheelOverContainer = async (containerSelector, deltaY, optsWheel = {}) => {
+      const { fromBottom = 32, fromLeft = null, avoidNestedSelector = null, requireLast = false, targetChildSelector = null } = optsWheel;
+      const target = await page.evaluate(
+        ([sel, fb, fl, avoid, useLast, childSel]) => {
+          const list = document.querySelectorAll(sel);
+          const el = useLast ? list[list.length - 1] : list[0];
+          if (!(el instanceof HTMLElement)) return { ok: false, reason: `missing container ${sel}` };
+          const r = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          let px = fl !== null ? r.left + fl : r.left + r.width / 2;
+          let py = fb !== null ? r.bottom - fb : r.top + r.height / 2;
+          if (childSel) {
+            const child = el.querySelector(childSel) || document.querySelector(childSel);
+            if (child instanceof HTMLElement) {
+              const cr = child.getBoundingClientRect();
+              px = cr.left + cr.width / 2;
+              py = cr.top + cr.height / 2;
+            }
+          }
+          const hit = document.elementFromPoint(px, py);
+          const inContainer = Boolean(hit && el.contains(hit));
+          const inAvoid = Boolean(avoid && hit && hit.closest(avoid));
+          return {
+            ok: inContainer && !inAvoid && el.scrollHeight > el.clientHeight,
+            px,
+            py,
+            scrollHeight: el.scrollHeight,
+            clientHeight: el.clientHeight,
+            overflowY: cs.overflowY,
+            hitTag: hit?.tagName || null,
+            hitClass: hit instanceof HTMLElement ? hit.className : null,
+            inContainer,
+            inAvoid,
+          };
+        },
+        [containerSelector, fromBottom, fromLeft, avoidNestedSelector, requireLast, targetChildSelector],
+      );
+      assert.ok(
+        target.ok,
+        `Wheel target precondition failed for ${containerSelector}: ${JSON.stringify(target)}`,
+      );
+      await page.mouse.move(target.px, target.py);
+      await page.mouse.wheel(0, deltaY);
+      return target;
+    };
+
     await testFn({
       tmp,
       dataDir,
@@ -410,6 +506,8 @@ export async function runSuite(suiteName, opts, testFn) {
       seedDb,
       restartHub,
       waitForNamedState,
+      resizeWindowAndSettle,
+      wheelOverContainer,
       getHubLog: () => hubLog,
       getNavigations: () => navigations,
       navAfterLogin,
