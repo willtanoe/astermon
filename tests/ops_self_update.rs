@@ -1347,6 +1347,7 @@ async fn real_rollout_handlers_with_mock_nodes_and_failing_canary() {
                 "https://github.com/willtanoe/astermon/releases/tag/v{target_ver}"
             ),
             fetched_at_ms: astermon::db::now_ms(),
+            etag: None,
             assets,
         })
         .await;
