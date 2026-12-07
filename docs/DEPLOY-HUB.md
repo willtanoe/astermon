@@ -203,6 +203,7 @@ sudo -u astermon astermon doctor
     ```bash
     sudo bash install-node.sh --upgrade-only --install-dir /usr/local/bin --tarball "astermon-node-<VERSION>-linux-<ARCH>.tar.gz"
     ```
+
 - **Backup:** `astermon-backup.timer` creates daily backups; run a manual backup with:
 
   ```bash

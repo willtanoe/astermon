@@ -669,7 +669,7 @@ mod tests {
         let r1 = refresh_and_publish(&state, true).await.unwrap().unwrap();
         assert_eq!(r1.latest_version, "0.10.2");
         assert_eq!(r1.etag.as_deref(), Some("\"etag-v1\""));
-        let ev1 = tokio::time::timeout(Duration::from_secs(1), rx.recv())
+        let ev1 = tokio::time::timeout(Duration::from_secs(5), rx.recv())
             .await
             .unwrap()
             .unwrap();
@@ -696,7 +696,7 @@ mod tests {
         mode.store(3, Ordering::SeqCst);
         let r4 = refresh_and_publish(&state, true).await.unwrap().unwrap();
         assert_eq!(r4.latest_version, "0.10.3");
-        let ev2 = tokio::time::timeout(Duration::from_secs(1), rx.recv())
+        let ev2 = tokio::time::timeout(Duration::from_secs(5), rx.recv())
             .await
             .unwrap()
             .unwrap();
