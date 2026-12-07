@@ -11,6 +11,7 @@ EXPECTED_SHA256=""
 SKIP_CHECKSUM=0
 SKIP_SERVICE=0
 ENABLE_SELF_UPDATE=0
+ENABLE_SELF_UPDATE_ONLY=0
 NODE_USER="astermon-node"
 INSTALL_DIR="/opt/astermon-node"
 CONFIG_DIR="/etc/astermon-node"
@@ -23,9 +24,15 @@ usage() {
 Usage: install-node.sh --hub-url <URL> --tarball <PATH> [--token-stdin | --token-file <PATH> | --token <TOKEN>] [--sha256 <HEX>] [--hub-fingerprint <SHA256>] [--enable-self-update] [--skip-checksum] [--skip-service]
                        [--user <USER>] [--install-dir <DIR>] [--config-dir <DIR>] [--state-dir <DIR>]
                        [--unit-dir <DIR>] [--service-name <NAME>]
+       install-node.sh --enable-self-update-only --tarball <PATH> [--sha256 <HEX>] [--skip-checksum] [--skip-service]
+                       [--user <USER>] [--install-dir <DIR>] [--config-dir <DIR>] [--state-dir <DIR>]
+                       [--unit-dir <DIR>] [--service-name <NAME>]
 
 Installs astermon-node as an unprivileged user (default: astermon-node), writes default
 policy.toml if absent, enrolls with the hub, and enables the systemd service.
+With --enable-self-update-only on an already-enrolled node, preserves identity.json,
+installs only the root update helper and systemd update units, sets allow_self_update = true,
+and restarts the node service without requiring a new enrollment token.
 Prefer --token-stdin or --token-file over --token (which exposes the token in ps/history).
 Never prints the enrollment token.
 EOF
@@ -73,6 +80,11 @@ while [[ $# -gt 0 ]]; do
       ENABLE_SELF_UPDATE=1
       shift
       ;;
+    --enable-self-update-only)
+      ENABLE_SELF_UPDATE=1
+      ENABLE_SELF_UPDATE_ONLY=1
+      shift
+      ;;
     --user)
       NODE_USER="${2:?missing value for --user}"
       shift 2
@@ -109,8 +121,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ -z "$HUB_URL" || -z "$TARBALL" ]]; then
-  echo "--hub-url and --tarball are required" >&2
+if [[ -z "$TARBALL" ]]; then
+  echo "--tarball is required" >&2
   usage >&2
   exit 2
 fi
@@ -125,9 +137,16 @@ if [[ "$TOKEN_STDIN" -eq 1 ]]; then
   TOKEN="${TOKEN%$'\r'}"
 fi
 
-if [[ -z "$TOKEN" && -z "$TOKEN_FILE" ]]; then
-  echo "Provide --token-stdin, --token-file, --token, or ASTERMON_ENROLL_TOKEN" >&2
-  exit 2
+if [[ "$ENABLE_SELF_UPDATE_ONLY" -eq 0 && ! -f "$STATE_DIR/identity.json" ]]; then
+  if [[ -z "$HUB_URL" ]]; then
+    echo "--hub-url is required for initial enrollment" >&2
+    usage >&2
+    exit 2
+  fi
+  if [[ -z "$TOKEN" && -z "$TOKEN_FILE" ]]; then
+    echo "Provide --token-stdin, --token-file, --token, or ASTERMON_ENROLL_TOKEN" >&2
+    exit 2
+  fi
 fi
 
 if [[ "$SKIP_CHECKSUM" -eq 0 ]]; then
@@ -183,7 +202,13 @@ if [[ ! -d "$STATE_DIR" ]]; then
 fi
 install -d -m 0700 -o "$NODE_USER" -g "$NODE_USER" "$STATE_DIR"
 
-if [[ ! -f "$STATE_DIR/identity.json" ]]; then
+if [[ $ENABLE_SELF_UPDATE_ONLY -eq 1 ]]; then
+  if [[ ! -f "$STATE_DIR/identity.json" ]]; then
+    echo "--enable-self-update-only requires an already-enrolled node at $STATE_DIR/identity.json" >&2
+    exit 1
+  fi
+  echo "Existing identity found at $STATE_DIR/identity.json; enabling self-update without re-enrollment"
+elif [[ ! -f "$STATE_DIR/identity.json" ]]; then
   TOK_TMP="$STATE_DIR/.enroll.tok"
   umask 077
   if [[ -n "$TOKEN_FILE" ]]; then
@@ -209,8 +234,12 @@ else
   echo "Existing identity found at $STATE_DIR/identity.json; skipping re-enrollment"
 fi
 
-install -d -m 0755 "$INSTALL_DIR"
-install -m 0755 "$SRC_DIR/astermon-node" "$INSTALL_DIR/astermon-node"
+if [[ $ENABLE_SELF_UPDATE_ONLY -eq 0 ]]; then
+  install -d -m 0755 "$INSTALL_DIR"
+  install -m 0755 "$SRC_DIR/astermon-node" "$INSTALL_DIR/astermon-node"
+else
+  install -d -m 0755 "$INSTALL_DIR"
+fi
 
 install -d -m 0755 "$CONFIG_DIR"
 if [[ ! -f "$CONFIG_DIR/policy.toml" ]]; then
@@ -226,19 +255,21 @@ fi
 
 install -d -m 0755 "$UNIT_DIR"
 UNIT_DST="$UNIT_DIR/${SERVICE_NAME}.service"
-if [[ "$NODE_USER" == "astermon-node" && "$INSTALL_DIR" == "/opt/astermon-node" && "$CONFIG_DIR" == "/etc/astermon-node" && "$STATE_DIR" == "/var/lib/astermon-node" && "$SERVICE_NAME" == "astermon-node" ]]; then
-  install -m 0644 "$SRC_DIR/astermon-node.service" "$UNIT_DST"
-else
-  sed \
-    -e "s|^User=astermon-node$|User=${NODE_USER}|" \
-    -e "s|^Group=astermon-node$|Group=${NODE_USER}|" \
-    -e "s|/opt/astermon-node|${INSTALL_DIR}|g" \
-    -e "s|/etc/astermon-node|${CONFIG_DIR}|g" \
-    -e "s|/var/lib/astermon-node|${STATE_DIR}|g" \
-    -e "s|^StateDirectory=astermon-node$|StateDirectory=${SERVICE_NAME}|" \
-    -e "s|^SyslogIdentifier=astermon-node$|SyslogIdentifier=${SERVICE_NAME}|" \
-    "$SRC_DIR/astermon-node.service" >"$UNIT_DST"
-  chmod 0644 "$UNIT_DST"
+if [[ $ENABLE_SELF_UPDATE_ONLY -eq 0 ]]; then
+  if [[ "$NODE_USER" == "astermon-node" && "$INSTALL_DIR" == "/opt/astermon-node" && "$CONFIG_DIR" == "/etc/astermon-node" && "$STATE_DIR" == "/var/lib/astermon-node" && "$SERVICE_NAME" == "astermon-node" ]]; then
+    install -m 0644 "$SRC_DIR/astermon-node.service" "$UNIT_DST"
+  else
+    sed \
+      -e "s|^User=astermon-node$|User=${NODE_USER}|" \
+      -e "s|^Group=astermon-node$|Group=${NODE_USER}|" \
+      -e "s|/opt/astermon-node|${INSTALL_DIR}|g" \
+      -e "s|/etc/astermon-node|${CONFIG_DIR}|g" \
+      -e "s|/var/lib/astermon-node|${STATE_DIR}|g" \
+      -e "s|^StateDirectory=astermon-node$|StateDirectory=${SERVICE_NAME}|" \
+      -e "s|^SyslogIdentifier=astermon-node$|SyslogIdentifier=${SERVICE_NAME}|" \
+      "$SRC_DIR/astermon-node.service" >"$UNIT_DST"
+    chmod 0644 "$UNIT_DST"
+  fi
 fi
 
 if [[ $ENABLE_SELF_UPDATE -eq 1 ]]; then

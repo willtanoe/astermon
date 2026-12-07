@@ -1080,13 +1080,30 @@ fi
 run systemctl daemon-reload
 
 provision_local_node() {
-    _node_bin=""
-    if [ -x /usr/local/bin/astermon-node ]; then
-        _node_bin=/usr/local/bin/astermon-node
-    elif [ -x /opt/astermon-node/astermon-node ]; then
+    _node_bin="/usr/local/bin/astermon-node"
+    if [ -x /opt/astermon-node/astermon-node ] && [ ! -x /usr/local/bin/astermon-node ]; then
         _node_bin=/opt/astermon-node/astermon-node
     fi
-    if [ -z "$_node_bin" ]; then
+
+    _node_tarball="astermon-node-$VERSION-linux-$ARCH.tar.gz"
+    if grep -Eq "[[:space:]]\*?${_node_tarball}$" "$ASTERMON_TMP/SHA256SUMS" 2>/dev/null; then
+        log "downloading $_node_tarball to install/upgrade local node agent"
+        download "$RELEASE_URL/$_node_tarball" "$ASTERMON_TMP/$_node_tarball" "astermon-node tarball"
+        verify_checksum "$ASTERMON_TMP/SHA256SUMS" "$ASTERMON_TMP/$_node_tarball" "$_node_tarball"
+        if [ "$DRY_RUN" -eq 0 ]; then
+            _node_extract="$ASTERMON_TMP/node-extract"
+            mkdir -p "$_node_extract"
+            tar -xzf "$ASTERMON_TMP/$_node_tarball" -C "$_node_extract"
+            _new_node_bin=$(find "$_node_extract" -maxdepth 2 -type f -name astermon-node | head -n 1)
+            if [ -n "$_new_node_bin" ] && [ -f "$_new_node_bin" ]; then
+                install_managed_file "$_new_node_bin" "$_node_bin" 0755 root root
+            fi
+        else
+            log "dry run: would install/upgrade $_node_bin to $VERSION"
+        fi
+    fi
+
+    if [ ! -x "$_node_bin" ]; then
         warn "astermon-node binary not found; skipping automatic local-node enrollment"
         return 0
     fi

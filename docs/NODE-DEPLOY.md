@@ -141,8 +141,19 @@ The Astermon hub never runs `systemctl`, `journalctl`, `ss`, or firewall command
 
 Node self-updates are **off by default** (`allow_self_update = false` in `/etc/astermon-node/policy.toml`).
 
-- **How to enable:** Pass `--enable-self-update` to `install-node.sh` during installation (or check **Enable self-update on this node** when generating the install command in **Fleet**; or set `allow_self_update = true` in `/etc/astermon-node/policy.toml` and install `apply-node-update.sh`, `astermon-node-update.path`, and `astermon-node-update.service`).
-- **Managing updates:** All node self-update requests and **Update All Eligible** canary rollouts are managed from **Control Panel > Updates** on the hub (nodes with `allow_self_update = false` or incompatible versions show the exact disabled reason). Older node binaries that do not report `arch` or swap/policy fields render `"not reported by this agent version"` cleanly in **Fleet** and **Resource Monitor**.
+- **How to enable (new node):** Pass `--enable-self-update` to `install-node.sh` during installation (or check **Enable self-update on this node** when generating the install command in **Fleet**).
+- **How to enable on an already-enrolled node (no re-enrollment, no new token):** Editing `allow_self_update = true` in `/etc/astermon-node/policy.toml` alone is **not** sufficient because `astermon-node` also requires the root helper `/opt/astermon-node/apply-node-update.sh` and systemd units (`astermon-node-update.path` and `astermon-node-update.service`). Verify the release checksum first and run `--enable-self-update-only`:
+
+  ```bash
+  curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/install-node.sh"
+  curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/astermon-node-<VERSION>-linux-<ARCH>.tar.gz"
+  curl -fsSLO "https://github.com/willtanoe/astermon/releases/download/v<VERSION>/SHA256SUMS"
+  sha256sum --check --ignore-missing --strict SHA256SUMS
+  sudo bash install-node.sh --enable-self-update-only --tarball "astermon-node-<VERSION>-linux-<ARCH>.tar.gz"
+  ```
+
+  This preserves `/var/lib/astermon-node/identity.json`, installs the root helper and hardened update units, sets `allow_self_update = true` in `/etc/astermon-node/policy.toml`, enables `astermon-node-update.path`, and restarts `astermon-node.service`.
+- **Managing updates:** All node self-update requests and **Update All Eligible** canary rollouts are managed from **Control Panel > Updates** on the hub. Nodes report their real readiness state (`policy flag off`, `helper not installed`, or `ready`), and **Request Update** stays disabled unless the node is `ready` (or `"not reported"` on older agents). Older node binaries that do not report `arch` or swap/policy fields render `"not reported by this agent version"` cleanly in **Fleet** and **Resource Monitor**.
 - **Trust model:**
   - **Update trust root:** The hub trusts GitHub Releases for the configured repository (`SHA256SUMS` and tarballs from the same tagged release), protected by GitHub tag protection and repository 2FA. The hub verifies tarball SHA-256 against `SHA256SUMS` from that release, but does **not** verify Sigstore build-provenance attestations automatically.
   - Only tagged GitHub Releases (`vX.Y.Z` or `vX.Y.Z-rcN` when `update_channel = "rc"` on the hub) are eligible; commits and `main` are never used.

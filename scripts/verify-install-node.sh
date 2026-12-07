@@ -159,6 +159,46 @@ printf '%s\n' "$tok" | run_as_root bash deploy/install-node.sh \
 test -f "$work/etc/policy.toml"
 test -f "$work/var/identity.json"
 test -f "$work/unit/astermon-node.service"
+test ! -f "$work/opt/apply-node-update.sh"
+test ! -f "$work/unit/astermon-node-update.path"
+test ! -f "$work/unit/astermon-node-update.service"
+
+# Enable self-update on the already-enrolled node without --token or --hub-url
+id_sha_before=$(sha256sum "$work/var/identity.json" | awk '{print $1}')
+run_as_root bash deploy/install-node.sh \
+  --enable-self-update-only \
+  --tarball "$TARBALL" \
+  --sha256 "$want_sha" \
+  --skip-service \
+  --user "$(id -un)" \
+  --install-dir "$work/opt" \
+  --config-dir "$work/etc" \
+  --state-dir "$work/var" \
+  --unit-dir "$work/unit"
+id_sha_after=$(sha256sum "$work/var/identity.json" | awk '{print $1}')
+test "$id_sha_before" = "$id_sha_after"
+test -x "$work/opt/apply-node-update.sh"
+test -f "$work/unit/astermon-node-update.path"
+test -f "$work/unit/astermon-node-update.service"
+grep -qE '^[[:space:]]*allow_self_update[[:space:]]*=[[:space:]]*true$' "$work/etc/policy.toml"
+grep -q 'NoNewPrivileges=yes' "$work/unit/astermon-node-update.service"
+grep -q 'ProtectSystem=strict' "$work/unit/astermon-node-update.service"
+grep -q 'IPAddressDeny=any' "$work/unit/astermon-node-update.service"
+
+# Idempotent second run on an already-enabled node
+run_as_root bash deploy/install-node.sh \
+  --enable-self-update-only \
+  --tarball "$TARBALL" \
+  --sha256 "$want_sha" \
+  --skip-service \
+  --user "$(id -un)" \
+  --install-dir "$work/opt" \
+  --config-dir "$work/etc" \
+  --state-dir "$work/var" \
+  --unit-dir "$work/unit"
+id_sha_third=$(sha256sum "$work/var/identity.json" | awk '{print $1}')
+test "$id_sha_before" = "$id_sha_third"
+test "$(grep -cE '^[[:space:]]*allow_self_update[[:space:]]*=' "$work/etc/policy.toml")" -eq 1
 
 # Negative control: flip one byte of the tarball, verify against original SHA256SUMS
 nodes_before=$(curl -fsS -b "$work/ck" "http://127.0.0.1:${PORT}/api/ops/nodes" | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("items", [])))')
