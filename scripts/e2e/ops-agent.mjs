@@ -114,7 +114,7 @@ export async function runOpsAgentSuite() {
       const agentMetrics = await page.evaluate(() => {
         const stream = document.querySelector(".ops-agent-app .ops-thread");
         const composer = document.querySelector(".ops-agent-app .ops-composer-input");
-        const win = document.querySelector(".ops-agent-app")?.closest(".window");
+        const win = document.querySelector(".ops-workspace");
         if (!stream || !composer || !win) return null;
         const sr = stream.getBoundingClientRect();
         const cr = composer.getBoundingClientRect();

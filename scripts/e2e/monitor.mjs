@@ -47,14 +47,10 @@ export async function runMonitorSuite() {
     );
     await page.locator(".monitor-app select.mon-scope-select").selectOption("fleet");
 
-    // Close Monitor and verify polling stops completely
-    await page.evaluate(() => {
-      document.querySelectorAll('section.window button.win-control[aria-label="Close"]').forEach((b) => {
-        if (b instanceof HTMLElement) b.click();
-      });
-    });
+    // Navigate away from Monitor and verify polling stops completely
+    await openApp("overview");
     await waitForNamedState(
-      "resource monitor window closed",
+      "navigated away from resource monitor",
       () => !document.querySelector(".monitor-app"),
       { containerSelector: "body", timeoutMs: 5000 },
     );

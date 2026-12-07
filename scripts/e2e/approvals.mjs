@@ -31,21 +31,19 @@ export async function runApprovalsSuite() {
     );
 
     for (const [w, h] of [[800, 560], [1440, 900]]) {
-      await resizeWindowAndSettle(".ops-approvals-app", { left: 0, top: 0, width: w, height: h });
+      await resizeWindowAndSettle(".ops-workspace", { left: 0, top: 0, width: w, height: h });
       await page.evaluate(() => {
-        const apps = document.querySelectorAll(".ops-approvals-app");
-        const cards = apps[apps.length - 1]?.querySelector(".ops-cards");
-        if (cards instanceof HTMLElement) cards.scrollTo({ top: 0, behavior: "instant" });
+        const ws = document.querySelector(".ops-workspace");
+        if (ws instanceof HTMLElement) ws.scrollTo({ top: 0, behavior: "instant" });
       });
-      await wheelOverContainer(".ops-approvals-app .ops-cards", 300, { fromBottom: null, requireLast: true });
+      await wheelOverContainer(".ops-workspace", 300, { fromBottom: null, requireLast: false });
       await waitForNamedState(
         `approvals scrolled at ${w}x${h}`,
         () => {
-          const apps = document.querySelectorAll(".ops-approvals-app");
-          const cards = apps[apps.length - 1]?.querySelector(".ops-cards");
-          return (cards?.scrollTop || 0) > 0;
+          const ws = document.querySelector(".ops-workspace");
+          return (ws?.scrollTop || 0) > 0;
         },
-        { containerSelector: ".ops-approvals-app", timeoutMs: 5000 },
+        { containerSelector: ".ops-workspace", timeoutMs: 5000 },
       );
     }
   });

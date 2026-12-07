@@ -43,11 +43,6 @@ export function renderUpdatesTab(tab: TabRenderContext): () => void {
 
   const isAdmin = ctx.store.isAdmin();
 
-  const openApprovals = () => {
-    const globalApi = (window as unknown as { astermon?: { openApp?: (id: string, p?: Record<string, unknown>) => void } }).astermon;
-    globalApi?.openApp?.("approvals");
-  };
-
   const render = () => {
     if (disposed) return;
     clear(host);
@@ -278,7 +273,7 @@ export function renderUpdatesTab(tab: TabRenderContext): () => void {
                       arch,
                     );
                     ctx.toast.success(`Update approval ${res.approvalId} created for ${n.label}`);
-                    openApprovals();
+                    void load(false);
                   } catch (err) {
                     ctx.toast.error(err instanceof Error ? err.message : "Failed to request update");
                   }

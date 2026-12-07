@@ -27,46 +27,41 @@ export async function runAuditSuite() {
       { containerSelector: ".ops-audit-app" },
     );
 
-    await resizeWindowAndSettle(".ops-audit-app", { left: 24, top: 24, width: 750, height: 220 });
+    await resizeWindowAndSettle(".ops-workspace", { left: 24, top: 24, width: 750, height: 220 });
     const auditInitial = await page.evaluate(() => {
-      const apps = document.querySelectorAll(".ops-audit-app");
-      const body = apps[apps.length - 1];
-      const wrap = body?.querySelector(".ops-table-wrap");
-      const cs = body ? getComputedStyle(body) : null;
-      return body && wrap
-        ? { overflowY: cs?.overflowY, scrollHeight: wrap.scrollHeight, clientHeight: wrap.clientHeight }
+      const ws = document.querySelector(".ops-workspace");
+      const cs = ws ? getComputedStyle(ws) : null;
+      return ws
+        ? { overflowY: cs?.overflowY, scrollHeight: ws.scrollHeight, clientHeight: ws.clientHeight }
         : null;
     });
-    assert.ok(auditInitial, "Audit window body and table wrap must exist");
-    assert.notEqual(auditInitial.overflowY, "hidden", "Audit .win-body must not clip with overflow: hidden");
-    assert.ok(auditInitial.scrollHeight > auditInitial.clientHeight, "Audit table wrap must overflow at 750x220");
+    assert.ok(auditInitial, "Audit workspace must exist");
+    assert.notEqual(auditInitial.overflowY, "hidden", "Audit workspace must not clip with overflow: hidden");
+    assert.ok(auditInitial.scrollHeight > auditInitial.clientHeight, "Audit workspace must overflow at 750x220");
 
-    await wheelOverContainer(".ops-audit-app .ops-table-wrap", 200, { fromBottom: null, requireLast: true });
+    await wheelOverContainer(".ops-workspace", 200, { fromBottom: null, requireLast: false });
     await waitForNamedState(
       "audit wheel scroll updates scrollTop",
       () => {
-        const apps = document.querySelectorAll(".ops-audit-app");
-        const wrap = apps[apps.length - 1]?.querySelector(".ops-table-wrap");
-        return Boolean(wrap && wrap.scrollTop > 0);
+        const ws = document.querySelector(".ops-workspace");
+        return Boolean(ws && ws.scrollTop > 0);
       },
-      { containerSelector: ".ops-audit-app", timeoutMs: 5000 },
+      { containerSelector: ".ops-workspace", timeoutMs: 5000 },
     );
 
     await page.evaluate(() => {
-      const apps = document.querySelectorAll(".ops-audit-app");
-      const wrap = apps[apps.length - 1]?.querySelector(".ops-table-wrap");
-      if (wrap) wrap.scrollTop = 0;
+      const ws = document.querySelector(".ops-workspace");
+      if (ws) ws.scrollTop = 0;
     });
     await page.locator(".ops-audit-app table thead").last().click();
     await page.keyboard.press("PageDown");
     await waitForNamedState(
       "audit keyboard PageDown updates scrollTop",
       () => {
-        const apps = document.querySelectorAll(".ops-audit-app");
-        const wrap = apps[apps.length - 1]?.querySelector(".ops-table-wrap");
-        return Boolean(wrap && wrap.scrollTop > 0);
+        const ws = document.querySelector(".ops-workspace");
+        return Boolean(ws && ws.scrollTop > 0);
       },
-      { containerSelector: ".ops-audit-app", timeoutMs: 5000 },
+      { containerSelector: ".ops-workspace", timeoutMs: 5000 },
     );
   });
 }

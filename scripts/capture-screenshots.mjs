@@ -138,8 +138,8 @@ async function main() {
     await page.fill('input[name="username"], input[autocomplete="username"]', "demo");
     await page.fill('input[type="password"]', "Demo-Password-123!");
     await page.click('button[type="submit"]');
-    console.log("[shots] waiting for .taskbar");
-    await page.waitForSelector(".taskbar", { timeout: 10000 });
+    console.log("[shots] waiting for .ops-shell");
+    await page.waitForSelector(".ops-shell", { timeout: 10000 });
     await page.waitForFunction(() => Boolean(window.astermon?.openApp), { timeout: 10000 });
     await page.waitForTimeout(400);
 

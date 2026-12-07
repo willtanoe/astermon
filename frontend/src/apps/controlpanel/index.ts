@@ -13,8 +13,8 @@ import { renderComponentsTab } from "./components";
 import { renderProfileTab } from "./profile";
 import { renderSecurityTab } from "./security";
 import { renderSettingsTab } from "./settings";
-import { renderUpdatesTab } from "./updates";
 import { renderUsersTab } from "./users";
+import { logsApp } from "../logs";
 
 interface TabDefinition {
   id: string;
@@ -30,10 +30,21 @@ const TABS: TabDefinition[] = [
   { id: "appearance", label: "Appearance", icon: "wallpaper", adminOnly: false, render: renderAppearanceTab },
   { id: "users", label: "Users & Groups", userLabel: "My Groups", icon: "users", adminOnly: false, render: renderUsersTab },
   { id: "components", label: "Components", icon: "activity", adminOnly: false, render: renderComponentsTab },
-  { id: "updates", label: "Updates", icon: "refresh", adminOnly: false, render: renderUpdatesTab },
   { id: "alerts", label: "Alerts", icon: "bell", adminOnly: true, render: renderAlertsTab },
   { id: "security", label: "Security", icon: "lock", adminOnly: true, render: renderSecurityTab },
   { id: "settings", label: "Settings", icon: "settings", adminOnly: true, render: renderSettingsTab },
+  {
+    id: "logs",
+    label: "Hub Logs",
+    icon: "logs",
+    adminOnly: true,
+    render: async ({ ctx, host }) => {
+      const sub = await logsApp.mount({ ...ctx, root: host });
+      return () => {
+        if (sub && typeof sub.destroy === "function") sub.destroy();
+      };
+    },
+  },
 ];
 
 export const controlPanelApp: AppDefinition = {

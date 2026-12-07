@@ -9,8 +9,6 @@ import "./styles/apps.css";
 import "./styles/theme.css";
 import "./styles/tokens.css";
 import "./styles/controls.css";
-import "./styles/taskbar.css";
-import "./styles/widgets.css";
 import "./styles/ops.css";
 import "./styles/responsive.css";
 import { startDisplay } from "./core/display";

@@ -33,26 +33,26 @@ export async function runFleetSuite() {
     }
 
     // Part 0: Window scrolling at 750x520
-    await resizeWindowAndSettle(".ops-fleet-app", { left: 16, top: 16, width: 750, height: 520 });
+    await resizeWindowAndSettle(".ops-workspace", { left: 16, top: 16, width: 750, height: 520 });
     await waitForNamedState(
       "fleet overflows at 750x520",
       () => {
-        const el = document.querySelector(".ops-fleet-app");
+        const el = document.querySelector(".ops-workspace");
         return Boolean(el && el.scrollHeight > el.clientHeight);
       },
-      { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
+      { containerSelector: ".ops-workspace", timeoutMs: 5000 },
     );
-    await wheelOverContainer(".ops-fleet-app", 400, { targetChildSelector: ".ops-fleet-summary", avoidNestedSelector: ".ops-table-wrap" });
+    await wheelOverContainer(".ops-workspace", 400, { targetChildSelector: ".ops-fleet-summary", avoidNestedSelector: ".ops-table-wrap" });
     await waitForNamedState(
       "fleet wheel scroll updates scrollTop",
       () => {
-        const el = document.querySelector(".ops-fleet-app");
+        const el = document.querySelector(".ops-workspace");
         return Boolean(el && el.scrollTop > 0);
       },
-      { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
+      { containerSelector: ".ops-workspace", timeoutMs: 5000 },
     );
     await page.evaluate(() => {
-      const el = document.querySelector(".ops-fleet-app");
+      const el = document.querySelector(".ops-workspace");
       if (el instanceof HTMLElement) el.scrollTo({ top: 0, behavior: "instant" });
     });
     await page.click(".ops-fleet-app .ops-fleet-count-btn:first-child");
@@ -61,7 +61,7 @@ export async function runFleetSuite() {
     await waitForNamedState(
       "fleet keyboard End reaches bottom",
       () => {
-        const el = document.querySelector(".ops-fleet-app");
+        const el = document.querySelector(".ops-workspace");
         if (!el || el.scrollTop <= 0) return false;
         const cards = el.querySelectorAll(".ops-cards .ops-card");
         const last = cards[cards.length - 1] || el.lastElementChild;
@@ -70,7 +70,7 @@ export async function runFleetSuite() {
         const wr = el.getBoundingClientRect();
         return r.bottom <= wr.bottom + 2 && r.top >= wr.top - 2;
       },
-      { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
+      { containerSelector: ".ops-workspace", timeoutMs: 5000 },
     );
 
     // Seed 8 offline nodes + 1 old-agent 0.9.0 node
@@ -91,18 +91,18 @@ export async function runFleetSuite() {
 
     // Part 0 Item 4b + real-world wheel over table row, table header, and node detail at 800x560 and 1440x900
     for (const [w, h] of [[800, 560], [1440, 900]]) {
-      await resizeWindowAndSettle(".ops-fleet-app", { left: 0, top: 0, width: w, height: h });
+      await resizeWindowAndSettle(".ops-workspace", { left: 0, top: 0, width: w, height: h });
       await waitForNamedState(
         `fleet overflows with 9+ nodes at ${w}x${h}`,
         () => {
-          const app = document.querySelector(".ops-fleet-app");
+          const app = document.querySelector(".ops-workspace");
           return Boolean(
             app &&
             document.querySelectorAll(".ops-fleet-app table.ops-fleet-table tbody tr").length >= 10 &&
             app.scrollHeight > app.clientHeight,
           );
         },
-        { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
+        { containerSelector: ".ops-workspace", timeoutMs: 5000 },
       );
 
       for (const [label, targetSel] of [
@@ -110,11 +110,11 @@ export async function runFleetSuite() {
         ["table header", ".ops-fleet-app table.ops-fleet-table thead th"],
       ]) {
         await page.evaluate(() => {
-          const app = document.querySelector(".ops-fleet-app");
+          const app = document.querySelector(".ops-workspace");
           if (app instanceof HTMLElement) app.scrollTo({ top: 0, behavior: "instant" });
         });
         const hit = await page.evaluate((sel) => {
-          const app = document.querySelector(".ops-fleet-app");
+          const app = document.querySelector(".ops-workspace");
           const target = document.querySelector(sel);
           if (!(app instanceof HTMLElement) || !(target instanceof HTMLElement)) return { ok: false, reason: "missing" };
           const r = target.getBoundingClientRect();
@@ -133,15 +133,15 @@ export async function runFleetSuite() {
         await page.mouse.move(hit.px, hit.py);
         await page.mouse.wheel(0, 400);
         await waitForNamedState(
-          `wheel over ${label} scrolls .ops-fleet-app at ${w}x${h}`,
-          () => (document.querySelector(".ops-fleet-app")?.scrollTop || 0) > 0,
-          { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
+          `wheel over ${label} scrolls .ops-workspace at ${w}x${h}`,
+          () => (document.querySelector(".ops-workspace")?.scrollTop || 0) > 0,
+          { containerSelector: ".ops-workspace", timeoutMs: 5000 },
         );
       }
 
       // Wheel over node detail panel (.ops-fleet-status)
       const detailState = await page.evaluate(() => {
-        const app = document.querySelector(".ops-fleet-app");
+        const app = document.querySelector(".ops-workspace");
         const detail = document.querySelector(".ops-fleet-app .ops-fleet-status");
         if (!(app instanceof HTMLElement) || !(detail instanceof HTMLElement)) return { ok: false, reason: "missing" };
         // Start at top if detail is already visible, else scroll only enough to bring detail's top into view while leaving room below
@@ -172,31 +172,31 @@ export async function runFleetSuite() {
       await page.mouse.move(detailState.px, detailState.py);
       await page.mouse.wheel(0, 400);
       await waitForNamedState(
-        `wheel over node detail scrolls .ops-fleet-app at ${w}x${h}`,
-        (prev) => (document.querySelector(".ops-fleet-app")?.scrollTop || 0) > prev,
-        { containerSelector: ".ops-fleet-app", arg: detailState.prev, timeoutMs: 5000 },
+        `wheel over node detail scrolls .ops-workspace at ${w}x${h}`,
+        (prev) => (document.querySelector(".ops-workspace")?.scrollTop || 0) > prev,
+        { containerSelector: ".ops-workspace", arg: detailState.prev, timeoutMs: 5000 },
       );
 
       // Keyboard scroll after clicking a table row
       await page.evaluate(() => {
-        const app = document.querySelector(".ops-fleet-app");
+        const app = document.querySelector(".ops-workspace");
         if (app instanceof HTMLElement) app.scrollTo({ top: 0, behavior: "instant" });
       });
       await page.locator(".ops-fleet-app table.ops-fleet-table tbody tr").first().click();
       await page.keyboard.press("End");
       await waitForNamedState(
-        `keyboard End after clicking row scrolls .ops-fleet-app at ${w}x${h}`,
+        `keyboard End after clicking row scrolls .ops-workspace at ${w}x${h}`,
         () => {
-          const app = document.querySelector(".ops-fleet-app");
+          const app = document.querySelector(".ops-workspace");
           return Boolean(app && app.scrollTop > 0 && app.scrollTop + app.clientHeight >= app.scrollHeight - 4);
         },
-        { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
+        { containerSelector: ".ops-workspace", timeoutMs: 5000 },
       );
     }
 
     // Part 0 Item 5: Focus outline, input typing, ? shortcut -> modal -> Escape, text selection
     await page.evaluate(() => {
-      const app = document.querySelector(".ops-fleet-app");
+      const app = document.querySelector(".ops-workspace");
       if (app instanceof HTMLElement) app.scrollTo({ top: 0, behavior: "instant" });
     });
     await page.click(".ops-fleet-app .ops-fleet-count-btn:first-child");

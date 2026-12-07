@@ -4,7 +4,13 @@ import type { ApiClient } from "../core/api";
 import type { MeResponse } from "../core/types";
 import type { EventStream } from "../core/sse";
 import type { Store } from "../core/store";
-import type { SavedSession } from "./window-session";
+
+export interface SavedSession {
+  version: number;
+  windows: unknown[];
+  focused: string | null;
+  stage: unknown;
+}
 
 export interface ShellDeps {
   api: ApiClient;

@@ -284,12 +284,12 @@ export async function runControlPanelUpdatesSuite() {
     );
     await page.locator(".ops-fleet-app .ops-update-link-badge").first().click();
     await waitForNamedState(
-      "control panel updates tab opened from fleet badge",
-      () => (document.querySelector(".app-controlpanel")?.innerText || "").includes("Astermon Hub (Read-only)"),
-      { containerSelector: ".app-controlpanel" },
+      "fleet node updates tab opened from fleet badge",
+      () => (document.querySelector(".ops-fleet-updates-pane")?.innerText || "").includes("Astermon Hub (Read-only)"),
+      { containerSelector: ".ops-fleet-updates-pane" },
     );
 
-    const updatesText = await page.locator(".app-controlpanel").innerText();
+    const updatesText = await page.locator(".ops-fleet-updates-pane").innerText();
     assert.ok(updatesText.includes("Astermon Hub (Read-only)"), "Hub row must be read-only");
     assert.ok(updatesText.includes("Latest (stable):"), "Updates must display the active update channel");
     assert.ok(updatesText.includes("Unavailable"), "Ineligible nodes must show Unavailable");
@@ -300,7 +300,7 @@ export async function runControlPanelUpdatesSuite() {
     assert.ok(updatesText.includes("Update All Eligible (2)"), "Two ready nodes must be offered for rollout by default (unknown skipped)");
 
     // Clicking Request Update on unknown-readiness 0.10.1 node opens explicit confirmation dialog
-    await page.locator('.app-controlpanel tr:has-text("legacy-0101") button:has-text("Request Update")').click();
+    await page.locator('.ops-fleet-updates-pane tr:has-text("legacy-0101") button:has-text("Request Update")').click();
     await waitForNamedState(
       "unknown-readiness confirmation dialog shown",
       () => (document.body.innerText || "").includes("--enable-self-update-only"),
@@ -314,23 +314,23 @@ export async function runControlPanelUpdatesSuite() {
     );
     assert.equal(singleUpdateCalls, 1);
 
-    await page.locator('.app-controlpanel button:has-text("Update All Eligible (2)")').click();
+    await page.locator('.ops-fleet-updates-pane button:has-text("Update All Eligible (2)")').click();
     await waitForNamedState(
       "canary rollout failure displayed",
-      () => (document.querySelector(".app-controlpanel")?.innerText || "").includes("canary health check failed"),
-      { containerSelector: ".app-controlpanel", timeoutMs: 5000 },
+      () => (document.querySelector(".ops-fleet-updates-pane")?.innerText || "").includes("canary health check failed"),
+      { containerSelector: ".ops-fleet-updates-pane", timeoutMs: 5000 },
     );
     assert.equal(rolloutCalls, 1);
 
     latestVersionMock = "0.11.0";
-    await page.locator('.app-controlpanel button:has-text("Check now")').first().click();
+    await page.locator('.ops-fleet-updates-pane button:has-text("Check now")').first().click();
     await waitForNamedState(
       "compatibility gating disables node updates for 0.11.0",
       () => {
-        const t = document.querySelector(".app-controlpanel")?.innerText || "";
+        const t = document.querySelector(".ops-fleet-updates-pane")?.innerText || "";
         return t.includes("Update All Eligible (0)") && t.includes("does not support node 0.11.0");
       },
-      { containerSelector: ".app-controlpanel", timeoutMs: 5000 },
+      { containerSelector: ".ops-fleet-updates-pane", timeoutMs: 5000 },
     );
   });
 }

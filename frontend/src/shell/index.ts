@@ -9,11 +9,10 @@ import { Store } from "../core/store";
 import { promptDialog } from "../core/ui";
 import type { Bootstrap, MeResponse } from "../core/types";
 import type { ToastCenter } from "../core/toast";
-import type { AppDefinition } from "../core/app";
-import type { WindowHandle } from "../core/wm";
+import type { AppDefinition, WindowHandle } from "../core/app";
 import { renderLogin, renderSetup } from "./auth";
 import { applyDocumentBrand, setDocumentTitle, setFavicon } from "./brand";
-import { startDesktop } from "./desktop";
+import { startOpsShell } from "./ops-shell";
 import { forcePasswordChange } from "./dialogs";
 import type { DesktopController, SessionSnapshot, ShellDeps } from "./shared";
 
@@ -68,7 +67,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
 
   const openDesktop = (me: MeResponse): void => {
-    desktop = startDesktop(deps, me, {
+    desktop = startOpsShell(deps, me, {
       restore: pendingRestore,
       solo: soloApp(me),
       onSignedOut: (notice) => {

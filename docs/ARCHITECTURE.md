@@ -422,6 +422,11 @@ host with `/api/system/info`, `astermon-hub status --json` and `df -h`.
 * **Hub process health (`GET /api/hub/health`):** Reports Hub process uptime, SQLite DB/WAL sizes, rollup status, active SSE subscriber count, and LLM sidecar health without mixing in host OS metrics.
 * **Deterministic approvals (`src/ops/approvals.rs`):** Approval cards render Hub-owned summary, effect, and rollback templates from `(tool, params)`, isolating any model commentary under `"Model explanation (unverified)"`.
 
+## Responsive Ops Shell & Hash Router (`0.13.0`)
+
+* **Hash router (`frontend/src/core/router.ts`):** Canonical routes `#/overview` (attention-first landing), `#/fleet` (`Nodes` and `Node Updates` tabs), `#/monitor` and `#/nodes/:id/monitor` (telemetry, `15m..7d` rollup history, audited deep inspection, node updates), `#/hub` (Hub process health and release status), `#/agent`, `#/approvals`, `#/audit`, and `#/settings/:section` (`profile`, `appearance`, `users`, `components`, `alerts`, `security`, `settings`, `logs`).
+* **Responsive shell (`frontend/src/shell/ops-shell.ts`):** Replaces floating windows and desktop icons with a single primary scroll workspace, persistent top-bar Hub health pill (`#/hub`), global scope selector (`Fleet`, `Hub`, `Node: <label>`), `/` / `Ctrl+K` quick jump, optional desktop Ops Agent side drawer, compact icon rail at `1024x768`, and collapsible drawer + sticky bottom bar at `390x844`.
+
 ## Non-goals
 
 * No plugin/extension system; the binary is the product.

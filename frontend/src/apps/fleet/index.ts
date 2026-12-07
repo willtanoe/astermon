@@ -31,6 +31,7 @@ import {
   type FleetSortField,
 } from "./logic";
 import { renderNodeStatusPanel } from "./status";
+import { renderUpdatesTab } from "../controlpanel/updates";
 
 export type NodeInstallCommandResult =
   | { kind: "release"; version: string; command: string }
@@ -82,6 +83,8 @@ class FleetView {
   private selectedReport: NodeStatusReport | null = null;
   private selectedAudit: OpsAuditRecord[] = [];
   private detailTab: DetailTab = "overview";
+  private fleetTab: "nodes" | "updates" = "nodes";
+  private updatesCleanup: (() => void) | null = null;
   private statusLoading = false;
   private autoRefresh = true;
   private refreshTimer: number | null = null;
@@ -110,6 +113,10 @@ class FleetView {
   private tableHost!: HTMLElement;
   private detailHost!: HTMLElement;
   private dialogHost!: HTMLElement;
+  private nodesPane!: HTMLElement;
+  private updatesPane!: HTMLElement;
+  private fleetTabsBar!: HTMLElement;
+  private hubBannerHost!: HTMLElement;
 
   constructor(private readonly ctx: AppContext) {}
 
@@ -123,6 +130,9 @@ class FleetView {
     root.classList.add("ops-app", "ops-fleet-app");
 
     const pInit = this.ctx.params as Record<string, unknown> | undefined;
+    if (pInit?.tab === "updates") {
+      this.fleetTab = "updates";
+    }
     const initFilter = pInit?.filter;
     if (initFilter === "online" || initFilter === "offline" || initFilter === "stale" || initFilter === "outdated" || initFilter === "failed") {
       this.filter = initFilter;
@@ -192,8 +202,11 @@ class FleetView {
     this.dialogHost = h("div", { class: "ops-fleet-dialogs" });
     this.tableHost = h("div", { class: "ops-fleet-table-host" });
     this.detailHost = h("div", { class: "ops-fleet-status" });
-
-    root.append(
+    this.hubBannerHost = h("div", {});
+    this.fleetTabsBar = h("div", { class: "ops-tabs", role: "tablist" });
+    this.nodesPane = h(
+      "div",
+      {},
       form,
       this.tokenBox,
       this.pendingTokensHost,
@@ -203,6 +216,11 @@ class FleetView {
       this.tableHost,
       this.detailHost,
     );
+    this.updatesPane = h("div", { class: "ops-fleet-updates-pane hidden" });
+
+    root.append(this.hubBannerHost, this.fleetTabsBar, this.nodesPane, this.updatesPane);
+    this.renderFleetTabs();
+    this.renderHubBanner();
 
     this.unsubs.push(
       this.ctx.events.on("ops.fleet", () => void this.load(false)),
@@ -210,6 +228,7 @@ class FleetView {
       this.ctx.events.on("ops.approval", () => void this.load(false)),
       this.ctx.events.on("ops.release", () => void this.load(false)),
       subscribeScope((gs) => {
+        this.renderHubBanner();
         if (gs.kind === "node") {
           this.selectedNodeId = gs.nodeId;
           this.renderTable();
@@ -220,6 +239,11 @@ class FleetView {
 
     this.ctx.onReopen((params) => {
       const p = params as Record<string, unknown> | undefined;
+      if (p?.tab === "updates") {
+        this.switchFleetTab("updates");
+      } else if (p?.tab === "nodes") {
+        this.switchFleetTab("nodes");
+      }
       if (typeof p?.filter === "string") {
         const f = p.filter;
         if (f === "all" || f === "online" || f === "offline" || f === "stale" || f === "outdated" || f === "failed") {
@@ -239,12 +263,76 @@ class FleetView {
         void this.load(false);
       }
     }, 30_000);
+    if (this.fleetTab === "updates") {
+      this.switchFleetTab("updates");
+    }
     void this.load(false);
+  }
+
+  private renderHubBanner(): void {
+    clear(this.hubBannerHost);
+    if (getScope().kind === "hub") {
+      this.hubBannerHost.append(
+        h(
+          "div",
+          { class: "ops-banner ops-banner--info" },
+          h("span", {}, "Fleet scope is for managed nodes only. Hub health and Hub updates live in #/hub."),
+          h(
+            "button",
+            {
+              type: "button",
+              class: "btn btn-sm",
+              onClick: () => this.ctx.openApp("hub"),
+            },
+            "Open Hub",
+          ),
+        ),
+      );
+    }
+  }
+
+  private renderFleetTabs(): void {
+    clear(this.fleetTabsBar);
+    const makeTab = (id: "nodes" | "updates", label: string) =>
+      h(
+        "button",
+        {
+          type: "button",
+          role: "tab",
+          ariaSelected: this.fleetTab === id,
+          class: `ops-tab${this.fleetTab === id ? " is-active" : ""}`,
+          onClick: () => this.switchFleetTab(id),
+        },
+        label,
+      );
+    this.fleetTabsBar.append(makeTab("nodes", "Nodes"), makeTab("updates", "Node Updates"));
+  }
+
+  private switchFleetTab(tab: "nodes" | "updates"): void {
+    this.fleetTab = tab;
+    this.renderFleetTabs();
+    if (tab === "updates") {
+      this.nodesPane.classList.add("hidden");
+      this.updatesPane.classList.remove("hidden");
+      this.updatesCleanup?.();
+      this.updatesCleanup = renderUpdatesTab({
+        ctx: this.ctx,
+        host: this.updatesPane,
+        actions: h("div", {}),
+      });
+    } else {
+      this.updatesCleanup?.();
+      this.updatesCleanup = null;
+      this.updatesPane.classList.add("hidden");
+      this.nodesPane.classList.remove("hidden");
+    }
   }
 
   destroy(): void {
     this.destroyed = true;
     this.createdToken = null;
+    this.updatesCleanup?.();
+    this.updatesCleanup = null;
     if (this.refreshTimer !== null) {
       window.clearInterval(this.refreshTimer);
       this.refreshTimer = null;
@@ -733,7 +821,7 @@ class FleetView {
               class: "ops-badge ops-badge-warn ops-update-link-badge",
               onClick: (e: Event) => {
                 e.stopPropagation();
-                this.openApp("controlpanel", { section: "updates" });
+                this.openApp("fleet", { tab: "updates" });
               },
             },
             `update available (${n.latestVersion ?? "new"})`,

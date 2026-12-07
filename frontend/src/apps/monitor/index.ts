@@ -22,6 +22,7 @@ import {
   type GlobalScope,
 } from "../../core/scope";
 import { fetchFleetSummaries, type FleetNodeSummary } from "../ops/api";
+import { renderUpdatesTab } from "../controlpanel/updates";
 import type {
   ComponentHealth,
   MonitorDisk,
@@ -280,8 +281,8 @@ class MonitorApp {
           "Your access to Resource Monitor was revoked by a group policy change. Ask an administrator if you need access again.",
         ),
         (() => {
-          const btn = h("button", { class: "btn btn-ghost", type: "button" }, "Close window");
-          btn.addEventListener("click", () => this.ctx.window.close());
+          const btn = h("button", { class: "btn btn-ghost", type: "button" }, "Back to Overview");
+          btn.addEventListener("click", () => this.ctx.openApp("overview"));
           return btn;
         })(),
       ),
@@ -879,6 +880,85 @@ class MonitorApp {
       );
     }
     this.fleetHost.appendChild(failSection);
+
+    // History range selector (15m / 1h / 6h / 24h / 7d)
+    const histSection = h("section", { class: "mon-section" }, h("h3", { class: "mon-section-title" }, "Telemetry History"));
+    const rangeBar = h("div", { class: "ops-toolbar" });
+    const histOutput = h("div", { class: "muted small" }, "Select a range to inspect 1-minute SQLite rollups.");
+    for (const r of ["15m", "1h", "6h", "24h", "7d"]) {
+      const btn = h("button", { type: "button", class: "btn btn-sm" }, r);
+      btn.addEventListener("click", () => {
+        histOutput.textContent = `Loading ${r} history...`;
+        void this.ctx.api
+          .get<{ points: Array<{ ts: number; cpuPercent?: number | null; memUsedPercent?: number | null; load1?: number | null }> }>(
+            `/api/ops/nodes/${encodeURIComponent(node.nodeId)}/history?range=${r}`,
+          )
+          .then((res) => {
+            const pts = res.points ?? [];
+            if (pts.length === 0) {
+              histOutput.textContent = `No rollup points in ${r} window yet.`;
+              return;
+            }
+            const cpus = pts.map((p) => p.cpuPercent).filter((v): v is number => typeof v === "number");
+            const mems = pts.map((p) => p.memUsedPercent).filter((v): v is number => typeof v === "number");
+            const avgCpu = cpus.length ? (cpus.reduce((a, b) => a + b, 0) / cpus.length).toFixed(1) : "n/a";
+            const maxMem = mems.length ? Math.max(...mems).toFixed(1) : "n/a";
+            histOutput.replaceChildren(
+              h("div", { class: "small" }, `${r}: ${pts.length} point(s) | Avg CPU: ${avgCpu}% | Peak Mem: ${maxMem}%`),
+              ...(cpus.length > 1 ? [sparkline(cpus, { width: 280, height: 42 })] : []),
+            );
+          })
+          .catch((e) => {
+            histOutput.textContent = `History error: ${e instanceof Error ? e.message : String(e)}`;
+          });
+      });
+      rangeBar.appendChild(btn);
+    }
+    histSection.append(rangeBar, histOutput);
+    this.fleetHost.appendChild(histSection);
+
+    // Deep Inspection panel (on-demand, audited, distinguishes not_supported vs not_allowed_by_policy)
+    const deepSection = h("section", { class: "mon-section" }, h("h3", { class: "mon-section-title" }, "Deep Inspection (Audited)"));
+    const deepBar = h("div", { class: "ops-toolbar" });
+    const deepOut = h("div", { class: "muted small" }, "Run an on-demand signed read tool on this node.");
+    for (const tool of ["top_processes", "listening_ports", "journal_read", "service_status", "pm2_status"]) {
+      const btn = h("button", { type: "button", class: "btn btn-sm" }, tool);
+      btn.addEventListener("click", () => {
+        deepOut.textContent = `Running ${tool}...`;
+        const args = tool === "journal_read" ? { lines: 40 } : tool === "service_status" ? { unit: "astermon-node.service" } : {};
+        void this.ctx.api
+          .post<{ state: string; message?: string; result?: { stdout?: string; stderr?: string; error?: string; data?: unknown } }>(
+            `/api/ops/nodes/${encodeURIComponent(node.nodeId)}/deep-tool`,
+            { tool, args },
+          )
+          .then((res) => {
+            if (res.state === "not_supported" || res.state === "not_allowed_by_policy") {
+              deepOut.replaceChildren(banner("warning", res.message || res.state));
+              return;
+            }
+            const text =
+              res.result?.stdout ||
+              (res.result?.data ? JSON.stringify(res.result.data, null, 2) : "") ||
+              res.result?.error ||
+              res.result?.stderr ||
+              "Completed with empty output.";
+            deepOut.replaceChildren(h("pre", { class: "ops-pre" }, text));
+          })
+          .catch((e) => {
+            deepOut.replaceChildren(banner("error", e instanceof Error ? e.message : String(e)));
+          });
+      });
+      deepBar.appendChild(btn);
+    }
+    deepSection.append(deepBar, deepOut);
+    this.fleetHost.appendChild(deepSection);
+
+    // Node Updates section
+    const updSection = h("section", { class: "mon-section" }, h("h3", { class: "mon-section-title" }, "Node Updates"));
+    const updHost = h("div", {});
+    renderUpdatesTab({ ctx: this.ctx, host: updHost, actions: h("div", {}) });
+    updSection.appendChild(updHost);
+    this.fleetHost.appendChild(updSection);
   }
 
   private staticCard(title: string, value: string, sub: string, history?: number[]): HTMLElement {

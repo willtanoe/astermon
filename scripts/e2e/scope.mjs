@@ -9,20 +9,26 @@ export async function runScopeSuite() {
   }) => {
     const scopeSel = page.locator("select.taskbar-scope-select");
     await waitForNamedState(
-      "taskbar scope selector rendered",
-      () => Boolean(document.querySelector("select.taskbar-scope-select")),
-      { containerSelector: ".taskbar", timeoutMs: 5000 },
+      "ops topbar scope selector and Hub pill rendered",
+      () =>
+        Boolean(document.querySelector("select.taskbar-scope-select")) &&
+        Boolean(document.querySelector('[data-testid="hub-health-pill"]')),
+      { containerSelector: ".ops-topbar", timeoutMs: 5000 },
     );
     assert.equal(await scopeSel.inputValue(), "fleet", "Default global scope must be fleet");
+    assert.ok(
+      (await page.evaluate(() => window.location.hash)).startsWith("#/overview"),
+      "Default route must be #/overview",
+    );
 
     const overviewCard = page.locator('[data-testid="fleet-overview"]');
     await waitForNamedState(
-      "fleet overview window rendered with online count",
-      () => /\d+\s+online/i.test(document.querySelector('[data-testid="fleet-overview"]')?.textContent || ""),
+      "fleet overview rendered with online count",
+      () => /\d+\s*\/\s*\d+\s+online/i.test(document.querySelector('[data-testid="fleet-overview"]')?.textContent || ""),
       { containerSelector: "body", timeoutMs: 5000 },
     );
     const overviewText = await overviewCard.innerText();
-    assert.match(overviewText, /\d+\s+online/i, "Fleet Overview must show online node count");
+    assert.match(overviewText, /\d+\s*\/\s*\d+\s+online/i, "Fleet Overview must show online node count");
     assert.equal(
       await overviewCard.locator('button:text-is("Approve"), button:text-is("Reject"), button:text-is("Request Update"), button:text-is("Revoke")').count(),
       0,
@@ -33,7 +39,7 @@ export async function runScopeSuite() {
       const opts = Array.from(el.options).map((o) => o.value);
       return opts.find((v) => v.startsWith("node:")) || "";
     });
-    assert.ok(onlineOpt, "Taskbar scope selector must include the online node");
+    assert.ok(onlineOpt, "Topbar scope selector must include the online node");
 
     await openApp("monitor");
     await waitForNamedState(
@@ -42,27 +48,29 @@ export async function runScopeSuite() {
       { containerSelector: ".monitor-app" },
     );
 
-    // Switch scope -> updates Resource Monitor, Fleet Overview, and Approvals, while Control Panel > Profile stays hub-scoped
+    // Switch scope -> updates Monitor hash route & Overview title, while Control Panel stays hub-scoped
     await scopeSel.selectOption(onlineOpt);
     await waitForNamedState(
       "resource monitor switches to node view on scope change",
       () => (document.querySelector(".monitor-app")?.textContent || "").includes("CPU"),
       { containerSelector: ".monitor-app", timeoutMs: 5000 },
     );
+
+    await openApp("overview");
     await waitForNamedState(
-      "fleet overview updates title to selected node",
-      () => /Fleet Overview \(/.test(document.querySelector('[data-testid="fleet-overview"]')?.textContent || ""),
+      "overview updates title to selected node",
+      () => /NODE OVERVIEW:/i.test(document.querySelector('[data-testid="fleet-overview"]')?.textContent || ""),
       { containerSelector: '[data-testid="fleet-overview"]', timeoutMs: 5000 },
     );
 
     await openApp("approvals");
     await waitForNamedState(
-      "approvals window rendered in node scope",
+      "approvals rendered in node scope",
       () => Boolean(document.querySelector(".ops-approvals-app")),
       { containerSelector: ".ops-approvals-app", timeoutMs: 5000 },
     );
 
-    await openApp("controlpanel");
+    await openApp("controlpanel", { section: "profile" });
     await waitForNamedState(
       "control panel profile stays hub-scoped",
       () => {
@@ -72,124 +80,37 @@ export async function runScopeSuite() {
       { containerSelector: ".app-controlpanel", timeoutMs: 5000 },
     );
 
-    await scopeSel.selectOption("fleet");
+    await openApp("hub");
     await waitForNamedState(
-      "fleet overview title restored to Fleet Overview",
-      () => (document.querySelector('[data-testid="fleet-overview"] .fleet-overview-title')?.textContent || "").trim() === "Fleet Overview",
+      "hub screen rendered via #/hub",
+      () => (document.querySelector('[data-testid="hub-view"]')?.textContent || "").includes("Hub Control Plane"),
+      { containerSelector: '[data-testid="hub-view"]', timeoutMs: 5000 },
+    );
+
+    await scopeSel.selectOption("fleet");
+    await openApp("overview");
+    await waitForNamedState(
+      "overview title restored to FLEET OVERVIEW",
+      () => (document.querySelector('[data-testid="fleet-overview"]')?.textContent || "").includes("FLEET OVERVIEW"),
       { containerSelector: '[data-testid="fleet-overview"]', timeoutMs: 5000 },
     );
 
-    // 2. Verify Fleet Overview is a real window with no overlap at 1440x900 and 800x560
-    const assertNoOverlap = async (label) => {
-      const ov = await page.evaluate(() => {
-        const win = document.querySelector('section.window[data-app-id="overview"]');
-        if (!(win instanceof HTMLElement)) return { ok: false, reason: "overview window missing" };
-        const wr = win.getBoundingClientRect();
-        const eps = 1;
-        const collides = (r) =>
-          wr.left < r.right - eps &&
-          r.left < wr.right - eps &&
-          wr.top < r.bottom - eps &&
-          r.top < wr.bottom - eps;
-        for (const el of document.querySelectorAll(".desktop-icon, .widget-card")) {
-          const r = el.getBoundingClientRect();
-          if (r.width > 0 && r.height > 0 && collides(r)) {
-            return { ok: false, reason: `overlaps ${el.className}`, wr, r };
-          }
-        }
-        return { ok: true, wr };
-      });
-      assert.ok(ov.ok, `${label}: ${ov.reason || "overlap"} wr=${JSON.stringify(ov.wr)} r=${JSON.stringify(ov.r)}`);
-    };
-
-    await assertNoOverlap("1440x900 first load");
-
-    // Drag, minimize, restore, close, verify closed persistence across reload, reopen from Launcher
-    // Bring overview window to front before dragging
-    const taskbarBtn = page.locator("button.taskbar-app", { hasText: "Fleet Overview" }).first();
-    await taskbarBtn.click();
-    const winLoc = page.locator('section.window[data-app-id="overview"]');
-    const titlebar = winLoc.locator(".win-titlebar");
-    const beforeBox = await winLoc.boundingBox();
-    assert.ok(beforeBox, "overview window boundingBox must exist");
-    const tbBox = await titlebar.boundingBox();
-    assert.ok(tbBox, "overview titlebar boundingBox must exist");
-    await page.mouse.move(tbBox.x + tbBox.width / 2, tbBox.y + tbBox.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(tbBox.x + tbBox.width / 2 + 40, tbBox.y + tbBox.height / 2 + 30, { steps: 5 });
-    await page.mouse.up();
-    const afterDrag = await winLoc.boundingBox();
-    assert.ok(afterDrag && (Math.abs(afterDrag.x - beforeBox.x) >= 20 || Math.abs(afterDrag.y - beforeBox.y) >= 15), "overview window must move when dragged");
-
-    await winLoc.locator(".win-control-minimize").click();
+    // Verify responsive layouts: 1440x900, 1024x768, 390x844
+    await page.setViewportSize({ width: 390, height: 844 });
     await waitForNamedState(
-      "overview window minimized",
-      () => document.querySelector('section.window[data-app-id="overview"]')?.classList.contains("is-minimized") || false,
-      { containerSelector: "body", timeoutMs: 3000 },
-    );
-    await taskbarBtn.click();
-    await waitForNamedState(
-      "overview window restored from taskbar",
-      () => !document.querySelector('section.window[data-app-id="overview"]')?.classList.contains("is-minimized"),
-      { containerSelector: "body", timeoutMs: 3000 },
-    );
-
-    await winLoc.locator(".win-control-close").click();
-    await waitForNamedState(
-      "overview window closed and persisted",
-      () => !document.querySelector('section.window[data-app-id="overview"]') && localStorage.getItem("astermon:overview-closed:v1") === "1",
-      { containerSelector: "body", timeoutMs: 3000 },
-    );
-
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await waitForNamedState(
-      "taskbar rendered after reload with overview staying closed",
-      () => Boolean(document.querySelector("select.taskbar-scope-select")),
-      { containerSelector: ".taskbar", timeoutMs: 5000 },
-    );
-    await page.waitForTimeout(250);
-    assert.equal(await page.locator('section.window[data-app-id="overview"]').count(), 0, "overview must stay closed across reload");
-
-    // Reopen from Launcher
-    await openApp("launcher");
-    await waitForNamedState(
-      "launcher rendered with Fleet Overview entry",
-      () => Array.from(document.querySelectorAll(".launcher-grid .launcher-tile")).some((el) => (el.textContent || "").includes("Fleet Overview")),
-      { containerSelector: 'section.window[data-app-id="launcher"]', timeoutMs: 5000 },
-    );
-    await page.locator(".launcher-grid .launcher-tile").filter({ hasText: "Fleet Overview" }).first().click();
-    await waitForNamedState(
-      "overview reopened from launcher",
-      () => Boolean(document.querySelector('section.window[data-app-id="overview"] [data-testid="fleet-overview"]')),
+      "mobile bottom nav visible at 390x844 without horizontal overflow",
+      () => {
+        const nav = document.querySelector(".ops-bottom-nav");
+        if (!nav) return false;
+        const style = window.getComputedStyle(nav);
+        return style.display !== "none" && document.documentElement.scrollWidth <= window.innerWidth + 2;
+      },
       { containerSelector: "body", timeoutMs: 5000 },
     );
 
-    // Check 800x560 first-load: desktop icons and widgets must remain uncovered (overview does not auto-open in mobile/compact mode)
-    const emptySessionSaved = page.waitForResponse(
-      (r) =>
-        r.url().includes("/api/desktop/session") &&
-        r.request().method() === "PUT" &&
-        (r.request().postData() || "").includes('"windows":[]'),
-      { timeout: 5000 },
-    ).catch(() => null);
-    for (const appId of ["overview", "launcher", "controlpanel", "approvals", "monitor"]) {
-      const closeBtn = page.locator(`section.window[data-app-id="${appId}"] .win-control-close`);
-      if (await closeBtn.count()) await closeBtn.first().click();
-    }
-    await emptySessionSaved;
-    await page.setViewportSize({ width: 800, height: 560 });
-    await page.evaluate(() => localStorage.removeItem("astermon:overview-closed:v1"));
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await waitForNamedState(
-      "desktop icons rendered at 800x560",
-      () => document.querySelectorAll(".desktop-icon").length > 0,
-      { containerSelector: ".desktop-icons", timeoutMs: 5000 },
-    );
-    await page.waitForTimeout(200);
-    assert.equal(await page.locator('section.window[data-app-id="overview"]').count(), 0, "overview must not auto-open and cover icons at 800x560");
-
-    // Verify outdated count matches across Fleet Overview, Fleet header, and Control Panel > Updates
     await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Verify outdated count matches across Overview, Fleet header, and Fleet > Node Updates
     await page.route("**/api/ops/nodes/updates/latest*", async (route) => {
       await route.fulfill({
         status: 200,
@@ -220,16 +141,11 @@ export async function runScopeSuite() {
       }
       await route.fulfill({ response: resp, json });
     });
+
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitForNamedState(
-      "overview auto-opened at 1440x900",
-      () => /\d+\s+online/i.test(document.querySelector('[data-testid="fleet-overview"]')?.textContent || ""),
-      { containerSelector: "body", timeoutMs: 5000 },
-    );
-    await page.locator('[data-testid="fleet-overview"] button:text-is("Refresh")').click();
-    await waitForNamedState(
       "overview updates count reflects 99.99.0 release",
-      () => (document.querySelector('[data-testid="fleet-overview"]')?.textContent || "").includes("1 updates"),
+      () => (document.querySelector('[data-testid="fleet-overview"]')?.textContent || "").includes("1 outdated"),
       { containerSelector: '[data-testid="fleet-overview"]', timeoutMs: 5000 },
     );
     await openApp("fleet");
@@ -238,11 +154,11 @@ export async function runScopeSuite() {
       () => (document.querySelector(".ops-fleet-app")?.textContent || "").includes("1 outdated"),
       { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
     );
-    await openApp("controlpanel", { section: "updates" });
+    await openApp("fleet", { tab: "updates" });
     await waitForNamedState(
-      "control panel updates shows 99.99.0 for web-01",
-      () => (document.querySelector(".app-controlpanel")?.textContent || "").includes("99.99.0"),
-      { containerSelector: ".app-controlpanel", timeoutMs: 5000 },
+      "fleet node updates tab shows 99.99.0 for web-01",
+      () => (document.querySelector(".ops-fleet-updates-pane")?.textContent || "").includes("99.99.0"),
+      { containerSelector: ".ops-fleet-updates-pane", timeoutMs: 5000 },
     );
   });
 }

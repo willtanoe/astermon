@@ -20,6 +20,42 @@ this file by `scripts/changelog-section.sh`.
 - Static musl builds are **not** planned for 0.1.x (see
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
+## [0.13.0] - 2026-12-07
+
+### Added
+
+- Replaced the floating-window desktop metaphor with a responsive ops shell
+  (`frontend/src/shell/ops-shell.ts`) and hash router
+  (`frontend/src/core/router.ts`) supporting `#/overview` (attention-first
+  landing), `#/fleet`, `#/nodes/:id/monitor`, `#/hub`, `#/agent`,
+  `#/approvals`, `#/audit`, and `#/settings/:section`.
+- Added the permanent top-bar Hub health indicator (`Hub: ok` / `Hub: N issue(s)`
+  linking to `#/hub`), `/` and `Ctrl+K` quick jump modal, optional desktop
+  Ops Agent side drawer, compact `1024x768` icon rail, and `390x844` mobile
+  drawer + sticky bottom bar.
+- Added the Hub Control Plane screen (`#/hub`, `frontend/src/apps/hub/index.ts`)
+  showing Hub uptime, SQLite/WAL sizes, rollup status, SSE client count, LLM
+  sidecar health, daily LLM usage, and Hub release status + upgrade command
+  without host OS metrics.
+- Added `15m / 1h / 6h / 24h / 7d` rollup history queries and audited deep
+  inspection tools (`top_processes`, `listening_ports`, `journal_read`,
+  `service_status`, `pm2_status`) to Node Detail Monitor.
+
+### Changed
+
+- Moved Node Updates to `#/fleet?tab=updates` and `#/nodes/:id/monitor`,
+  ordered primary navigation by JTBD (`Overview`, `Fleet`, `Monitor`,
+  `Ops Agent`, `Approvals`, `Audit`, `Hub`, `Control Panel`), and wired
+  `#/settings/logs` for Hub Logs.
+
+### Removed
+
+- Retired dead floating-window and desktop-icon modules (`wm.ts`, `desktop.ts`,
+  `desktop-icons.ts`, `desktop-space.ts`, `icon-layout.ts`, `taskbar-order.ts`,
+  `widgets.ts`, `window-*.ts`, `personalize.ts`, `display-settings.ts`,
+  `panels.ts`, `launcher/index.ts`, `taskbar.css`, `widgets.css`) and mapped
+  test coverage in `docs/reports/TEST-MAPPING-phase-2.md`.
+
 ## [0.12.0] - 2026-12-07
 
 ### Added

@@ -350,8 +350,8 @@ export async function runSuite(suiteName, opts, testFn) {
     });
 
     let navigations = 0;
-    page.on("framenavigated", (f) => {
-      if (f === page.mainFrame()) navigations += 1;
+    page.on("load", () => {
+      navigations += 1;
     });
 
     await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
@@ -364,8 +364,8 @@ export async function runSuite(suiteName, opts, testFn) {
     await page.fill('input[type="password"]', "Pw-Test-Password-123!");
     await page.click('button[type="submit"]');
     await waitForNamedState(
-      "desktop taskbar and window manager ready",
-      () => Boolean(document.querySelector(".taskbar") && window.astermon?.openApp),
+      "ops shell and hash router ready",
+      () => Boolean(document.querySelector(".ops-shell") && window.astermon?.openApp),
       { containerSelector: "body" },
     );
 
@@ -396,8 +396,8 @@ export async function runSuite(suiteName, opts, testFn) {
       await waitForHealth(baseUrl);
       await page.reload({ waitUntil: "domcontentloaded" });
       await waitForNamedState(
-        "desktop ready after hub restart",
-        () => Boolean(document.querySelector(".taskbar") && window.astermon?.openApp),
+        "ops shell ready after hub restart",
+        () => Boolean(document.querySelector(".ops-shell") && window.astermon?.openApp),
         { containerSelector: "body" },
       );
       if (withNode) {
@@ -409,39 +409,17 @@ export async function runSuite(suiteName, opts, testFn) {
             const d = await r.json();
             return Array.isArray(d.items) && d.items.some((n) => n.online === true);
           },
-          { containerSelector: ".taskbar", timeoutMs: 15000 },
+          { containerSelector: ".ops-shell", timeoutMs: 15000 },
         );
       }
     };
 
-    const resizeWindowAndSettle = async (appSelector, { left = 0, top = 0, width, height }) => {
-      await page.evaluate(
-        ([sel, l, t, w, h]) => {
-          const win = document.querySelector(sel)?.closest(".window");
-          if (win instanceof HTMLElement) {
-            win.style.left = `${l}px`;
-            win.style.top = `${t}px`;
-            win.style.width = `${w}px`;
-            win.style.height = `${h}px`;
-            win.style.zIndex = "9999";
-          }
-        },
-        [appSelector, left, top, width, height],
-      );
+    const resizeWindowAndSettle = async (_appSelector, { width, height }) => {
+      await page.setViewportSize({ width, height });
       await waitForNamedState(
-        `window ${appSelector} settled at ${width}x${height}`,
-        ([sel, l, t, w, h]) => {
-          const win = document.querySelector(sel)?.closest(".window");
-          if (!(win instanceof HTMLElement)) return false;
-          const r = win.getBoundingClientRect();
-          return (
-            Math.abs(r.width - w) <= 1.5 &&
-            Math.abs(r.height - h) <= 1.5 &&
-            Math.abs(r.left - l) <= 1.5 &&
-            Math.abs(r.top - t) <= 1.5
-          );
-        },
-        { containerSelector: appSelector, arg: [appSelector, left, top, width, height], timeoutMs: 5000 },
+        `viewport settled at ${width}x${height}`,
+        ([w, h]) => Math.abs(window.innerWidth - w) <= 2 && Math.abs(window.innerHeight - h) <= 2,
+        { containerSelector: "body", arg: [width, height], timeoutMs: 5000 },
       );
     };
 

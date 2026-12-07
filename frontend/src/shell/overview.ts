@@ -1,5 +1,4 @@
-// Read-only Fleet Overview window view.
-// Every summary item links directly into the matching window with scope/filter preset.
+// Attention-First Fleet Overview (#/overview).
 
 import {
   fetchFleetSummaries,
@@ -12,14 +11,43 @@ import {
 } from "../apps/ops/api";
 import type { ApiClient } from "../core/api";
 import { h } from "../core/dom";
-import { relativeTime } from "../core/format";
+import { formatDuration, relativeTime } from "../core/format";
 import {
   aggregateFleetSummaries,
   getScope,
   isNodeUpdateAvailable,
+  setScope,
   subscribeScope,
   type GlobalScope,
 } from "../core/scope";
+
+export interface AttentionItem {
+  id: string;
+  severity: "critical" | "warning" | "action" | "info";
+  kind: string;
+  nodeId: string;
+  nodeLabel: string;
+  title: string;
+  detail: string;
+  threshold: string;
+  route: string;
+  lastSeenAt?: number | null;
+}
+
+export interface AttentionSnapshot {
+  generatedAt: number;
+  counts: { critical: number; warning: number; action: number; info: number };
+  items: AttentionItem[];
+}
+
+interface HubHealthSummary {
+  status: string;
+  version: string;
+  uptimeSecs: number;
+  dbOk: boolean;
+  sseClientCount: number;
+  issues?: string[];
+}
 
 export interface FleetOverviewOptions {
   api: ApiClient;
@@ -35,7 +63,7 @@ export interface FleetOverviewHandle {
 
 export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHandle {
   const el = h("section", {
-    class: "fleet-overview-app",
+    class: "fleet-overview-app ops-app",
     ariaLabel: "Fleet Overview",
     dataset: { testid: "fleet-overview" },
   });
@@ -44,6 +72,8 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
   let summaries: FleetNodeSummary[] = [];
   let approvals: OpsApproval[] = [];
   let auditItems: OpsAuditRecord[] = [];
+  let attention: AttentionSnapshot | null = null;
+  let hubHealth: HubHealthSummary | null = null;
   let cachedLatestVersion: string | null = null;
   let loading = true;
   let errorMsg: string | null = null;
@@ -52,200 +82,313 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
     if (disposed) return;
     el.replaceChildren();
     const scope: GlobalScope = getScope();
-    const scopedSummaries =
-      scope.kind === "hub"
-        ? []
-        : scope.kind === "node"
-          ? summaries.filter((n) => n.nodeId === scope.nodeId)
-          : summaries;
-    const agg = aggregateFleetSummaries(scopedSummaries, cachedLatestVersion);
-    const pendingApprovals = approvals.filter((a) => {
-      if (a.status !== "pending") return false;
-      if (scope.kind === "hub") return !a.nodeId;
-      if (scope.kind === "node") return a.nodeId === scope.nodeId;
-      return true;
-    });
-    const recentAudit = auditItems
-      .filter((r) => {
-        if (scope.kind === "hub") return !r.nodeId;
-        if (scope.kind === "node") return r.nodeId === scope.nodeId;
-        return true;
-      })
-      .slice(0, 5);
-    const labelByNodeId = new Map(summaries.map((n) => [n.nodeId, n.label]));
 
-    const head = h(
-      "div",
-      { class: "fleet-overview-head" },
-      h("strong", { class: "fleet-overview-title" }, scope.kind === "hub" ? "Fleet Overview (Hub selected)" : scope.kind === "node" ? `Fleet Overview (${scopedSummaries[0]?.label || scope.nodeId})` : "Fleet Overview"),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "btn btn-sm",
-          onClick: () => void refresh(),
-        },
-        "Refresh",
-      ),
-    );
-    el.appendChild(head);
-
-    if (loading && summaries.length === 0) {
-      el.appendChild(h("div", { class: "fleet-overview-muted" }, "Loading fleet overview..."));
-      return;
-    }
-    if (errorMsg) {
-      el.appendChild(h("div", { class: "fleet-overview-muted" }, errorMsg));
-      return;
-    }
-
-    const statsRow = h(
-      "div",
-      { class: "fleet-overview-stats" },
-      statLink(`${agg.onlineCount} online`, "is-ok", () => opts.onOpenApp("fleet", { filter: "online" })),
-      statLink(`${agg.offlineCount} offline`, agg.offlineCount > 0 ? "is-warn" : "", () =>
-        opts.onOpenApp("fleet", { filter: "offline" }),
-      ),
-      statLink(`${agg.staleCount} stale`, agg.staleCount > 0 ? "is-warn" : "", () =>
-        opts.onOpenApp("fleet", { filter: "stale" }),
-      ),
-      statLink(
-        cachedLatestVersion === null && agg.updateAvailableCount === 0
-          ? "latest unknown"
-          : `${agg.updateAvailableCount} updates`,
-        agg.updateAvailableCount > 0 ? "is-info" : "",
-        () => opts.onOpenApp("controlpanel", { section: "updates" }),
-      ),
-      statLink(`${pendingApprovals.length} pending approvals`, pendingApprovals.length > 0 ? "is-warn" : "", () =>
-        opts.onOpenApp("approvals", { scope: scope.kind === "node" ? scope.nodeId : "fleet" }),
-      ),
-    );
-    el.appendChild(statsRow);
-
-    const attentionEl = h("div", { class: "fleet-overview-section" }, h("div", { class: "fleet-overview-subtitle" }, "Needs Attention"));
-    if (agg.attentionNodes.length === 0) {
-      attentionEl.appendChild(
+    if (scope.kind === "hub") {
+      const hasLocal = summaries.some((n) => n.isLocal);
+      const localNode = summaries.find((n) => n.isLocal);
+      const header = h(
+        "div",
+        { class: "ops-header" },
+        h("h2", {}, "HUB OVERVIEW"),
         h(
-          "div",
-          { class: "fleet-overview-muted" },
-          cachedLatestVersion === null
-            ? "All visible nodes are healthy (latest release unknown)."
-            : "All visible nodes are healthy and up to date.",
-        ),
-      );
-    } else {
-      const list = h("div", { class: "fleet-overview-list" });
-      for (const n of agg.attentionNodes.slice(0, 5)) {
-        const reasons: string[] = [];
-        const hasUpdate = isNodeUpdateAvailable(n, cachedLatestVersion);
-        if (n.status !== "online") reasons.push(n.status);
-        if ((n.failedServiceCount ?? 0) > 0) reasons.push(`${n.failedServiceCount} failed service(s)`);
-        if ((n.maxDiskPercent ?? 0) >= 85) reasons.push(`disk ${n.maxDiskPercent}%`);
-        if ((n.memUsedPercent ?? 0) >= 85) reasons.push(`mem ${(n.memUsedPercent ?? 0).toFixed(0)}%`);
-        if (hasUpdate) reasons.push(`update ${n.latestVersion ?? cachedLatestVersion ?? "available"}`);
-        const btn = h(
           "button",
           {
             type: "button",
-            class: "fleet-overview-item",
-            onClick: () =>
-              opts.onOpenApp(
-                hasUpdate && reasons.length === 1 ? "controlpanel" : "fleet",
-                hasUpdate && reasons.length === 1 ? { section: "updates" } : { nodeId: n.nodeId },
-              ),
+            class: "btn btn-sm",
+            onClick: () => setScope({ kind: "fleet" }),
           },
-          h("span", { class: "fleet-overview-item-label" }, n.label),
-          h("span", { class: "fleet-overview-item-meta" }, reasons.join(" | ")),
-        );
-        list.appendChild(btn);
-      }
-      attentionEl.appendChild(list);
+          "Back to Fleet",
+        ),
+      );
+      const cards = h(
+        "div",
+        { class: "fleet-ov-grid" },
+        ovCard(
+          "Hub Process",
+          hubHealth ? hubHealth.status.toUpperCase() : "Loading",
+          hubHealth
+            ? `v${hubHealth.version} | Uptime ${formatDuration(hubHealth.uptimeSecs)}`
+            : "Checking Hub health",
+          () => opts.onOpenApp("hub"),
+        ),
+        ovCard(
+          "Control Plane",
+          hubHealth?.dbOk ? "SQLite OK" : "Check Hub",
+          hubHealth ? `${hubHealth.sseClientCount} SSE client(s)` : "",
+          () => opts.onOpenApp("hub"),
+        ),
+      );
+      const localMsg = hasLocal && localNode
+        ? h(
+            "div",
+            { class: "ops-card" },
+            h("p", {}, `Co-located node '${localNode.label}' is enrolled (${localNode.status}).`),
+            h(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-sm btn-primary",
+                onClick: () => opts.onOpenApp("monitor", { nodeId: localNode.nodeId }),
+              },
+              "Open Local Node Monitor",
+            ),
+          )
+        : h(
+            "div",
+            { class: "ops-banner ops-banner--info" },
+            "Hub machine metrics unavailable: enroll the local node agent to monitor this host.",
+          );
+      el.append(header, cards, localMsg);
+      return;
     }
-    el.appendChild(attentionEl);
 
-    const activityEl = h("div", { class: "fleet-overview-section" }, h("div", { class: "fleet-overview-subtitle" }, "Recent Activity"));
-    if (recentAudit.length === 0) {
-      activityEl.appendChild(h("div", { class: "fleet-overview-muted" }, "No recent node activity."));
-    } else {
-      const list = h("div", { class: "fleet-overview-list" });
-      for (const r of recentAudit) {
-        const actorLabel = r.nodeId ? labelByNodeId.get(r.nodeId) || r.nodeId : "Hub";
-        list.appendChild(
-          h(
+    const scopedSummaries =
+      scope.kind === "node"
+        ? summaries.filter((n) => n.nodeId === scope.nodeId)
+        : summaries;
+    const agg = aggregateFleetSummaries(scopedSummaries);
+    const pendingApprovals = approvals.filter(
+      (a) => a.status === "pending" && (scope.kind !== "node" || a.nodeId === scope.nodeId),
+    );
+    const outdatedCount = scopedSummaries.filter((n) =>
+      isNodeUpdateAvailable(n, cachedLatestVersion),
+    ).length;
+
+    const scopedItems = (attention?.items ?? []).filter(
+      (i) => scope.kind !== "node" || i.nodeId === scope.nodeId,
+    );
+    const critCount = scopedItems.filter((i) => i.severity === "critical").length;
+    const warnCount = scopedItems.filter((i) => i.severity === "warning").length;
+
+    const headerTitle =
+      scope.kind === "node"
+        ? `NODE OVERVIEW: ${scopedSummaries[0]?.label ?? scope.nodeId}`
+        : "FLEET OVERVIEW";
+    const header = h(
+      "div",
+      { class: "ops-header" },
+      h("h2", {}, headerTitle),
+      scope.kind === "node"
+        ? h(
             "button",
             {
               type: "button",
-              class: "fleet-overview-item",
-              onClick: () => opts.onOpenApp("audit", { nodeId: r.nodeId ?? "" }),
+              class: "btn btn-sm",
+              onClick: () => setScope({ kind: "fleet" }),
             },
-            h("span", { class: "fleet-overview-item-label" }, `${r.eventType} (${r.status})`),
-            h("span", { class: "fleet-overview-item-meta" }, `${actorLabel} | ${relativeTime(r.ts)}`),
+            "Back to Fleet",
+          )
+        : null,
+    );
+
+    if (loading && summaries.length === 0) {
+      el.append(header, h("div", { class: "ops-empty" }, "Loading fleet overview..."));
+      return;
+    }
+
+    if (errorMsg && summaries.length === 0) {
+      el.append(
+        header,
+        h("div", { class: "ops-banner ops-banner--err" }, errorMsg),
+      );
+      return;
+    }
+
+    const kpiStrip = h(
+      "div",
+      { class: "fleet-ov-grid" },
+      ovCard(
+        "NODES",
+        `${agg.onlineCount} / ${agg.totalNodes} online`,
+        `${agg.offlineCount} offline${agg.staleCount > 0 ? ` | ${agg.staleCount} stale` : ""}`,
+        () => opts.onOpenApp("fleet"),
+      ),
+      ovCard(
+        "ATTENTION",
+        `${critCount} critical`,
+        `${warnCount} warning`,
+        () => opts.onOpenApp("fleet"),
+      ),
+      ovCard(
+        "APPROVALS",
+        `${pendingApprovals.length} pending`,
+        pendingApprovals[0]?.expiresAt
+          ? `Expires ${relativeTime(pendingApprovals[0].expiresAt)}`
+          : "None awaiting decision",
+        () =>
+          opts.onOpenApp(
+            "approvals",
+            scope.kind === "node" ? { nodeId: scope.nodeId } : undefined,
+          ),
+      ),
+      ovCard(
+        "UPDATES",
+        `Hub: ${hubHealth?.status ?? "ok"}`,
+        `Nodes: ${outdatedCount} outdated`,
+        () => opts.onOpenApp("fleet", { tab: "updates" }),
+      ),
+    );
+
+    const attnSection = h(
+      "section",
+      { class: "ops-section" },
+      h("h3", {}, "NEEDS ATTENTION"),
+    );
+
+    if (scopedItems.length === 0) {
+      attnSection.append(
+        h("div", { class: "ops-card ops-empty-ok" }, "All clear. No active fleet alerts or pending actions."),
+      );
+    } else {
+      for (const item of scopedItems) {
+        const actions: HTMLElement[] = [];
+        if (item.kind === "approval") {
+          actions.push(
+            h(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-sm btn-primary",
+                onClick: () => opts.onOpenApp("approvals", { nodeId: item.nodeId }),
+              },
+              "Review & Decide",
+            ),
+          );
+        } else if (item.kind === "node_update") {
+          actions.push(
+            h(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-sm",
+                onClick: () => opts.onOpenApp("fleet", { tab: "updates" }),
+              },
+              "Open Fleet Node Updates",
+            ),
+          );
+        } else {
+          actions.push(
+            h(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-sm btn-primary",
+                onClick: () => opts.onOpenApp("monitor", { nodeId: item.nodeId }),
+              },
+              "Open Monitor",
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-sm",
+                onClick: () => opts.onOpenApp("agent", { nodeId: item.nodeId }),
+              },
+              "Ask Ops Agent",
+            ),
+          );
+        }
+        attnSection.append(
+          h(
+            "article",
+            { class: `ops-card ops-attn-card ops-attn--${item.severity}` },
+            h(
+              "div",
+              { class: "ops-card-head" },
+              h(
+                "span",
+                { class: `ops-pill ops-pill--${item.severity}` },
+                item.severity.toUpperCase(),
+              ),
+              h("strong", {}, item.title),
+            ),
+            h(
+              "div",
+              { class: "ops-muted" },
+              `${item.detail} | ${item.threshold}${item.lastSeenAt ? ` | ${relativeTime(item.lastSeenAt)}` : ""}`,
+            ),
+            h("div", { class: "ops-card-actions" }, ...actions),
           ),
         );
       }
-      activityEl.appendChild(list);
     }
-    el.appendChild(activityEl);
+
+    const recentSection = h(
+      "section",
+      { class: "ops-section" },
+      h("h3", {}, "RECENT ACTIVITY"),
+    );
+    const scopedAudit = auditItems
+      .filter((a) => scope.kind !== "node" || a.nodeId === scope.nodeId)
+      .slice(0, 5);
+    if (scopedAudit.length === 0) {
+      recentSection.append(h("div", { class: "ops-muted" }, "No recent audit events."));
+    } else {
+      const list = h("div", { class: "ops-card" });
+      for (const row of scopedAudit) {
+        list.append(
+          h(
+            "div",
+            { class: "ops-activity-row" },
+            h("span", { class: "ops-muted" }, relativeTime(row.ts)),
+            h("span", { class: "ops-node-badge" }, row.nodeId || "hub"),
+            h("span", {}, `${row.eventType}${row.tool ? `: ${row.tool}` : ""} (${row.status})`),
+          ),
+        );
+      }
+      recentSection.append(list);
+    }
+
+    el.append(header, kpiStrip, attnSection, recentSection);
   };
 
-  const refresh = async () => {
-    if (disposed) return;
+  function ovCard(title: string, value: string, sub: string, onClick: () => void): HTMLElement {
+    return h(
+      "button",
+      {
+        type: "button",
+        class: "fleet-ov-card",
+        onClick,
+      },
+      h("div", { class: "fleet-ov-title" }, title),
+      h("div", { class: "fleet-ov-value" }, value),
+      h("div", { class: "fleet-ov-sub" }, sub),
+    );
+  }
+
+  const refresh = async (): Promise<void> => {
     try {
-      const [sumRes, aprRes, audRes] = await Promise.all([
-        fetchFleetSummaries(opts.api, false).catch(() => ({ items: [] as FleetNodeSummary[], latestVersion: null })),
-        listApprovals(opts.api).catch(() => [] as OpsApproval[]),
+      const [fleetRes, attnRes, apprRes, auditRes, latestRes, healthRes] = await Promise.all([
+        fetchFleetSummaries(opts.api, false),
+        opts.api.get<AttentionSnapshot>("/api/ops/attention").catch(() => null),
+        listApprovals(opts.api, "pending").catch(() => []),
         listOpsAudit(opts.api, {}).catch(() => [] as OpsAuditRecord[]),
+        getLatestNodeUpdate(opts.api).catch(() => null),
+        opts.api.get<HubHealthSummary>("/api/hub/health").catch(() => null),
       ]);
       if (disposed) return;
-      summaries = sumRes.items ?? [];
-      if (sumRes.latestVersion !== undefined) {
-        cachedLatestVersion = sumRes.latestVersion ?? cachedLatestVersion;
-      }
-      approvals = aprRes;
-      auditItems = audRes;
+      summaries = fleetRes.items ?? [];
+      attention = attnRes;
+      approvals = apprRes;
+      auditItems = auditRes ?? [];
+      cachedLatestVersion = fleetRes.latestVersion ?? latestRes?.release?.latestVersion ?? null;
+      hubHealth = healthRes;
       loading = false;
       errorMsg = null;
       render();
-
-      // Warm/refresh release metadata in background so slow/offline GitHub never blocks initial render.
-      void getLatestNodeUpdate(opts.api, false)
-        .then((updRes) => {
-          if (disposed) return;
-          const next = updRes?.release?.latestVersion ?? null;
-          if (next && next !== cachedLatestVersion) {
-            cachedLatestVersion = next;
-            render();
-          }
-        })
-        .catch(() => undefined);
     } catch (err) {
       if (disposed) return;
       loading = false;
-      errorMsg = err instanceof Error ? err.message : "Failed to load fleet overview";
+      errorMsg = err instanceof Error ? err.message : "Failed to load overview";
       render();
     }
   };
 
-  const unsubs = [
-    subscribeScope(() => render()),
-    opts.events.on("ops.fleet", () => void refresh()),
-    opts.events.on("ops.node", () => void refresh()),
-    opts.events.on("ops.approval", () => void refresh()),
-    opts.events.on("ops.run", () => void refresh()),
-    opts.events.on("ops.release", (ev) => {
-      const data = (ev as { data?: { latestVersion?: string | null } } | null)?.data;
-      if (data && "latestVersion" in data) {
-        const next = data.latestVersion ?? null;
-        if (next !== cachedLatestVersion) {
-          cachedLatestVersion = next;
-          render();
-        }
-        return;
-      }
-      void refresh();
-    }),
-  ];
-
+  const offScope = subscribeScope(() => render());
+  const offFleet = opts.events.on("ops.fleet", () => void refresh());
+  const offAttn = opts.events.on("ops.attention", () => void refresh());
+  const offAppr = opts.events.on("ops.approval", () => void refresh());
+  const timer = window.setInterval(() => void refresh(), 30_000);
   void refresh();
 
   return {
@@ -253,20 +396,11 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
     refresh,
     dispose() {
       disposed = true;
-      for (const u of unsubs) u();
-      el.remove();
+      offScope();
+      offFleet();
+      offAttn();
+      offAppr();
+      window.clearInterval(timer);
     },
   };
-}
-
-function statLink(text: string, cls: string, onClick: () => void): HTMLElement {
-  return h(
-    "button",
-    {
-      type: "button",
-      class: `fleet-overview-stat ${cls}`.trim(),
-      onClick,
-    },
-    text,
-  );
 }

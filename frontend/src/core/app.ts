@@ -4,8 +4,18 @@ import type { ApiClient } from "./api";
 import type { EventStream } from "./sse";
 import type { Store } from "./store";
 import type { ToastCenter, ToastKind } from "./toast";
-import type { WindowHandle } from "./wm";
 import type { DialogSession } from "./ui";
+
+export interface WindowHandle {
+  id: string;
+  appId: string;
+  close(): void;
+  focus(): void;
+  minimize(): void;
+  maximize(): void;
+  setTitle(title: string): void;
+  isClosed(): boolean;
+}
 
 /** Drag-and-drop type carried by app tiles (Applications folder, desktop icons). */
 export const APP_DRAG_TYPE = "application/x-astermon-app";

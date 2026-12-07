@@ -7,19 +7,19 @@ import { approvalsApp } from "./approvals";
 import { auditApp } from "./audit";
 import { controlPanelApp } from "./controlpanel";
 import { fleetApp } from "./fleet";
-import { launcherApp } from "./launcher";
+import { hubApp } from "./hub";
 import { logsApp } from "./logs";
 import { monitorApp } from "./monitor";
 import { overviewApp } from "./overview";
 
 export const APPS: AppDefinition[] = [
-  launcherApp,
   overviewApp,
+  fleetApp,
+  monitorApp,
   agentApp,
   approvalsApp,
-  fleetApp,
   auditApp,
-  monitorApp,
+  hubApp,
   controlPanelApp,
   logsApp,
 ];
