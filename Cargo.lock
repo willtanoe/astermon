@@ -131,7 +131,7 @@ dependencies = [
 
 [[package]]
 name = "astermon-hub"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -174,7 +174,7 @@ dependencies = [
 
 [[package]]
 name = "astermon-node"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "astermon-proto",
  "base64 0.22.1",
@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "astermon-proto"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",

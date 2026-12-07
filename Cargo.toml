@@ -3,7 +3,7 @@ members = [".", "crates/astermon-proto", "crates/astermon-node"]
 
 [package]
 name = "astermon-hub"
-version = "0.11.0"
+version = "0.11.1"
 edition = "2021"
 rust-version = "1.94"
 description = "Astermon — self-hosted server management, file storage, and web desktop"
