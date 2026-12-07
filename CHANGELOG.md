@@ -22,6 +22,43 @@ this file by `scripts/changelog-section.sh`.
 - Static musl builds are **not** planned for 0.1.x (see
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
+## [0.10.3] - 2026-12-07
+
+### Added
+
+- **Fleet Overview as a standard window.** Converted **Fleet Overview** from a
+  fixed desktop overlay into a standard movable, resizable, minimizable, and
+  closable window with launcher and taskbar entries, per-browser closed-state
+  persistence, and accurate release/outdated counts shared with **Control
+  Panel > Updates** and **Fleet**.
+- **Background ETag release cache.** Added a background GitHub release cache
+  with `If-None-Match` ETag revalidation, `ops.release` SSE notifications, and
+  consistent version/update states across **Fleet Overview**, **Fleet**, and
+  **Control Panel > Updates**.
+- **Self-update readiness and unknown-helper confirmation.** Added
+  `self_update_helper_ready` reporting from nodes, clear error messages when
+  helper units are missing, confirmation-gated updates for older agents whose
+  readiness is unknown, and hub-side rollout verification.
+- **Node installer upgrade modes.** Added `install-node.sh --upgrade-only`
+  (with rollback on failure) and `--enable-self-update-only`, plus updated
+  upgrade documentation in `docs/OPS-RUNBOOK.md`.
+- **CI failure annotations.** Emitted `::error` workflow annotations for Rust
+  test and Playwright E2E failures in `.github/workflows/ci.yml` and documented
+  the `check-runs/<JOB_ID>/annotations` API in `docs/OPS-RUNBOOK.md`.
+
+### Fixed
+
+- **Fleet Overview and SSE sync.** Registered `ops.release` in
+  `KNOWN_EVENTS`, updated **Fleet Overview** release state from `ops.release`
+  payloads, and prevented **Fleet Overview** from auto-opening over an already
+  open window.
+- **Dependency security update.** Updated `serde_json` to `1.0.157`
+  (`RUSTSEC-2026-0649`) and regenerated `docs/THIRD-PARTY-LICENSES.md`.
+- **E2E and Rust test reliability.** Added wheel and keyboard scroll coverage
+  over **Fleet** table rows, headers, and detail panels, waited for window
+  resize transitions and desktop session saves, and filtered `ops.release`
+  events in `mock_github_etag_304_403_and_ops_release_event`.
+
 ## [0.10.2] - 2026-12-07
 
 ### Added
