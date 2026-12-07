@@ -9,6 +9,14 @@ this file by `scripts/changelog-section.sh`.
 
 ## [Unreleased]
 
+### Fixed
+
+- `installer/install.sh` in `0.11.0` fails on a clean host with
+  `install: invalid group 'astermon'` when creating
+  `/etc/astermon-hub/astermon-hub.toml` because the config-creation step still
+  passed the legacy `astermon` group name instead of `astermon-hub`. Fixed in
+  the next release; do not install `0.11.0` on a new host.
+
 ### Planned
 
 - Project-key release signatures (minisign/cosign) in addition to the keyless
