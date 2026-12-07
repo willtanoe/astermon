@@ -51,6 +51,7 @@ const KNOWN_EVENTS = [
   "ops.run",
   "ops.approval",
   "ops.alert",
+  "ops.attention",
   "ops.fleet",
   "ops.node",
   "ops.rollout",
