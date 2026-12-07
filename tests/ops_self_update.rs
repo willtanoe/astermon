@@ -1590,3 +1590,124 @@ async fn real_rollout_handlers_with_mock_nodes_and_failing_canary() {
     canary_task1.abort();
     canary_task2.abort();
 }
+
+#[tokio::test]
+async fn old_0101_heartbeat_and_unknown_fields_accepted_by_real_wss_handler() {
+    use ed25519_dalek::Signer;
+    use futures::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = Config::from_parts(None, Default::default(), |_| None).unwrap();
+    cfg.data_dir = dir.path().to_path_buf();
+    let state = AppState::new(cfg).await.unwrap();
+
+    let pw = hash_password("pass-123456").unwrap();
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role, created_at, updated_at)
+         VALUES (1, 'admin', ?, 'admin', 1, 1)",
+    )
+    .bind(&pw)
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    let tok = nodes::create_enrollment_token(&state.db, 1, "old-0101-wss")
+        .await
+        .unwrap();
+    let sk = SigningKey::from_bytes(&[21u8; 32]);
+    let pk_b64 = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        sk.verifying_key().to_bytes(),
+    );
+    let enrolled = nodes::redeem_enrollment_token(&state.db, &tok.token, &pk_b64)
+        .await
+        .unwrap();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = api::router(state.clone());
+    let srv = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let ws_url = format!("ws://{addr}/api/ops/ws");
+    let (mut ws, _) = tokio_tungstenite::connect_async(&ws_url).await.unwrap();
+
+    // 1. Hello (0.10.1 agent)
+    ws.send(Message::Text(
+        json!({
+            "type": "hello",
+            "node_id": enrolled.node_id,
+            "agent_version": "0.10.1",
+            "supported_tools": ["node_overview"]
+        })
+        .to_string()
+        .into(),
+    ))
+    .await
+    .unwrap();
+
+    // 2. Challenge -> Proof
+    let chal_txt = match ws.next().await.unwrap().unwrap() {
+        Message::Text(t) => t.to_string(),
+        other => panic!("expected challenge text, got {other:?}"),
+    };
+    let chal_v: serde_json::Value = serde_json::from_str(&chal_txt).unwrap();
+    let nonce = chal_v["nonce"].as_str().unwrap();
+    let msg = astermon_proto::protocol::auth_challenge_message(&enrolled.node_id, nonce);
+    let sig = sk.sign(msg.as_bytes());
+    let sig_b64 =
+        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, sig.to_bytes());
+    ws.send(Message::Text(
+        json!({
+            "type": "proof",
+            "node_id": enrolled.node_id,
+            "nonce": nonce,
+            "signature_b64": sig_b64
+        })
+        .to_string()
+        .into(),
+    ))
+    .await
+    .unwrap();
+
+    let auth_txt = match ws.next().await.unwrap().unwrap() {
+        Message::Text(t) => t.to_string(),
+        other => panic!("expected authenticated text, got {other:?}"),
+    };
+    let auth_v: serde_json::Value = serde_json::from_str(&auth_txt).unwrap();
+    assert_eq!(auth_v["type"].as_str(), Some("authenticated"));
+
+    // 3. Exact 0.10.1 heartbeat JSON (no metrics field)
+    ws.send(Message::Text(
+        r#"{"type":"heartbeat","ts":1700000001}"#.into(),
+    ))
+    .await
+    .unwrap();
+    let ack1_txt = match ws.next().await.unwrap().unwrap() {
+        Message::Text(t) => t.to_string(),
+        other => panic!("expected heartbeat_ack 1, got {other:?}"),
+    };
+    let ack1_v: serde_json::Value = serde_json::from_str(&ack1_txt).unwrap();
+    assert_eq!(ack1_v["type"].as_str(), Some("heartbeat_ack"));
+
+    // 4. Heartbeat with unknown extra field (future-proofing)
+    ws.send(Message::Text(
+        r#"{"type":"heartbeat","ts":1700000002,"unknownFutureField":{"k":"v"}}"#.into(),
+    ))
+    .await
+    .unwrap();
+    let ack2_txt = match ws.next().await.unwrap().unwrap() {
+        Message::Text(t) => t.to_string(),
+        other => panic!("expected heartbeat_ack 2, got {other:?}"),
+    };
+    let ack2_v: serde_json::Value = serde_json::from_str(&ack2_txt).unwrap();
+    assert_eq!(ack2_v["type"].as_str(), Some("heartbeat_ack"));
+
+    // Node remains online in node_registry
+    let online_ids = state.node_registry.online_node_ids().await;
+    assert!(online_ids.contains(&enrolled.node_id));
+
+    srv.abort();
+}

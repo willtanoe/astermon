@@ -237,4 +237,36 @@ mod tests {
         let err = verify_hub_pubkey_fingerprint(pk, &wrong).unwrap_err();
         assert!(err.contains("mismatch"), "unexpected err: {err}");
     }
+
+    #[test]
+    fn heartbeat_0101_payload_and_unknown_fields_deserialize_cleanly() {
+        // Exact 0.10.1 heartbeat JSON (no metrics field)
+        let old_hb = r#"{"type":"heartbeat","ts":1700000000}"#;
+        let parsed: NodeInbound = serde_json::from_str(old_hb).unwrap();
+        match parsed {
+            NodeInbound::Heartbeat { ts, metrics } => {
+                assert_eq!(ts, Some(1_700_000_000));
+                assert!(metrics.is_none());
+            }
+            other => panic!("expected Heartbeat, got {other:?}"),
+        }
+
+        // Future extra unknown fields on both NodeInbound and HubOutbound are ignored, not rejected
+        let extra_in = r#"{"type":"heartbeat","ts":1700000001,"futureField":{"nested":true}}"#;
+        let parsed_extra: NodeInbound = serde_json::from_str(extra_in).unwrap();
+        assert!(matches!(
+            parsed_extra,
+            NodeInbound::Heartbeat {
+                ts: Some(1_700_000_001),
+                metrics: None
+            }
+        ));
+
+        let extra_out = r#"{"type":"heartbeat_ack","ts":1700000002,"serverExtra":"ok"}"#;
+        let parsed_out: HubOutbound = serde_json::from_str(extra_out).unwrap();
+        assert!(matches!(
+            parsed_out,
+            HubOutbound::HeartbeatAck { ts: 1_700_000_002 }
+        ));
+    }
 }
