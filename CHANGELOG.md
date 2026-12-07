@@ -11,6 +11,18 @@ this file by `scripts/changelog-section.sh`.
 
 - Forked from RAST v0.10.0 and renamed to Astermon.
 
+### Fixed
+
+- **Release node tarball packaging and release gating.** Fixed the release node
+  tarball assembly so `apply-node-update.sh`, `astermon-node-update.path`, and
+  `astermon-node-update.service` are packaged via a single shared script
+  (`scripts/package-node-tarball.sh`), made `deploy/install-node.sh` fail
+  loudly if self-update files are missing, added explicit failure diagnostics to
+  `scripts/verify-install-node.sh`, gated `release.yml` publication on
+  `verify-install-node`, and added pre-tag tarball verification to
+  `scripts/release.sh`. Note: `0.10.3` shipped with a defective node tarball
+  missing self-update helper/unit files, and `0.10.4` supersedes it.
+
 ### Planned
 
 - Project-key release signatures (minisign/cosign) in addition to the keyless
