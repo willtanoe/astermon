@@ -76,4 +76,19 @@ else
   echo "gitleaks not installed locally; skipping"
 fi
 
+echo "[12/12] Playwright browser E2E (when Chromium is available)"
+PW_RUNNER_DIR=""
+if node -e "require('playwright')" >/dev/null 2>&1; then
+  PW_RUNNER_DIR="$ROOT"
+elif [ -d /tmp/pw-runner/node_modules/playwright ]; then
+  PW_RUNNER_DIR="/tmp/pw-runner"
+fi
+if [ -n "$PW_RUNNER_DIR" ]; then
+  cargo build --locked -p astermon -p astermon-node
+  (cd "$PW_RUNNER_DIR" && ASTERMON_BIN="$ROOT/target/debug/astermon" ASTERMON_NODE_BIN="$ROOT/target/debug/astermon-node" node "$ROOT/scripts/playwright-e2e.mjs")
+else
+  echo "Playwright Chromium not installed locally; skipping browser E2E."
+  echo "To install locally, see docs/OPS-RUNBOOK.md (Local Browser E2E Setup)."
+fi
+
 echo "pre-push-check: ALL CHECKS PASSED"

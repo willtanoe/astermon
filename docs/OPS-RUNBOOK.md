@@ -102,3 +102,23 @@ When running `astermon doctor` on a host configured for direct HTTP access on `0
 
 1. **`public_url is not set; secure cookies will be disabled unless explicitly enabled`**: Triggered when `public_url` is unset. Without `https://` in `public_url` (and no TLS-terminating proxy), `Secure` cookie attributes are disabled so browsers can still authenticate over plain HTTP on a LAN/VPN/tunnel. In internet-facing deployments behind nginx/Caddy/Cloudflare Tunnel, set `public_url = "https://your-domain"` to clear this warning and enforce `Secure` cookies.
 2. **`bind address is reachable from the network but no trusted proxies are configured; make sure a firewall restricts access`**: Triggered when `bind` uses an unspecified IP (`0.0.0.0` or `::`) and `trusted_proxies` is empty. When accessed directly (or firewalled at the host/VPC layer without an upstream proxy), this is expected. Behind a reverse proxy, bind `127.0.0.1:8270` or configure `trusted_proxies`.
+
+## Local Browser E2E Setup
+
+`scripts/pre-push-check.sh` automatically runs the split Playwright browser E2E suite (`scripts/playwright-e2e.mjs` and `scripts/e2e/*.mjs`) when Playwright and Chromium are installed locally, and prints a notice when they are absent.
+
+To install Playwright Chromium on a development host without modifying the repository `package.json`:
+
+```bash
+mkdir -p /tmp/pw-runner && cd /tmp/pw-runner
+npm init -y
+npm install --no-save playwright
+npx playwright install --with-deps chromium
+```
+
+To run a single area suite locally (for example `fleet`):
+
+```bash
+cd /tmp/pw-runner
+ASTERMON_BIN=/path/to/astermon ASTERMON_NODE_BIN=/path/to/astermon-node node /path/to/astermon/scripts/playwright-e2e.mjs --only=fleet
+```

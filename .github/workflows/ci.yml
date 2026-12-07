@@ -310,7 +310,18 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: Run Playwright browser E2E
+        env:
+          PLAYWRIGHT_ARTIFACTS_DIR: /tmp/astermon-playwright-artifacts
         run: node scripts/playwright-e2e.mjs
+
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: playwright-e2e-failures
+          path: /tmp/astermon-playwright-artifacts/**
+          if-no-files-found: ignore
+          retention-days: 14
 
   # ---------------------------------------------------------------------------
   # Demo screenshots (1440x900, clean demo fixtures only)
