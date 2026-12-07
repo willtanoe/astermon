@@ -419,6 +419,98 @@ pub fn sample_from_report(report: &NodeStatusReport) -> NodeMetricSample {
     }
 }
 
+/// Ingest lightweight host metrics carried in a node's periodic heartbeat without
+/// sending signed envelopes or writing audit rows.
+pub async fn ingest_heartbeat_metrics(
+    node_id: &str,
+    m: &astermon_proto::protocol::HeartbeatMetrics,
+) {
+    let now = now_ms();
+    let mut ov = serde_json::Map::new();
+    if let Some(ref os) = m.os_short {
+        ov.insert("os".into(), json!(os));
+    }
+    if let Some(ref k) = m.kernel_short {
+        ov.insert("kernel".into(), json!(k));
+    }
+    if let Some(ref a) = m.arch {
+        ov.insert("arch".into(), json!(a));
+    }
+    if let Some(c) = m.cores {
+        ov.insert("cores".into(), json!(c));
+    }
+    if let Some(u) = m.uptime_secs {
+        ov.insert("uptimeSecs".into(), json!(u));
+    }
+    if let Some(l1) = m.load1 {
+        ov.insert("load1".into(), json!(l1));
+    }
+    if let Some(l5) = m.load5 {
+        ov.insert("load5".into(), json!(l5));
+    }
+    if let Some(l15) = m.load15 {
+        ov.insert("load15".into(), json!(l15));
+    }
+    if let Some(t) = m.mem_total_kb {
+        ov.insert("memTotalKb".into(), json!(t));
+    }
+    if let Some(pct) = m.mem_used_percent {
+        ov.insert("memUsedPercent".into(), json!(pct));
+    }
+    if let Some(st) = m.swap_total_kb {
+        ov.insert("swapTotalKb".into(), json!(st));
+    }
+    if let Some(su) = m.swap_used_kb {
+        ov.insert("swapUsedKb".into(), json!(su));
+    }
+    let ov_val = Value::Object(ov);
+
+    let sample = NodeMetricSample {
+        ts: now,
+        cpu_percent: m
+            .load1
+            .zip(m.cores)
+            .map(|(l1, c)| ((l1 / (c.max(1) as f64)) * 100.0).min(100.0)),
+        load1: m.load1,
+        mem_used_percent: m.mem_used_percent,
+    };
+
+    {
+        let mut guard = cache().lock().await;
+        if let Some(existing) = guard.get_mut(node_id) {
+            existing.overview = Some(ov_val);
+            existing.cached_at = now;
+            existing.online = true;
+            existing.last_seen_at = Some(now);
+        } else {
+            guard.insert(
+                node_id.to_string(),
+                NodeStatusReport {
+                    node_id: node_id.to_string(),
+                    label: node_id.to_string(),
+                    online: true,
+                    agent_version: String::new(),
+                    last_seen_at: Some(now),
+                    cached_at: now,
+                    overview: Some(ov_val),
+                    disk: None,
+                    services: None,
+                    processes: None,
+                    ports: None,
+                    failed_units: None,
+                    pm2: None,
+                    unavailable_tools: HashMap::new(),
+                },
+            );
+        }
+    }
+    {
+        let mut hguard = history_cache().lock().await;
+        let ring = hguard.entry(node_id.to_string()).or_default();
+        push_history_sample(ring, sample, NODE_HISTORY_CAPACITY);
+    }
+}
+
 pub async fn fetch_fleet_summaries(
     state: &AppState,
     user: &AuthUser,
@@ -442,13 +534,14 @@ pub async fn fetch_fleet_summaries(
 
     let mut out = Vec::with_capacity(visible.len());
     for n in visible {
-        let report = if n.online {
-            match fetch_node_status(state, user, &n.id, refresh).await {
+        let report = if refresh && n.online {
+            match fetch_node_status(state, user, &n.id, true).await {
                 Ok(r) => Some(r),
                 Err(e @ AppError::TooManyRequests { .. }) => return Err(e),
                 Err(_) => None,
             }
         } else {
+            // Routine cached reads never contact nodes, never write audit rows, and never return 429.
             let guard = cache().lock().await;
             guard.get(&n.id).cloned()
         };
@@ -756,5 +849,62 @@ mod tests {
         assert_eq!(ring.len(), NODE_HISTORY_CAPACITY);
         assert_eq!(ring.front().unwrap().ts, 40);
         assert_eq!(ring.back().unwrap().ts, 99);
+    }
+
+    #[test]
+    fn old_0101_overview_payload_marks_arch_and_swap_none() {
+        let node = nodes::NodeSummary {
+            id: "n_0101".into(),
+            label: "node-0101".into(),
+            status: "enrolled".into(),
+            online: true,
+            agent_version: "0.10.1".into(),
+            supported_tools: vec!["node_overview".into()],
+            last_seen_at: Some(500_000),
+            created_at: 100_000,
+            revoked_at: None,
+            is_local: false,
+            local_mutate_enabled: false,
+        };
+        // Payload shaped like agent 0.10.1: has os, kernel, cores, load1, mem, but NO arch and NO swap
+        let report = NodeStatusReport {
+            node_id: "n_0101".into(),
+            label: "node-0101".into(),
+            online: true,
+            agent_version: "0.10.1".into(),
+            last_seen_at: Some(500_000),
+            cached_at: 500_000,
+            overview: Some(json!({
+                "os": "Ubuntu 24.04",
+                "kernel": "6.8.0",
+                "cores": 4,
+                "uptimeSecs": 3600,
+                "load1": 0.5,
+                "load5": 0.4,
+                "load15": 0.3,
+                "memTotalKb": 8_000_000,
+                "memUsedPercent": 25.0
+            })),
+            disk: None,
+            services: None,
+            processes: None,
+            ports: None,
+            failed_units: None,
+            pm2: None,
+            unavailable_tools: HashMap::new(),
+        };
+        let summary = node_summary_from_parts(
+            &node,
+            Some(&report),
+            Some("0.10.1"),
+            Some("fp"),
+            vec![],
+            500_000,
+        );
+        assert_eq!(summary.os_short.as_deref(), Some("Ubuntu 24.04"));
+        assert_eq!(summary.cores, Some(4));
+        assert_eq!(summary.arch, None);
+        assert_eq!(summary.swap_total_bytes, None);
+        assert_eq!(summary.swap_used_bytes, None);
     }
 }

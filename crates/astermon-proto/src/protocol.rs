@@ -30,6 +30,8 @@ pub enum NodeInbound {
     Heartbeat {
         #[serde(default)]
         ts: Option<i64>,
+        #[serde(default)]
+        metrics: Option<HeartbeatMetrics>,
     },
     Result {
         action_id: String,
@@ -52,6 +54,35 @@ pub enum NodeInbound {
         version: String,
         arch: String,
     },
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HeartbeatMetrics {
+    #[serde(default)]
+    pub os_short: Option<String>,
+    #[serde(default)]
+    pub kernel_short: Option<String>,
+    #[serde(default)]
+    pub arch: Option<String>,
+    #[serde(default)]
+    pub cores: Option<u64>,
+    #[serde(default)]
+    pub uptime_secs: Option<u64>,
+    #[serde(default)]
+    pub load1: Option<f64>,
+    #[serde(default)]
+    pub load5: Option<f64>,
+    #[serde(default)]
+    pub load15: Option<f64>,
+    #[serde(default)]
+    pub mem_total_kb: Option<u64>,
+    #[serde(default)]
+    pub mem_used_percent: Option<f64>,
+    #[serde(default)]
+    pub swap_total_kb: Option<u64>,
+    #[serde(default)]
+    pub swap_used_kb: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

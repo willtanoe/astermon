@@ -303,7 +303,7 @@ class FleetView {
       this.renderHeader();
       this.renderPendingTokens();
       this.renderTable();
-      if (this.selectedNodeId) {
+      if (this.selectedNodeId && (forceRefresh || this.selectedReport?.nodeId !== this.selectedNodeId)) {
         void this.loadNodeDetail(this.selectedNodeId, false);
       }
     } catch (err) {

@@ -425,12 +425,16 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
 
                 let _ = out_tx
                     .send(HubOutbound::Authenticated {
-                        node_id,
+                        node_id: node_id.clone(),
                         hub_pubkey_b64: state.hub_keys.pubkey_b64(),
                     })
                     .await;
+                state.events.publish(
+                    "ops.fleet",
+                    serde_json::json!({ "nodeId": node_id, "online": true }),
+                );
             }
-            NodeInbound::Heartbeat { .. } => {
+            NodeInbound::Heartbeat { metrics, .. } => {
                 let Some(ref nid) = authed_node_id else {
                     let _ = out_tx
                         .send(HubOutbound::Error {
@@ -449,6 +453,9 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                 .bind(nid)
                 .execute(&state.db)
                 .await;
+                if let Some(m) = metrics {
+                    crate::ops::fleet_status::ingest_heartbeat_metrics(nid, &m).await;
+                }
                 let _ = out_tx.send(HubOutbound::HeartbeatAck { ts: now }).await;
             }
             NodeInbound::Result {

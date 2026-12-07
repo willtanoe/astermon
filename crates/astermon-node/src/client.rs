@@ -251,7 +251,8 @@ async fn run_single_session(
     loop {
         tokio::select! {
             _ = hb.tick() => {
-                let ping = NodeInbound::Heartbeat { ts: Some(now_ms()) };
+                let metrics = crate::tools::collect_heartbeat_metrics();
+                let ping = NodeInbound::Heartbeat { ts: Some(now_ms()), metrics: Some(metrics) };
                 if let Err(e) = send_json(&mut ws, &ping).await {
                     return SessionOutcome::Disconnected(format!("heartbeat send failed: {e}"));
                 }
