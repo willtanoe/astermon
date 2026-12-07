@@ -182,6 +182,7 @@ dependencies = [
  "ed25519-dalek",
  "futures",
  "hex",
+ "libc",
  "rand 0.9.5",
  "serde",
  "serde_json",

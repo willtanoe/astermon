@@ -1,5 +1,7 @@
 //! Shared WebSocket protocol frames between Hub (`/api/ops/ws`) and `astermon-node`.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -56,6 +58,131 @@ pub enum NodeInbound {
     },
 }
 
+/// Reason codes for absent telemetry metrics (never reported as a fake `0`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MetricReasonCode {
+    AgentTooOld,
+    NotSupported,
+    CollectFailed,
+    Pending,
+}
+
+impl MetricReasonCode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::AgentTooOld => "agent_too_old",
+            Self::NotSupported => "not_supported",
+            Self::CollectFailed => "collect_failed",
+            Self::Pending => "pending",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CpuBreakdown {
+    pub user: f32,
+    pub system: f32,
+    pub iowait: f32,
+    pub steal: f32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MountMetric {
+    pub mount: String,
+    pub fs_type: String,
+    pub total_bytes: u64,
+    pub used_bytes: u64,
+    pub free_bytes: u64,
+    pub used_percent: f32,
+    #[serde(default)]
+    pub inode_used_percent: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NetMetric {
+    pub name: String,
+    #[serde(default)]
+    pub rx_bps: Option<u64>,
+    #[serde(default)]
+    pub tx_bps: Option<u64>,
+    #[serde(default)]
+    pub rx_errors: Option<u64>,
+    #[serde(default)]
+    pub tx_errors: Option<u64>,
+    #[serde(default)]
+    pub rx_drops: Option<u64>,
+    #[serde(default)]
+    pub tx_drops: Option<u64>,
+    #[serde(default)]
+    pub link_up: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FailedUnitMetric {
+    pub name: String,
+    #[serde(default)]
+    pub since_ts: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceStateMetric {
+    pub name: String,
+    pub active_state: String,
+    #[serde(default)]
+    pub sub_state: Option<String>,
+}
+
+/// Maps each camelCase `HeartbeatMetrics` field to the agent version that introduced it.
+pub const FIELD_INTRODUCED_IN: &[(&str, &str)] = &[
+    ("osShort", "0.10.0"),
+    ("kernelShort", "0.10.0"),
+    ("arch", "0.10.0"),
+    ("cores", "0.10.0"),
+    ("uptimeSecs", "0.10.0"),
+    ("load1", "0.10.0"),
+    ("load5", "0.10.0"),
+    ("load15", "0.10.0"),
+    ("memTotalKb", "0.10.0"),
+    ("memUsedPercent", "0.10.0"),
+    ("swapTotalKb", "0.10.0"),
+    ("swapUsedKb", "0.10.0"),
+    ("selfUpdateHelperReady", "0.10.0"),
+    ("cpuPercent", "0.12.0"),
+    ("cpuBreakdown", "0.12.0"),
+    ("cpuPerCore", "0.12.0"),
+    ("memAvailableKb", "0.12.0"),
+    ("memCachedBuffersKb", "0.12.0"),
+    ("swapInBps", "0.12.0"),
+    ("swapOutBps", "0.12.0"),
+    ("mounts", "0.12.0"),
+    ("diskReadBps", "0.12.0"),
+    ("diskWriteBps", "0.12.0"),
+    ("netInterfaces", "0.12.0"),
+    ("bootTimeTs", "0.12.0"),
+    ("processCount", "0.12.0"),
+    ("zombieCount", "0.12.0"),
+    ("failedUnits", "0.12.0"),
+    ("watchlistServices", "0.12.0"),
+    ("rebootRequired", "0.12.0"),
+    ("timeSyncStatus", "0.12.0"),
+    ("hostname", "0.12.0"),
+    ("primaryIp", "0.12.0"),
+    ("metricErrors", "0.12.0"),
+];
+
+pub fn field_introduced_in(camel_field: &str) -> Option<&'static str> {
+    FIELD_INTRODUCED_IN
+        .iter()
+        .find(|(k, _)| *k == camel_field)
+        .map(|(_, v)| *v)
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HeartbeatMetrics {
@@ -85,6 +212,48 @@ pub struct HeartbeatMetrics {
     pub swap_used_kb: Option<u64>,
     #[serde(default)]
     pub self_update_helper_ready: Option<bool>,
+    #[serde(default)]
+    pub cpu_percent: Option<f32>,
+    #[serde(default)]
+    pub cpu_breakdown: Option<CpuBreakdown>,
+    #[serde(default)]
+    pub cpu_per_core: Option<Vec<f32>>,
+    #[serde(default)]
+    pub mem_available_kb: Option<u64>,
+    #[serde(default)]
+    pub mem_cached_buffers_kb: Option<u64>,
+    #[serde(default)]
+    pub swap_in_bps: Option<u64>,
+    #[serde(default)]
+    pub swap_out_bps: Option<u64>,
+    #[serde(default)]
+    pub mounts: Option<Vec<MountMetric>>,
+    #[serde(default)]
+    pub disk_read_bps: Option<u64>,
+    #[serde(default)]
+    pub disk_write_bps: Option<u64>,
+    #[serde(default)]
+    pub net_interfaces: Option<Vec<NetMetric>>,
+    #[serde(default)]
+    pub boot_time_ts: Option<i64>,
+    #[serde(default)]
+    pub process_count: Option<u32>,
+    #[serde(default)]
+    pub zombie_count: Option<u32>,
+    #[serde(default)]
+    pub failed_units: Option<Vec<FailedUnitMetric>>,
+    #[serde(default)]
+    pub watchlist_services: Option<Vec<ServiceStateMetric>>,
+    #[serde(default)]
+    pub reboot_required: Option<bool>,
+    #[serde(default)]
+    pub time_sync_status: Option<String>,
+    #[serde(default)]
+    pub hostname: Option<String>,
+    #[serde(default)]
+    pub primary_ip: Option<String>,
+    #[serde(default)]
+    pub metric_errors: Option<HashMap<String, String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -270,5 +439,148 @@ mod tests {
             parsed_out,
             HubOutbound::HeartbeatAck { ts: 1_700_000_002 }
         ));
+    }
+
+    #[test]
+    fn heartbeat_v0111_old_node_to_new_hub_and_new_node_to_old_hub() {
+        // Real serialized Heartbeat frame from a v0.11.1 node
+        let v0111_json = r#"{
+            "type": "heartbeat",
+            "ts": 1733500000000,
+            "metrics": {
+                "osShort": "AlmaLinux 10.2 (Lavender Lion)",
+                "kernelShort": "6.12.0-55.el10.x86_64",
+                "arch": "x86_64",
+                "cores": 4,
+                "uptimeSecs": 86400,
+                "load1": 0.42,
+                "load5": 0.35,
+                "load15": 0.28,
+                "memTotalKb": 8192000,
+                "memUsedPercent": 34.5,
+                "swapTotalKb": 2097152,
+                "swapUsedKb": 0,
+                "selfUpdateHelperReady": true
+            }
+        }"#;
+
+        let parsed: NodeInbound = serde_json::from_str(v0111_json).unwrap();
+        match parsed {
+            NodeInbound::Heartbeat {
+                ts,
+                metrics: Some(m),
+            } => {
+                assert_eq!(ts, Some(1_733_500_000_000));
+                assert_eq!(m.cores, Some(4));
+                assert_eq!(m.load1, Some(0.42));
+                assert_eq!(m.self_update_helper_ready, Some(true));
+                assert!(m.cpu_percent.is_none());
+                assert!(m.mounts.is_none());
+                assert!(m.failed_units.is_none());
+                assert!(m.metric_errors.is_none());
+            }
+            other => panic!("expected Heartbeat with metrics, got {other:?}"),
+        }
+
+        // Exact v0.11.1 HeartbeatMetrics schema (without 0.12.0 fields)
+        #[derive(Debug, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        #[allow(dead_code)]
+        struct V0111HeartbeatMetrics {
+            #[serde(default)]
+            os_short: Option<String>,
+            #[serde(default)]
+            kernel_short: Option<String>,
+            #[serde(default)]
+            arch: Option<String>,
+            #[serde(default)]
+            cores: Option<u64>,
+            #[serde(default)]
+            uptime_secs: Option<u64>,
+            #[serde(default)]
+            load1: Option<f64>,
+            #[serde(default)]
+            load5: Option<f64>,
+            #[serde(default)]
+            load15: Option<f64>,
+            #[serde(default)]
+            mem_total_kb: Option<u64>,
+            #[serde(default)]
+            mem_used_percent: Option<f64>,
+            #[serde(default)]
+            swap_total_kb: Option<u64>,
+            #[serde(default)]
+            swap_used_kb: Option<u64>,
+            #[serde(default)]
+            self_update_helper_ready: Option<bool>,
+        }
+
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum V0111NodeInbound {
+            Heartbeat {
+                #[serde(default)]
+                ts: Option<i64>,
+                #[serde(default)]
+                metrics: Option<V0111HeartbeatMetrics>,
+            },
+        }
+
+        let new_metrics = HeartbeatMetrics {
+            os_short: Some("Ubuntu 24.04".into()),
+            cores: Some(8),
+            cpu_percent: Some(27.5),
+            cpu_breakdown: Some(CpuBreakdown {
+                user: 20.0,
+                system: 5.0,
+                iowait: 2.0,
+                steal: 0.5,
+            }),
+            cpu_per_core: Some(vec![25.0, 30.0]),
+            mounts: Some(vec![MountMetric {
+                mount: "/".into(),
+                fs_type: "ext4".into(),
+                total_bytes: 100_000,
+                used_bytes: 40_000,
+                free_bytes: 60_000,
+                used_percent: 40.0,
+                inode_used_percent: Some(12.5),
+            }]),
+            failed_units: Some(vec![FailedUnitMetric {
+                name: "nginx.service".into(),
+                since_ts: None,
+            }]),
+            ..Default::default()
+        };
+        let new_frame = NodeInbound::Heartbeat {
+            ts: Some(1_733_500_015_000),
+            metrics: Some(new_metrics),
+        };
+        let new_json = serde_json::to_string(&new_frame).unwrap();
+        let old_parsed: V0111NodeInbound = serde_json::from_str(&new_json).unwrap();
+        match old_parsed {
+            V0111NodeInbound::Heartbeat {
+                ts,
+                metrics: Some(m),
+            } => {
+                assert_eq!(ts, Some(1_733_500_015_000));
+                assert_eq!(m.os_short.as_deref(), Some("Ubuntu 24.04"));
+                assert_eq!(m.cores, Some(8));
+            }
+            other => panic!("expected old hub to parse new heartbeat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn field_introduced_in_covers_all_heartbeat_metrics_fields() {
+        let full_json = serde_json::to_value(HeartbeatMetrics::default()).unwrap();
+        let obj = full_json.as_object().unwrap();
+        for key in obj.keys() {
+            assert!(
+                field_introduced_in(key).is_some(),
+                "FIELD_INTRODUCED_IN missing entry for '{key}'"
+            );
+        }
+        assert!(!obj.contains_key("osUpdatesPending"));
     }
 }

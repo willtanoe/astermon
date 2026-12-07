@@ -239,6 +239,12 @@ impl Policy {
         self.status_services.contains(unit)
     }
 
+    pub fn status_services_list(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.status_services.iter().cloned().collect();
+        out.sort();
+        out
+    }
+
     pub fn allows_tool(&self, tool: &str) -> bool {
         if tool == "node.self_update" {
             return self.allow_self_update;

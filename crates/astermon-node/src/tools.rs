@@ -513,71 +513,7 @@ async fn exec_node_overview(action_id: String) -> ActionResultPayload {
 
 /// Collect lightweight read-only host metrics for heartbeat frames without executing tools.
 pub fn collect_heartbeat_metrics() -> astermon_proto::protocol::HeartbeatMetrics {
-    let uptime_raw = std::fs::read_to_string("/proc/uptime").unwrap_or_default();
-    let loadavg = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
-    let meminfo_full = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
-    let os_rel = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
-    let kernel_short = std::fs::read_to_string("/proc/sys/kernel/osrelease")
-        .ok()
-        .map(|s| s.trim().chars().take(128).collect::<String>())
-        .filter(|s| !s.is_empty());
-
-    let os_short = os_rel
-        .lines()
-        .find_map(|l| l.strip_prefix("PRETTY_NAME="))
-        .map(|v| {
-            v.trim_matches('"')
-                .trim_matches('\'')
-                .chars()
-                .take(128)
-                .collect::<String>()
-        })
-        .filter(|s| !s.is_empty());
-
-    let uptime_secs = uptime_raw
-        .split_whitespace()
-        .next()
-        .and_then(|s| s.parse::<f64>().ok())
-        .map(|v| v as u64);
-
-    let loads: Vec<f64> = loadavg
-        .split_whitespace()
-        .take(3)
-        .filter_map(|s| s.parse::<f64>().ok())
-        .collect();
-    let cores = std::thread::available_parallelism()
-        .ok()
-        .map(|n| n.get() as u64);
-    let (mem_total_kb, mem_avail_kb) = parse_meminfo_kb(&meminfo_full);
-    let mem_used_percent = match (mem_total_kb, mem_avail_kb) {
-        (Some(t), Some(a)) if t > 0 => {
-            let pct = ((t.saturating_sub(a) as f64) / (t as f64)) * 100.0;
-            Some((pct * 10.0).round() / 10.0)
-        }
-        (Some(_), Some(_)) => Some(0.0),
-        _ => None,
-    };
-    let (swap_total_kb, swap_free_kb) = parse_swap_meminfo_kb(&meminfo_full);
-    let swap_used_kb = match (swap_total_kb, swap_free_kb) {
-        (Some(st), Some(sf)) => Some(st.saturating_sub(sf)),
-        _ => None,
-    };
-
-    astermon_proto::protocol::HeartbeatMetrics {
-        os_short,
-        kernel_short,
-        arch: Some(std::env::consts::ARCH.to_string()),
-        cores,
-        uptime_secs,
-        load1: loads.first().copied(),
-        load5: loads.get(1).copied(),
-        load15: loads.get(2).copied(),
-        mem_total_kb,
-        mem_used_percent,
-        swap_total_kb,
-        swap_used_kb,
-        self_update_helper_ready: Some(crate::self_update::is_self_update_helper_ready()),
-    }
+    crate::collectors::CollectorState::new().collect_heartbeat_metrics(&[])
 }
 
 /// First field of `/proc/loadavg`.

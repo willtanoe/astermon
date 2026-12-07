@@ -245,13 +245,14 @@ async fn run_single_session(
 
     let mut nonces = NonceCache::new();
     let protected_ips = collect_runtime_protected_ips(Some(&identity.hub_url));
+    let mut collector = crate::collectors::CollectorState::new();
     let mut hb = interval(Duration::from_secs(HEARTBEAT_SECS));
     hb.tick().await;
 
     loop {
         tokio::select! {
             _ = hb.tick() => {
-                let metrics = crate::tools::collect_heartbeat_metrics();
+                let metrics = collector.collect_heartbeat_metrics(&policy.status_services_list());
                 let ping = NodeInbound::Heartbeat { ts: Some(now_ms()), metrics: Some(metrics) };
                 if let Err(e) = send_json(&mut ws, &ping).await {
                     return SessionOutcome::Disconnected(format!("heartbeat send failed: {e}"));
