@@ -307,8 +307,14 @@ env \
 
 grep -Fxq "astermon-hub" "$STATE_DIR/users.db"
 grep -Fxq "astermon-hub" "$STATE_DIR/groups.db"
-! grep -Fxq "astermon" "$STATE_DIR/users.db"
-! grep -Fxq "astermon" "$STATE_DIR/groups.db"
+if grep -Fxq "astermon" "$STATE_DIR/users.db"; then
+    echo "FAIL: legacy user 'astermon' must not exist in users.db" >&2
+    exit 1
+fi
+if grep -Fxq "astermon" "$STATE_DIR/groups.db"; then
+    echo "FAIL: legacy group 'astermon' must not exist in groups.db" >&2
+    exit 1
+fi
 test -f "$ROOT_FS/etc/astermon-hub/astermon-hub.toml"
 test -x "$ROOT_FS/usr/local/bin/astermon-hub"
 test -f "$ROOT_FS/etc/systemd/system/astermon-hub.service"
