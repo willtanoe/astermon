@@ -1,6 +1,6 @@
 # Third-party licenses
 
-Astermon itself is MIT licensed (see [LICENSE](../LICENSE)). This file lists the third-party Rust crates compiled into the `astermon-hub` binary.
+Astermon itself is MIT licensed (see [LICENSE](../LICENSE)). This file lists the third-party Rust crates compiled into the `astermon` binary.
 
 **Generated file — do not edit manually.** Regenerate with `scripts/generate-third-party-licenses.sh` after changing `Cargo.lock`.
 
