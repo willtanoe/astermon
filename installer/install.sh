@@ -25,13 +25,14 @@ DEFAULT_RELEASE_BASE="https://github.com/${REPO_SLUG}/releases/download"
 ASTERMON_DEFAULT_VERSION="latest"
 
 DEFAULT_BIND="127.0.0.1:8720"
-DEFAULT_DATA_DIR="/var/lib/astermon-hub"
-BIN_PATH="/usr/local/bin/astermon-hub"
-LIB_DIR="/usr/local/lib/astermon-hub"
-CONFIG_DIR="/etc/astermon-hub"
-CONFIG_FILE="/etc/astermon-hub/astermon-hub.toml"
-UNIT_DIR="/etc/systemd/system"
-MAIN_DROPIN_DIR="/etc/systemd/system/astermon-hub.service.d"
+DEFAULT_DATA_DIR="${ASTERMON_DEFAULT_DATA_DIR:-/var/lib/astermon-hub}"
+BIN_PATH="${ASTERMON_BIN_PATH:-/usr/local/bin/astermon-hub}"
+LIB_DIR="${ASTERMON_LIB_DIR:-/usr/local/lib/astermon-hub}"
+CONFIG_DIR="${ASTERMON_CONFIG_DIR:-/etc/astermon-hub}"
+CONFIG_FILE="${ASTERMON_CONFIG_FILE:-$CONFIG_DIR/astermon-hub.toml}"
+UNIT_DIR="${ASTERMON_UNIT_DIR:-/etc/systemd/system}"
+MAIN_DROPIN_DIR="${ASTERMON_MAIN_DROPIN_DIR:-$UNIT_DIR/astermon-hub.service.d}"
+SYSTEMD_RUN_DIR="${ASTERMON_SYSTEMD_RUN_DIR:-/run/systemd/system}"
 
 # ---------------------------------------------------------------------------
 # Environment defaults (documented in --help and docs/INSTALL.md)
@@ -60,7 +61,7 @@ PARSED_BOOL=""
 # System administration binaries live in sbin directories that are not on the
 # PATH of unprivileged or non-login shells; the installer must find useradd,
 # install, systemctl, ... regardless of how it was invoked.
-PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+PATH="${ASTERMON_TEST_BIN:+${ASTERMON_TEST_BIN}:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 export PATH
 
 umask 0022
@@ -268,8 +269,8 @@ detect_os() {
 }
 
 require_systemd() {
-    if [ ! -d /run/systemd/system ] || ! command -v systemctl >/dev/null 2>&1; then
-        die "systemd is required but was not detected (no /run/systemd/system or systemctl).
+    if [ ! -d "$SYSTEMD_RUN_DIR" ] || ! command -v systemctl >/dev/null 2>&1; then
+        die "systemd is required but was not detected (no $SYSTEMD_RUN_DIR or systemctl).
 Astermon uses a systemd unit for its server process. For non-systemd
 systems install manually — see docs/INSTALL.md, section 'Manual installation'."
     fi
@@ -1033,7 +1034,7 @@ if [ -f "$CONFIG_FILE" ]; then
 else
     log "creating $CONFIG_FILE from the packaged template"
     render_main_config "$ASTERMON_TMP/astermon-hub.toml.rendered"
-    install_managed_file "$ASTERMON_TMP/astermon-hub.toml.rendered" "$CONFIG_FILE" 0640 root astermon
+    install_managed_file "$ASTERMON_TMP/astermon-hub.toml.rendered" "$CONFIG_FILE" 0640 root astermon-hub
 fi
 
 # ---------------------------------------------------------------------------

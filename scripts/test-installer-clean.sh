@@ -616,11 +616,11 @@ run_installer() {
 common_checks() {
     record "--- static installation checks ---"
 
-    check_sh "system user astermon exists" 'id -u astermon >/dev/null 2>&1'
-    check_value "astermon primary group is astermon" "astermon" "$(capture_sh 'id -gn astermon')"
-    check_value "astermon login shell is nologin" "/usr/sbin/nologin" "$(capture_sh 'getent passwd astermon | cut -d: -f7')"
-    check_value "astermon home directory is /nonexistent" "/nonexistent" "$(capture_sh 'getent passwd astermon | cut -d: -f6')"
-    check_sh "group astermon exists" 'getent group astermon >/dev/null'
+    check_sh "system user astermon-hub exists" 'id -u astermon-hub >/dev/null 2>&1'
+    check_value "astermon-hub primary group is astermon-hub" "astermon-hub" "$(capture_sh 'id -gn astermon-hub')"
+    check_value "astermon-hub login shell is nologin" "/usr/sbin/nologin" "$(capture_sh 'getent passwd astermon-hub | cut -d: -f7')"
+    check_value "astermon-hub home directory is /nonexistent" "/nonexistent" "$(capture_sh 'getent passwd astermon-hub | cut -d: -f6')"
+    check_sh "group astermon-hub exists" 'getent group astermon-hub >/dev/null'
     check_sh "worker account not created (no Docker present)" '! id astermon-worker >/dev/null 2>&1'
 
     check_value "binary mode/owner" "755 root:root" "$(capture_sh 'stat -c "%a %U:%G" /usr/local/bin/astermon-hub')"
@@ -628,19 +628,19 @@ common_checks() {
     version_out=$(capture_sh '/usr/local/bin/astermon-hub version')
     check_contains "installed version is $VERSION" "Astermon $VERSION" "$version_out"
 
-    check_value "config mode/owner" "640 root:astermon" "$(capture_sh 'stat -c "%a %U:%G" /etc/astermon-hub/astermon-hub.toml')"
+    check_value "config mode/owner" "640 root:astermon-hub" "$(capture_sh 'stat -c "%a %U:%G" /etc/astermon-hub/astermon-hub.toml')"
     check_contains "config bind address" 'bind = "127.0.0.1:8720"' "$(capture_sh 'cat /etc/astermon-hub/astermon-hub.toml')"
     check_contains "config docker_enabled=false" "docker_enabled = false" "$(capture_sh 'cat /etc/astermon-hub/astermon-hub.toml')"
-    check_value "data dir mode/owner" "750 astermon:astermon" "$(capture_sh 'stat -c "%a %U:%G" /var/lib/astermon-hub')"
-    check_value "storage dir mode/owner" "755 astermon:astermon" "$(capture_sh 'stat -c "%a %U:%G" /srv/astermon')"
-    check_value "storage homes mode/owner" "755 astermon:astermon" "$(capture_sh 'stat -c "%a %U:%G" /srv/astermon/homes')"
-    check_value "storage shared mode/owner" "755 astermon:astermon" "$(capture_sh 'stat -c "%a %U:%G" /srv/astermon/shared')"
-    check_value "trash dir mode/owner" "700 astermon:astermon" "$(capture_sh 'stat -c "%a %U:%G" /srv/astermon/.trash')"
+    check_value "data dir mode/owner" "750 astermon-hub:astermon-hub" "$(capture_sh 'stat -c "%a %U:%G" /var/lib/astermon-hub')"
+    check_value "storage dir mode/owner" "755 astermon-hub:astermon-hub" "$(capture_sh 'stat -c "%a %U:%G" /srv/astermon')"
+    check_value "storage homes mode/owner" "755 astermon-hub:astermon-hub" "$(capture_sh 'stat -c "%a %U:%G" /srv/astermon/homes')"
+    check_value "storage shared mode/owner" "755 astermon-hub:astermon-hub" "$(capture_sh 'stat -c "%a %U:%G" /srv/astermon/shared')"
+    check_value "trash dir mode/owner" "700 astermon-hub:astermon-hub" "$(capture_sh 'stat -c "%a %U:%G" /srv/astermon/.trash')"
     if [[ "$EFFECTIVE_MODE" == "stub" ]]; then
         # Fallback mode starts the server outside systemd (no UMask=0027).
-        check_value "database owner" "astermon:astermon" "$(capture_sh 'stat -c "%U:%G" /var/lib/astermon-hub/astermon-hub.db')"
+        check_value "database owner" "astermon-hub:astermon-hub" "$(capture_sh 'stat -c "%U:%G" /var/lib/astermon-hub/astermon-hub.db')"
     else
-        check_value "database mode/owner" "640 astermon:astermon" "$(capture_sh 'stat -c "%a %U:%G" /var/lib/astermon-hub/astermon-hub.db')"
+        check_value "database mode/owner" "640 astermon-hub:astermon-hub" "$(capture_sh 'stat -c "%a %U:%G" /var/lib/astermon-hub/astermon-hub.db')"
     fi
     check_value "secret.key mode" "600" "$(capture_sh 'stat -c "%a" /var/lib/astermon-hub/secret.key')"
 
@@ -709,7 +709,7 @@ login_checks() {
 idempotent_reinstall_checks() {
     record "--- idempotent reinstall checks ---"
     check_sh "write marker files" \
-        'echo keep > /var/lib/astermon-hub/installer-test-marker && chown astermon:astermon /var/lib/astermon-hub/installer-test-marker && echo keep > /etc/astermon-hub/installer-test-marker'
+        'echo keep > /var/lib/astermon-hub/installer-test-marker && chown astermon-hub:astermon-hub /var/lib/astermon-hub/installer-test-marker && echo keep > /etc/astermon-hub/installer-test-marker'
     local config_sum_before
     config_sum_before=$(capture_sh 'sha256sum /etc/astermon-hub/astermon-hub.toml | cut -d" " -f1')
 

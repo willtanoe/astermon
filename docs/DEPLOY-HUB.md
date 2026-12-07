@@ -114,7 +114,7 @@ You can also inspect runtime hardening checks (CSRF, HTTPS cookies, audit chain,
 The hub routes all OpenCode sidecar LLM calls through its local proxy so upstream keys never enter the sidecar environment. Create or edit `/etc/astermon-hub/llm.env` with mode `0600` owned by `root:astermon-hub` (or configure it live in **Control Panel > Model Settings**):
 
 ```bash
-sudo install -m 0600 -o root -g astermon /dev/null /etc/astermon-hub/llm.env
+sudo install -m 0600 -o root -g astermon-hub /dev/null /etc/astermon-hub/llm.env
 sudo tee /etc/astermon-hub/llm.env >/dev/null <<'EOF'
 ASTERMON_LLM_BASE_URL=<LLM_BASE_URL>
 ASTERMON_LLM_MODEL=<LLM_MODEL>
