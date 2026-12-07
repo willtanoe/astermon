@@ -9,7 +9,23 @@ this file by `scripts/changelog-section.sh`.
 
 ## [Unreleased]
 
-- Forked from RAST v0.10.0 and renamed to Astermon.
+### Changed
+
+- **BREAKING: Rename hub component from `astermon` to `astermon-hub`.**
+  Consistent with `astermon-node`, the hub package/binary (`astermon-hub`),
+  systemd units (`astermon-hub.service`, `astermon-hub-backup.service`,
+  `astermon-hub-backup.timer`), configuration directory (`/etc/astermon-hub`,
+  `astermon-hub.toml`, `astermon-hub.env`), data directory (`/var/lib/astermon-hub`,
+  `astermon-hub.db`), runtime directory (`/run/astermon-hub`), service account
+  (`astermon-hub`), and release assets (`astermon-hub-linux-*`) have been renamed.
+  No compatibility symlinks or dual-name fallbacks are provided; existing hub
+  installations must follow [docs/MIGRATING-TO-ASTERMON-HUB.md](docs/MIGRATING-TO-ASTERMON-HUB.md).
+  Managed `astermon-node` agents require no changes.
+- **Uninstaller fixes and coverage.** Fixed an unbound `STORAGE_DIR` variable
+  crash in `installer/uninstall.sh --purge` and extended the uninstaller to
+  cover `astermon-opencode-sidecar.service`, local `astermon-node` artifacts,
+  hub backup binaries (`*.bak`, `*.prev`), and all Astermon service accounts
+  (`astermon-hub`, `astermon-agent`, `astermon-anchor`, `astermon-node`).
 
 ### Planned
 

@@ -13,7 +13,7 @@ behind TLS and restrict who can reach it.
 | `< 0.1` | ❌ No public releases exist |
 
 Security fixes are released for the current minor series. Upgrade with the
-installer or `astermon update`; see [docs/OPERATIONS.md](docs/OPERATIONS.md#updates).
+installer or `astermon-hub update`; see [docs/OPERATIONS.md](docs/OPERATIONS.md#updates).
 
 ## Reporting a vulnerability
 
@@ -25,7 +25,7 @@ Use GitHub's private vulnerability reporting on this repository:
 
 That creates a private advisory visible only to the maintainers. Please include:
 
-* affected version(s) and platform (`astermon version`, distribution, arch);
+* affected version(s) and platform (`astermon-hub version`, distribution, arch);
 * a description of the issue and the impact you believe it has;
 * reproduction steps or a proof of concept (a minimal HTTP request, script or
   archive is ideal);
@@ -59,7 +59,7 @@ data, and do not run denial-of-service tests against shared infrastructure.
 ### Trust boundaries
 
 ```text
-untrusted network ──TLS proxy──▶ astermon.service (unprivileged)
+untrusted network ──TLS proxy──▶ astermon-hub.service (unprivileged)
                                       │ Unix socket (0660, group astermon)
                                       ▼
                               astermon-worker.service (docker group)
@@ -162,7 +162,7 @@ untrusted network ──TLS proxy──▶ astermon.service (unprivileged)
   `..`, NUL, backslash and symlink escapes are rejected before any filesystem
   call.
 * `storage_dir` stays `0755` with per-user homes `0700`; the data directory is
-  `0750 astermon:astermon`; `secret.key` is `0600`.
+  `0750 astermon-hub:astermon-hub`; `secret.key` is `0600`.
 * Master key with purpose-specific derived keys (HMAC for CSRF, AES-256-GCM for
   encrypted application secrets). Backups that include `config` contain
   `secret.key` and must be stored encrypted off-server.
@@ -175,7 +175,7 @@ untrusted network ──TLS proxy──▶ astermon.service (unprivileged)
 
 * Two native builds per release (`x86_64`, `aarch64`) from a pinned Rust
   toolchain and a committed `Cargo.lock`/`package-lock.json`.
-* `SHA256SUMS` is published and verified by the installer and `astermon update`
+* `SHA256SUMS` is published and verified by the installer and `astermon-hub update`
   before anything is replaced; a mismatch aborts.
 * **Build-provenance attestations**: the release workflow creates Sigstore
   keyless attestations (`actions/attest-build-provenance`) for both binaries
@@ -197,7 +197,7 @@ Manual verification of a downloaded release:
 
 ```bash
 sha256sum --check --strict SHA256SUMS
-gh attestation verify astermon-linux-x86_64 --repo willtanoe/astermon
+gh attestation verify astermon-hub-linux-x86_64 --repo willtanoe/astermon
 gh attestation verify SHA256SUMS --repo willtanoe/astermon
 ```
 
@@ -223,7 +223,7 @@ the build).
 
 Practical exposure is limited: Astermon never executes user-supplied SQL — queries
 are parameterised and issued by the server itself — and the database, WAL and
-secret key are only readable by the `astermon` service account (`0750`/`0640`/`0600`).
+secret key are only readable by the `astermon-hub` service account (`0750`/`0640`/`0600`).
 An attacker who can already read those files has local access to the service
 account. Keep other local users out of the data directory, apply OS updates,
 and upgrade Astermon once a build with the patched SQLite is published.
@@ -236,7 +236,7 @@ and upgrade Astermon once a build with the patched SQLite is published.
 * [ ] Use strong unique passwords; one account per person; least privilege
       (`user` unless administration is needed).
 * [ ] Enable `setup_token_required` for any internet-facing instance and run
-      `astermon setup-token` for the first-run flow.
+      `astermon-hub setup-token` for the first-run flow.
 * [ ] Keep the host, Docker and Astermon patched; subscribe to release notifications.
 * [ ] Enable scheduled backups and keep encrypted copies off-server.
 * [ ] Restrict the `docker` group (`astermon-worker` only!) — every member is

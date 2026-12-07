@@ -12,7 +12,7 @@ import sys
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-CORE_BINARIES = {"astermon-linux-x86_64", "astermon-linux-aarch64"}
+CORE_BINARIES = {"astermon-hub-linux-x86_64", "astermon-hub-linux-aarch64"}
 CORE_TAG = re.compile(r"v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?")
 
 

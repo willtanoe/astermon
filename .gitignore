@@ -34,7 +34,7 @@ npm-debug.log*
 
 # AI Agent subscription sign-ins: OAuth client credentials for Antigravity,
 # Gemini CLI and iFlow are read from the server's environment (ASTERMON_*_CLIENT_*,
-# e.g. /etc/astermon/astermon.env), never from the repository.
+# e.g. /etc/astermon-hub/astermon-hub.env), never from the repository.
 *.oauth
 oauth.env
 *.oauth.env

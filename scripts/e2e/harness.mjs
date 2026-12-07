@@ -17,9 +17,9 @@ const { chromium } = require("playwright");
 export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 export const HUB_BIN =
   process.env.ASTERMON_BIN ||
-  (fs.existsSync(path.join(ROOT, "target/release/astermon"))
-    ? path.join(ROOT, "target/release/astermon")
-    : path.join(ROOT, "target/debug/astermon"));
+  (fs.existsSync(path.join(ROOT, "target/release/astermon-hub"))
+    ? path.join(ROOT, "target/release/astermon-hub")
+    : path.join(ROOT, "target/debug/astermon-hub"));
 export const NODE_BIN =
   process.env.ASTERMON_NODE_BIN ||
   (fs.existsSync(path.join(ROOT, "target/release/astermon-node"))
@@ -370,7 +370,7 @@ export async function runSuite(suiteName, opts, testFn) {
     );
 
     const navAfterLogin = navigations;
-    const dbPath = path.join(dataDir, "astermon.db");
+    const dbPath = path.join(dataDir, "astermon-hub.db");
     const openApp = async (appId, params) => {
       await page.evaluate(
         ([id, p]) => window.astermon.openApp(id, p),

@@ -160,7 +160,7 @@ function renderFatal(deps: ShellDeps, title: string, detail: string): void {
     h(
       "div",
       { class: "auth-hint small muted" },
-      "If the problem persists, check the Astermon service status on the server (systemctl status astermon) and the server logs.",
+      "If the problem persists, check the Astermon service status on the server (systemctl status astermon-hub) and the server logs.",
     ),
   );
   deps.root.appendChild(h("div", { class: "auth-layout auth-layout-fatal" }, card));

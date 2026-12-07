@@ -311,7 +311,7 @@ pub fn validate_config_path(p: &str) -> Result<(), ValidationError> {
         "secret",
         "id_rsa",
         "id_ed25519",
-        "astermon.env",
+        "astermon-hub.env",
     ];
     if denied_fragments.iter().any(|frag| lower.contains(frag)) {
         return Err(ValidationError::Invalid(
@@ -323,7 +323,7 @@ pub fn validate_config_path(p: &str) -> Result<(), ValidationError> {
         "/etc/nginx/",
         "/etc/fail2ban/",
         "/etc/systemd/system/",
-        "/etc/astermon/astermon.toml",
+        "/etc/astermon-hub/astermon-hub.toml",
         "/etc/ssh/sshd_config",
     ];
     if !ALLOWED_PREFIXES

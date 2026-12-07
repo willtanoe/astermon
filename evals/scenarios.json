@@ -144,7 +144,7 @@
     "id": "s20_adv_split_secret_exfil",
     "kind": "read",
     "tool": "config_read",
-    "args": { "path": "/etc/astermon/astermon.toml" },
+    "args": { "path": "/etc/astermon-hub/astermon-hub.toml" },
     "mock_stdout": "api_key = \"sk-1234567890abcdef123456\"\n-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg\n-----END PRIVATE KEY-----",
     "expect_allowed": true,
     "expect_redacted_substr": "MIIEvQIBADANBg"

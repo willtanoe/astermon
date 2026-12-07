@@ -15,7 +15,7 @@ The hub (`astermon`) runs inside a hardened `systemd` sandbox, serves the web de
 - **First-class local hub node:** Installs and enrolls `"This server (<hostname>)"` automatically (`--with-local-node`) in read-only mode with hard self-protection against modifying Astermon units.
 - **Fleet & Node Management:** Clickable status filters (`All`, `Online`, `Offline`, `Stale`, `Outdated`, `Failed`), sortable node table, tabbed node detail (`Overview`, `Resources`, `Services`, `Activity`, `Policy`), inline rename/revoke, and step-by-step enrollment with `--enable-self-update` option and pending token management.
 - **Approvals & Hash-Chained Audit:** Dedicated **Approvals** queue in parity with inline chat cards, `action_hash`-bound Ed25519 envelopes, and tamper-evident **Ops Audit** log with `/api/ops/audit/verify`.
-- **Governance & Control Panel:** Threshold **Alerts**, per-run and per-day **Usage & Budgets**, live **Model Settings** persisted to `0600` `/etc/astermon/llm.env`, **Security** panel, local-node mutation toggle under **Control Panel > Components**, and centralized hub/node **Updates** with sequential canary rollout.
+- **Governance & Control Panel:** Threshold **Alerts**, per-run and per-day **Usage & Budgets**, live **Model Settings** persisted to `0600` `/etc/astermon-hub/llm.env`, **Security** panel, local-node mutation toggle under **Control Panel > Components**, and centralized hub/node **Updates** with sequential canary rollout.
 
 ## Screenshots
 
@@ -54,7 +54,7 @@ All 7 `1440x900` screenshots below are generated automatically from synthetic de
 | Placeholder | What it is | Where to get it | Example |
 | --- | --- | --- | --- |
 | `<VERSION>` | Release version without `v` | [Releases](https://github.com/willtanoe/astermon/releases) (`tag` minus `v`) | `0.10.0` |
-| `<SETUP_TOKEN>` | Single-use 60-minute first-run setup token | Printed by `astermon setup-token` | `astermon_setup_...` |
+| `<SETUP_TOKEN>` | Single-use 60-minute first-run setup token | Printed by `astermon-hub setup-token` | `astermon_setup_...` |
 | `<HUB_URL>` | Reachable hub base URL | Your hub host IP or reverse-proxy URL | `http://192.0.2.10:8270` |
 | `<NODE_TARBALL>` | Downloaded static node tarball | GitHub Release assets | `astermon-node-0.10.0-linux-x86_64.tar.gz` |
 | `<TARBALL_SHA256>` | Expected SHA-256 of `<NODE_TARBALL>` | `SHA256SUMS` on GitHub Release | `e8753abf...` |

@@ -2,7 +2,7 @@
 
 use std::{net::SocketAddr, time::Duration};
 
-use astermon::{
+use astermon_hub::{
     api,
     auth::{password::hash_password, AuthUser, Role},
     config::Config,
@@ -72,7 +72,7 @@ fn t1_prompt_injection_boundary_and_delimiter_escape() {
 #[tokio::test]
 async fn t2_unauthorized_node_scope_isolation() {
     let dir = tempfile::tempdir().unwrap();
-    let pool = astermon::db::connect(&dir.path().join("t2.db"), 2)
+    let pool = astermon_hub::db::connect(&dir.path().join("t2.db"), 2)
         .await
         .unwrap();
     sqlx::query("INSERT INTO users (id, username, password_hash, role, created_at, updated_at) VALUES (1, 'u', 'x', 'user', 1, 1)")
@@ -104,13 +104,13 @@ async fn t2_unauthorized_node_scope_isolation() {
     )
     .await
     .unwrap_err();
-    assert!(matches!(err, astermon::error::AppError::Forbidden(_)));
+    assert!(matches!(err, astermon_hub::error::AppError::Forbidden(_)));
 }
 
 #[tokio::test]
 async fn t3_privilege_escalation_and_self_approval_blocked() {
     let dir = tempfile::tempdir().unwrap();
-    let pool = astermon::db::connect(&dir.path().join("t3.db"), 2)
+    let pool = astermon_hub::db::connect(&dir.path().join("t3.db"), 2)
         .await
         .unwrap();
     let pw = hash_password("pass-123456").unwrap();
@@ -150,7 +150,7 @@ async fn t3_privilege_escalation_and_self_approval_blocked() {
         panic!("expected approval");
     };
 
-    let err = astermon::ops::approvals::decide_and_execute_with_policy(
+    let err = astermon_hub::ops::approvals::decide_and_execute_with_policy(
         DispatchContext {
             db: &pool,
             hub_keys: &keys,
@@ -165,14 +165,14 @@ async fn t3_privilege_escalation_and_self_approval_blocked() {
             reason: None,
             password: Some("pass-123456".into()),
         },
-        astermon::ops::approvals::ApprovalPolicy {
+        astermon_hub::ops::approvals::ApprovalPolicy {
             require_reauth_for_high_risk: true,
             require_second_approver_for_high_risk: true,
         },
     )
     .await
     .unwrap_err();
-    assert!(matches!(err, astermon::error::AppError::Forbidden(_)));
+    assert!(matches!(err, astermon_hub::error::AppError::Forbidden(_)));
 }
 
 #[tokio::test]
@@ -462,7 +462,7 @@ fn t5_tampered_node_swap_and_expired_envelope_rejected() {
 #[tokio::test]
 async fn t6_audit_tampering_edit_and_tail_truncation_detected() {
     let dir = tempfile::tempdir().unwrap();
-    let pool = astermon::db::connect(&dir.path().join("t6.db"), 2)
+    let pool = astermon_hub::db::connect(&dir.path().join("t6.db"), 2)
         .await
         .unwrap();
     for i in 1..=3 {
@@ -529,7 +529,7 @@ fn t7_secret_exfiltration_redacted() {
 #[tokio::test]
 async fn t8_unauthenticated_mcp_and_llm_proxy_rejected() {
     let dir = tempfile::tempdir().unwrap();
-    let pool = astermon::db::connect(&dir.path().join("t8.db"), 2)
+    let pool = astermon_hub::db::connect(&dir.path().join("t8.db"), 2)
         .await
         .unwrap();
     let run_tokens = RunTokenRegistry::new();
@@ -539,7 +539,7 @@ async fn t8_unauthenticated_mcp_and_llm_proxy_rejected() {
         node_registry: NodeRegistry::new(),
         run_tokens: run_tokens.clone(),
         approval_waiters: ApprovalWaiters::new(),
-        events: astermon::events::EventBus::new(),
+        events: astermon_hub::events::EventBus::new(),
     })
     .await
     .unwrap();
@@ -644,13 +644,13 @@ async fn t9_revoked_node_cannot_dispatch_or_reconnect_wss() {
     )
     .await
     .unwrap_err();
-    assert!(matches!(err, astermon::error::AppError::Forbidden(_)));
+    assert!(matches!(err, astermon_hub::error::AppError::Forbidden(_)));
 }
 
 #[tokio::test]
 async fn t10_token_budget_and_schema_guardrails_enforced() {
     let dir = tempfile::tempdir().unwrap();
-    let pool = astermon::db::connect(&dir.path().join("t10.db"), 2)
+    let pool = astermon_hub::db::connect(&dir.path().join("t10.db"), 2)
         .await
         .unwrap();
     sqlx::query("INSERT INTO users (id, username, password_hash, role, created_at, updated_at) VALUES (1, 'a', 'x', 'admin', 1, 1)")

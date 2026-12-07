@@ -23,7 +23,7 @@ Astermon operates as a **Hub-Agent** fleet control plane:
 
 ## 4. Sidecar & Provider Configuration
 
-Default model is `opencode/glm-5.3-flash-free` via OpenCode's bundled hosted models (`OPENCODE_DISABLE_MODELS_FETCH` unset). Optional gateway override via `/etc/astermon/llm.env` on the Hub:
+Default model is `opencode/glm-5.3-flash-free` via OpenCode's bundled hosted models (`OPENCODE_DISABLE_MODELS_FETCH` unset). Optional gateway override via `/etc/astermon-hub/llm.env` on the Hub:
 
 - `ASTERMON_LLM_BASE_URL` (optional gateway base URL, e.g. `https://api.deepseek.com/v1`)
 - `ASTERMON_LLM_API_KEY` (optional gateway key stored only on Hub, never exposed to sidecar or browser)
@@ -45,7 +45,7 @@ A backup of the previous `1.19.6` binary is kept at `/usr/local/bin/opencode-1.1
 
 ```bash
 sudo install -m 0755 /usr/local/bin/opencode-1.19.6.bak /usr/local/bin/opencode
-sudo systemctl restart astermon-opencode-sidecar.service astermon.service
+sudo systemctl restart astermon-opencode-sidecar.service astermon-hub.service
 ```
 
 Note: rolling back the binary also requires checking out the pre-`v2.4.3` hub pin (`PINNED_OPENCODE_VERSION = "1.19.6"` and `--pure` flags). Once `v2.4.3` has run stably for 7 days, `/usr/local/bin/opencode-1.19.6.bak` can be removed (`sudo rm -f /usr/local/bin/opencode-1.19.6.bak`).
@@ -64,10 +64,10 @@ Note: rolling back the binary also requires checking out the pre-`v2.4.3` hub pi
   sudo chattr +a /var/log/astermon-anchor/anchors.jsonl
   ```
 
-  The separate `astermon-anchor` user can append new anchor lines but cannot truncate, edit, or unlink existing lines, and the `astermon` hub user has no write access.
+  The separate `astermon-anchor` user can append new anchor lines but cannot truncate, edit, or unlink existing lines, and the `astermon-hub` hub user has no write access.
 - **Residual risk warning:** An anchor signed only by `ops_hub.key` does **not** defend against compromise of `root` on the Hub host (an attacker with `root` can remove `+a` and read `ops_hub.key`). **Off-host shipping (`ASTERMON_AUDIT_ANCHOR_URL` to a separate WORM/syslog host) is stronger** and recommended for production.
 - **Backup & verify drill:**
-  1. Create an online SQLite backup (`VACUUM INTO '/var/backups/astermon/astermon.db'` or `astermon-backup.service`).
+  1. Create an online SQLite backup (`VACUUM INTO '/var/backups/astermon/astermon-hub.db'` or `astermon-hub-backup.service`).
   2. Restore to a staging path and verify `ops_audit` integrity using the `Verify Chain` endpoint or `cargo test --lib ops::audit`.
 
 ## 6. Rate Limits & Eval Gate
@@ -91,7 +91,7 @@ Note: rolling back the binary also requires checking out the pre-`v2.4.3` hub pi
 
 ## Node Self-Update Operations
 
-- **Hub update channel:** Configured via `update_channel = "stable"` (default) or `"rc"` in `astermon.toml` (or `ASTERMON_UPDATE_CHANNEL`). The hub fetches tagged GitHub Releases, verifies tarballs against `SHA256SUMS`, and caches them under `<data_dir>/node-updates/`.
+- **Hub update channel:** Configured via `update_channel = "stable"` (default) or `"rc"` in `astermon-hub.toml` (or `ASTERMON_UPDATE_CHANNEL`). The hub fetches tagged GitHub Releases, verifies tarballs against `SHA256SUMS`, and caches them under `<data_dir>/node-updates/`.
 - **Enabling self-update on an existing node:** Editing `allow_self_update = true` in `/etc/astermon-node/policy.toml` alone is not enough (the node fails `node.self_update` with a helper-missing error instead of staging). On an already-enrolled node, run `sudo bash install-node.sh --enable-self-update-only --tarball astermon-node-<VERSION>-linux-<ARCH>.tar.gz` (after verifying `SHA256SUMS`); this preserves `identity.json`, installs `apply-node-update.sh` and the `astermon-node-update.path`/`.service` units, sets `allow_self_update = true`, and restarts `astermon-node.service`.
 - **Readiness states in Control Panel > Updates:** Nodes report `policy flag off`, `helper not installed`, `helper status unknown (this agent version does not report it)`, or `ready`. **Request Update** is disabled for `policy flag off` and `helper not installed`, gated behind an explicit confirmation dialog for `helper status unknown`, and enabled for `ready`. **Update All Eligible** skips unknown-readiness nodes unless explicitly included by the admin.
 - **Upgrading an existing node or the hub's local node agent (`--upgrade-only`):** On a remote node (default `/opt/astermon-node`), run `sudo bash install-node.sh --upgrade-only --tarball astermon-node-<VERSION>-linux-<ARCH>.tar.gz` (add `--enable-self-update` to also install the helper and units). On the hub host's local `astermon-node` (if installed in `/usr/local/bin`), pass `--install-dir /usr/local/bin` (matching `ExecStart` in `astermon-node.service`). Note: `installer/install.sh` is **not** the supported way to upgrade the local agent on a running live hub; use `install-node.sh --upgrade-only` instead.
@@ -105,9 +105,9 @@ Note: rolling back the binary also requires checking out the pre-`v2.4.3` hub pi
 - **Rate limits on live refresh:** `GET /api/ops/fleet/summaries?refresh=1` and `GET /api/ops/nodes/{id}/status?refresh=1` enforce a 5-second per-node cooldown and a 10-requests/10-seconds global cap (`429 Too Many Requests`), falling back to the 20-second cache when `refresh` is omitted.
 - **Automatic & manual rollback:** `apply-node-update.sh` preserves `/opt/astermon-node/astermon-node.prev` and automatically rolls back if the new binary exits or fails to reconnect within 60 seconds. To roll back manually, stop `astermon-node.service`, copy `/opt/astermon-node/astermon-node.prev` over `/opt/astermon-node/astermon-node`, and start `astermon-node.service`.
 
-## Expected `astermon doctor` Warnings (Direct HTTP / Non-Proxied Hosts)
+## Expected `astermon-hub doctor` Warnings (Direct HTTP / Non-Proxied Hosts)
 
-When running `astermon doctor` on a host configured for direct HTTP access on `0.0.0.0` (for example `bind = "0.0.0.0:8270"` without a TLS reverse proxy), two warnings are **expected** (`src/config.rs::warnings`):
+When running `astermon-hub doctor` on a host configured for direct HTTP access on `0.0.0.0` (for example `bind = "0.0.0.0:8270"` without a TLS reverse proxy), two warnings are **expected** (`src/config.rs::warnings`):
 
 1. **`public_url is not set; secure cookies will be disabled unless explicitly enabled`**: Triggered when `public_url` is unset. Without `https://` in `public_url` (and no TLS-terminating proxy), `Secure` cookie attributes are disabled so browsers can still authenticate over plain HTTP on a LAN/VPN/tunnel. In internet-facing deployments behind nginx/Caddy/Cloudflare Tunnel, set `public_url = "https://your-domain"` to clear this warning and enforce `Secure` cookies.
 2. **`bind address is reachable from the network but no trusted proxies are configured; make sure a firewall restricts access`**: Triggered when `bind` uses an unspecified IP (`0.0.0.0` or `::`) and `trusted_proxies` is empty. When accessed directly (or firewalled at the host/VPC layer without an upstream proxy), this is expected. Behind a reverse proxy, bind `127.0.0.1:8270` or configure `trusted_proxies`.

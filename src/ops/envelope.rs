@@ -163,13 +163,14 @@ mod tests {
         }
         assert!(validate_tool_args(
             "config_read",
-            &json!({"path": "/etc/astermon/astermon.env"})
+            &json!({"path": "/etc/astermon-hub/astermon-hub.env"})
         )
         .is_err());
-        assert!(
-            validate_tool_args("config_read", &json!({"path": "/etc/astermon/secret.key"}))
-                .is_err()
-        );
+        assert!(validate_tool_args(
+            "config_read",
+            &json!({"path": "/etc/astermon-hub/secret.key"})
+        )
+        .is_err());
         assert!(validate_tool_args("config_read", &json!({"path": "/etc/shadow"})).is_err());
         assert!(
             validate_tool_args("config_read", &json!({"path": "/etc/nginx/nginx.conf"})).is_ok()

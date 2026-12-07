@@ -211,7 +211,7 @@ verify_release_node_tarball() {
   if ! rustup target list --installed | grep -qx "$target"; then
     rustup target add "$target"
   fi
-  cargo build --release --locked -p astermon
+  cargo build --release --locked -p astermon-hub
   cargo build --release --locked --target "$target" -p astermon-node
 
   tmp_rel_verify=$(mktemp -d "${TMPDIR:-/tmp}/astermon-release-verify.XXXXXX")
@@ -224,7 +224,7 @@ verify_release_node_tarball() {
     --version "$pkg_ver"
   (cd "$tmp_rel_verify" && sha256sum "${pkg}.tar.gz" > SHA256SUMS)
   bash scripts/verify-install-node.sh \
-    --hub-bin ./target/release/astermon \
+    --hub-bin ./target/release/astermon-hub \
     --tarball "$tmp_rel_verify/${pkg}.tar.gz" \
     --sha256sums "$tmp_rel_verify/SHA256SUMS" \
     --port 18799

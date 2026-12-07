@@ -391,7 +391,7 @@ async fn system_updates(_user: AuthUser, Query(q): Query<UpdatesQuery>) -> AppRe
         "updateAvailable": update_available,
         "latest": latest,
         "checkError": check_error,
-        "upgradeDocs": "To upgrade manually, pull the latest release and run scripts/redeploy-hub.sh (or cargo build --release && systemctl restart astermon). UI-triggered upgrades are disabled.",
+        "upgradeDocs": "To upgrade manually, pull the latest release and run scripts/redeploy-hub.sh (or cargo build --release && systemctl restart astermon-hub). UI-triggered upgrades are disabled.",
     })))
 }
 

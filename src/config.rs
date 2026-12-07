@@ -3,12 +3,12 @@
 //! Precedence (lowest to highest): built-in defaults -> TOML config file ->
 //! `ASTERMON_*` environment variables -> explicit CLI flags (applied by the caller).
 //!
-//! Example `/etc/astermon/astermon.toml`:
+//! Example `/etc/astermon-hub/astermon-hub.toml`:
 //!
 //! ```toml
 //! bind = "127.0.0.1:8720"
 //! public_url = "https://astermon.example.com"
-//! data_dir = "/var/lib/astermon"
+//! data_dir = "/var/lib/astermon-hub"
 //! trusted_proxies = ["127.0.0.1/32", "::1/128"]
 //! session_ttl_hours = 168
 //! monitor_interval_secs = 5
@@ -75,8 +75,8 @@ pub fn default_model_prices() -> HashMap<String, ModelPrice> {
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 
-pub const DEFAULT_CONFIG_PATH: &str = "/etc/astermon/astermon.toml";
-pub const DEFAULT_DATA_DIR: &str = "/var/lib/astermon";
+pub const DEFAULT_CONFIG_PATH: &str = "/etc/astermon-hub/astermon-hub.toml";
+pub const DEFAULT_DATA_DIR: &str = "/var/lib/astermon-hub";
 pub const DEFAULT_BIND: &str = "127.0.0.1:8720";
 pub const DEFAULT_SESSION_TTL_HOURS: i64 = 168;
 pub const DEFAULT_MONITOR_INTERVAL_SECS: u64 = 5;
@@ -115,7 +115,7 @@ pub struct FileConfig {
     pub secure_cookies: Option<bool>,
     pub job_concurrency: Option<usize>,
     /// Require an operator-provided setup token to create the first admin via
-    /// the web UI (`astermon setup-token` prints one). CLI creation always works.
+    /// the web UI (`astermon-hub setup-token` prints one). CLI creation always works.
     pub setup_token_required: Option<bool>,
     /// Keep this false unless Astermon is behind a reverse proxy you control.
     pub trust_forwarded_headers: Option<bool>,
@@ -371,7 +371,7 @@ impl Config {
         let llm_env_path = env("ASTERMON_LLM_ENV_PATH")
             .map(PathBuf::from)
             .or(file.llm_env_path)
-            .unwrap_or_else(|| PathBuf::from("/etc/astermon/llm.env"));
+            .unwrap_or_else(|| PathBuf::from("/etc/astermon-hub/llm.env"));
 
         let mut model_prices = default_model_prices();
         if let Some(file_prices) = file.model_prices {
@@ -434,7 +434,7 @@ impl Config {
     }
 
     pub fn db_path(&self) -> PathBuf {
-        self.data_dir.join("astermon.db")
+        self.data_dir.join("astermon-hub.db")
     }
     pub fn backup_dir(&self) -> PathBuf {
         self.data_dir.join("backups")
@@ -523,7 +523,7 @@ fn parse_env_bool(
     Ok(file_value)
 }
 
-/// Basic sanity checks used by `astermon doctor`.
+/// Basic sanity checks used by `astermon-hub doctor`.
 pub fn warnings(cfg: &Config) -> Vec<String> {
     let mut out = Vec::new();
     if cfg.public_url.is_none() {

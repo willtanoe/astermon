@@ -1,17 +1,17 @@
-# Astermon configuration file — /etc/astermon/astermon.toml
+# Astermon configuration file — /etc/astermon-hub/astermon-hub.toml
 #
 # Every setting is optional; the built-in defaults are shown below. Values are
-# loaded once at startup: run `systemctl restart astermon.service` after editing.
+# loaded once at startup: run `systemctl restart astermon-hub.service` after editing.
 #
 # Precedence (lowest to highest):
 #   built-in defaults  <  this file  <  ASTERMON_* environment variables  <  CLI flags
 #
-# Environment variables may also be placed in /etc/astermon/astermon.env (mode 0600
-# root:astermon), which astermon.service loads when present. See docs/CONFIGURATION.md
+# Environment variables may also be placed in /etc/astermon-hub/astermon-hub.env (mode 0600
+# root:astermon-hub), which astermon-hub.service loads when present. See docs/CONFIGURATION.md
 # for the full reference, validation ranges and examples.
 #
 # Unknown keys are rejected at startup so that typos never go unnoticed; run
-# `astermon doctor` to validate the resulting configuration.
+# `astermon-hub doctor` to validate the resulting configuration.
 
 # ---------------------------------------------------------------------------
 # Network
@@ -46,7 +46,7 @@ trusted_proxies = []
 # Database, backups, managed applications and key material. Must be on a local
 # filesystem with working SQLite locking (no NFS/SMB/CIFS).
 # env: ASTERMON_DATA_DIR
-data_dir = "/var/lib/astermon"
+data_dir = "/var/lib/astermon-hub"
 
 # ---------------------------------------------------------------------------
 # Sessions and authentication
@@ -61,8 +61,8 @@ session_ttl_hours = 168
 # env: ASTERMON_SECURE_COOKIES
 # secure_cookies = true
 
-# Require `astermon setup-token` before the web-based first-run setup is allowed.
-# CLI account creation (`astermon user create-admin`) always works. Recommended for
+# Require `astermon-hub setup-token` before the web-based first-run setup is allowed.
+# CLI account creation (`astermon-hub user create-admin`) always works. Recommended for
 # any internet-reachable instance.
 # env: ASTERMON_SETUP_TOKEN_REQUIRED
 setup_token_required = false

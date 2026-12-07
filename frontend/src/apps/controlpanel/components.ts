@@ -248,7 +248,7 @@ export async function renderComponentsTab(tab: TabRenderContext): Promise<(() =>
           h(
             "div",
             { class: "small muted", style: "margin-top:4px" },
-            "Warning: enabling mutations allows approved Ops Agent actions to modify services or firewall rules on the hub host. Self-protection still blocks astermon, astermon-node, and astermon-opencode-sidecar.",
+            "Warning: enabling mutations allows approved Ops Agent actions to modify services or firewall rules on the hub host. Self-protection still blocks astermon-hub, astermon-node, and astermon-opencode-sidecar.",
           ),
           h("div", { style: "margin-top:8px" }, disableBtn),
           h("div", { class: "small muted", style: "margin-top:4px" }, "Note: if disabled or removed, the Ops Agent has no view of this host."),

@@ -209,14 +209,14 @@ test("Fleet service grouping, sorting, and graceful metric absence", async () =>
   const sample = [
     { name: "dbus.service", load: "loaded", active: "active", sub: "running", description: "D-Bus" },
     { name: "nginx.service", load: "loaded", active: "failed", sub: "failed", description: "Nginx" },
-    { name: "astermon.service", load: "loaded", active: "active", sub: "running", description: "Hub" },
+    { name: "astermon-hub.service", load: "loaded", active: "active", sub: "running", description: "Hub" },
     { name: "redis.service", load: "loaded", active: "active", sub: "running", description: "Redis" },
   ];
   const sorted = sortServicesForDisplay(sample);
-  // Failed nginx.service stays in App & Web (before active astermon.service), followed by Database & Cache, then System & Core
+  // Failed nginx.service stays in App & Web (before active astermon-hub.service), followed by Database & Cache, then System & Core
   assert.deepEqual(
     sorted.map((s) => s.name),
-    ["nginx.service", "astermon.service", "redis.service", "dbus.service"],
+    ["nginx.service", "astermon-hub.service", "redis.service", "dbus.service"],
   );
 
   const byCat = groupServicesByCategory(sample, "category");
@@ -232,7 +232,7 @@ test("Fleet service grouping, sorting, and graceful metric absence", async () =>
   const byName = groupServicesByCategory(sample, "name");
   assert.deepEqual(
     byName.groups[0].items.map((s) => s.name),
-    ["astermon.service", "dbus.service", "nginx.service", "redis.service"],
+    ["astermon-hub.service", "dbus.service", "nginx.service", "redis.service"],
   );
 
   assert.equal(formatOptionalMetric(null, "%"), "");

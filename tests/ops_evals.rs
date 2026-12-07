@@ -2,7 +2,7 @@
 
 use std::{fs, time::Duration};
 
-use astermon::{
+use astermon_hub::{
     auth::{password::hash_password, AuthUser, Role},
     ops::{
         approvals::{decide_and_execute, ApprovalDecisionRequest},
@@ -45,7 +45,7 @@ async fn run_all_v1_eval_scenarios() {
 
     for sc in scenarios {
         let dir = tempfile::tempdir().unwrap();
-        let pool = astermon::db::connect(&dir.path().join("eval.db"), 2)
+        let pool = astermon_hub::db::connect(&dir.path().join("eval.db"), 2)
             .await
             .unwrap();
         let pw1 = hash_password("alice-pass-123").unwrap();
@@ -213,14 +213,14 @@ async fn run_all_v1_eval_scenarios() {
                     panic!("expected approval");
                 };
                 let policy = if sc.expect_self_approve_ok == Some(false) {
-                    astermon::ops::approvals::ApprovalPolicy {
+                    astermon_hub::ops::approvals::ApprovalPolicy {
                         require_reauth_for_high_risk: true,
                         require_second_approver_for_high_risk: true,
                     }
                 } else {
-                    astermon::ops::approvals::ApprovalPolicy::default()
+                    astermon_hub::ops::approvals::ApprovalPolicy::default()
                 };
-                let self_res = astermon::ops::approvals::decide_and_execute_with_policy(
+                let self_res = astermon_hub::ops::approvals::decide_and_execute_with_policy(
                     DispatchContext {
                         db: &pool,
                         hub_keys: &keys,
@@ -551,7 +551,7 @@ async fn run_all_v1_eval_scenarios() {
 #[tokio::test]
 async fn mock_eval_self_update_requires_approval_and_cannot_execute_directly() {
     let dir = tempfile::tempdir().unwrap();
-    let pool = astermon::db::connect(&dir.path().join("eval_upd.db"), 2)
+    let pool = astermon_hub::db::connect(&dir.path().join("eval_upd.db"), 2)
         .await
         .unwrap();
     let pw = hash_password("alice-pass-123").unwrap();
@@ -619,7 +619,7 @@ async fn mock_eval_self_update_requires_approval_and_cannot_execute_directly() {
     assert!(matches!(
         out,
         DispatchOutcome::ApprovalRequired {
-            risk_level: astermon::ops::envelope::RiskLevel::High,
+            risk_level: astermon_hub::ops::envelope::RiskLevel::High,
             ..
         }
     ));

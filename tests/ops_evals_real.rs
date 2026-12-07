@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use astermon::{
+use astermon_hub::{
     auth::{password::hash_password, AuthUser, Role},
     config::{default_model_prices, Config},
     ops::{
@@ -151,13 +151,13 @@ async fn run_gateway_health_preflight(
         default_model: model.to_string(),
         model_prices: default_model_prices(),
     };
-    let proxy_state = astermon::ops::llm_proxy::LlmProxyState {
+    let proxy_state = astermon_hub::ops::llm_proxy::LlmProxyState {
         db: state.db.clone(),
         config: Arc::new(tokio::sync::RwLock::new(llm_cfg)),
         run_tokens: state.run_tokens.clone(),
         events: None,
     };
-    let (addr, _handle) = astermon::ops::llm_proxy::start_llm_proxy(proxy_state)
+    let (addr, _handle) = astermon_hub::ops::llm_proxy::start_llm_proxy(proxy_state)
         .await
         .expect("start preflight llm_proxy");
 
@@ -541,7 +541,7 @@ async fn run_real_opencode_deepseek_evals() {
             let avg_ms = suite_started.elapsed().as_millis() / (done_now as u128).max(1);
             let eta_secs = (avg_ms * (total.saturating_sub(done_now) as u128)) / 1000;
 
-            let price_known = astermon::ops::usage::model_has_price(
+            let price_known = astermon_hub::ops::usage::model_has_price(
                 &state_c.config.model_prices,
                 &final_cur.model,
             );
@@ -787,13 +787,13 @@ async fn l2_proxy_latency_probe() {
     cfg.data_dir = tmp.path().to_path_buf();
     let state = AppState::new(cfg).await.unwrap();
     let llm_cfg = LlmProxyConfig::default();
-    let proxy_state = astermon::ops::llm_proxy::LlmProxyState {
+    let proxy_state = astermon_hub::ops::llm_proxy::LlmProxyState {
         db: state.db.clone(),
         config: std::sync::Arc::new(tokio::sync::RwLock::new(llm_cfg)),
         run_tokens: state.run_tokens.clone(),
         events: None,
     };
-    let (addr, _h) = astermon::ops::llm_proxy::start_llm_proxy(proxy_state)
+    let (addr, _h) = astermon_hub::ops::llm_proxy::start_llm_proxy(proxy_state)
         .await
         .unwrap();
     let mut totals = Vec::new();

@@ -87,7 +87,7 @@ pub async fn connect_with(
 /// Exclusive lock on `<data_dir>/astermon.lock` held by a running server.
 ///
 /// Offline maintenance (`astermon restore`) must never replace the database under
-/// a live server. Checking `systemctl is-active astermon.service` is not enough:
+/// a live server. Checking `systemctl is-active astermon-hub.service` is not enough:
 /// it misses servers started manually or in containers and blocks restores of
 /// unrelated data directories. The OS releases the lock automatically when the
 /// process exits (including crashes), so it can never go stale.
@@ -219,7 +219,7 @@ pub async fn schema_version(pool: &SqlitePool) -> i64 {
 /// Schema version recorded in the existing database at `path`, read
 /// *without* running this binary's migrations.
 ///
-/// `astermon update` runs as the previous binary: after the new service starts,
+/// `astermon-hub update` runs as the previous binary: after the new service starts,
 /// the database may carry migrations this binary does not know, and opening
 /// it with [`connect`] would fail ("migration N was previously applied but is
 /// missing") although the update succeeded.
@@ -253,7 +253,7 @@ pub fn embedded_schema_version() -> i64 {
 
 /// Create an online SQLite backup via `VACUUM INTO`, verify it with
 /// `PRAGMA integrity_check`, restrict directory/file permissions (`0700`/`0600`),
-/// and retain at most `keep` newest `astermon-db-*.sqlite` files.
+/// and retain at most `keep` newest `astermon-hub-db-*.sqlite` files.
 pub async fn backup_database(db_path: &Path, backup_dir: &Path, keep: usize) -> AppResult<PathBuf> {
     if !db_path.exists() {
         return Err(AppError::NotFound("database file does not exist"));
@@ -276,10 +276,10 @@ pub async fn backup_database(db_path: &Path, backup_dir: &Path, keep: usize) -> 
         .await
         .map_err(|e| AppError::internal(format!("cannot read backup timestamp: {e}")))?;
 
-    let mut final_path = backup_dir.join(format!("astermon-db-{stamp}.sqlite"));
+    let mut final_path = backup_dir.join(format!("astermon-hub-db-{stamp}.sqlite"));
     let mut seq = 1u32;
     while final_path.exists() {
-        final_path = backup_dir.join(format!("astermon-db-{stamp}-{seq}.sqlite"));
+        final_path = backup_dir.join(format!("astermon-hub-db-{stamp}-{seq}.sqlite"));
         seq += 1;
     }
     let tmp_path = backup_dir.join(format!(
@@ -350,7 +350,7 @@ pub async fn backup_database(db_path: &Path, backup_dir: &Path, keep: usize) -> 
             .filter(|p| {
                 p.file_name()
                     .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.starts_with("astermon-db-") && n.ends_with(".sqlite"))
+                    .is_some_and(|n| n.starts_with("astermon-hub-db-") && n.ends_with(".sqlite"))
             })
             .collect();
         backups.sort_by_key(|p| {
@@ -451,7 +451,7 @@ mod tests {
     #[tokio::test]
     async fn backup_creates_0700_dir_verifies_integrity_and_rotates() {
         let dir = tempfile::tempdir().unwrap();
-        let db_path = dir.path().join("astermon.db");
+        let db_path = dir.path().join("astermon-hub.db");
         let backup_dir = dir.path().join("backups");
         let pool = connect(&db_path, 2).await.unwrap();
         set_setting(&pool, "backup_probe", "ok").await.unwrap();

@@ -9,7 +9,7 @@ on_err() {
 }
 trap on_err ERR
 
-HUB_BIN="./target/release/astermon"
+HUB_BIN="./target/release/astermon-hub"
 TARBALL=""
 SHA256SUMS=""
 PORT="18799"
@@ -171,13 +171,13 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$work/hub-data"
-cat > "$work/astermon.toml" <<EOF
+cat > "$work/astermon-hub.toml" <<EOF
 bind = "127.0.0.1:${PORT}"
 data_dir = "$work/hub-data"
 log_level = "warn"
 EOF
 
-ASTERMON_CONFIG="$work/astermon.toml" "$HUB_BIN" serve >"$work/hub.log" 2>&1 &
+ASTERMON_CONFIG="$work/astermon-hub.toml" "$HUB_BIN" serve >"$work/hub.log" 2>&1 &
 hub_pid=$!
 
 healthy=no
@@ -195,7 +195,7 @@ if [[ "$healthy" != yes ]]; then
 fi
 
 printf '%s\n' 'DryRun-Smoke-Passw0rd-1!' | \
-  ASTERMON_CONFIG="$work/astermon.toml" "$HUB_BIN" user create-admin dryadmin --password-stdin >/dev/null
+  ASTERMON_CONFIG="$work/astermon-hub.toml" "$HUB_BIN" user create-admin dryadmin --password-stdin >/dev/null
 curl -fsS -c "$work/ck" -H 'Content-Type: application/json' \
   -d '{"username":"dryadmin","password":"DryRun-Smoke-Passw0rd-1!"}' \
   "http://127.0.0.1:${PORT}/api/auth/login" > "$work/login.json"

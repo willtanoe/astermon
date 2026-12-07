@@ -4,7 +4,7 @@ use std::{
     fs, net::SocketAddr, os::unix::fs::PermissionsExt, path::Path, process::Command, time::Duration,
 };
 
-use astermon::{
+use astermon_hub::{
     api,
     auth::{password::hash_password, AuthUser, Role},
     config::Config,
@@ -701,14 +701,14 @@ async fn auth_controls_for_rename_tokens_rollout_and_fleet_scope() {
     .await
     .unwrap();
 
-    let sess_admin = astermon::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
+    let sess_admin = astermon_hub::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
         .await
         .unwrap();
-    let sess_viewer = astermon::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
+    let sess_viewer = astermon_hub::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
         .await
         .unwrap();
-    let csrf_admin = astermon::auth::csrf::token(&state.secrets, &sess_admin.session_id);
-    let csrf_viewer = astermon::auth::csrf::token(&state.secrets, &sess_viewer.session_id);
+    let csrf_admin = astermon_hub::auth::csrf::token(&state.secrets, &sess_admin.session_id);
+    let csrf_viewer = astermon_hub::auth::csrf::token(&state.secrets, &sess_viewer.session_id);
 
     let tok1 = nodes::create_enrollment_token(&state.db, 1, "node-a")
         .await
@@ -892,18 +892,18 @@ async fn enrollment_tokens_rename_and_revoke_auth_audit_and_secret_hygiene() {
     .await
     .unwrap();
 
-    let sess_admin = astermon::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
+    let sess_admin = astermon_hub::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
         .await
         .unwrap();
-    let sess_viewer = astermon::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
+    let sess_viewer = astermon_hub::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
         .await
         .unwrap();
-    let sess_op = astermon::auth::session::create(&state.db, 3, 24, "127.0.0.1", "test")
+    let sess_op = astermon_hub::auth::session::create(&state.db, 3, 24, "127.0.0.1", "test")
         .await
         .unwrap();
-    let csrf_admin = astermon::auth::csrf::token(&state.secrets, &sess_admin.session_id);
-    let csrf_viewer = astermon::auth::csrf::token(&state.secrets, &sess_viewer.session_id);
-    let csrf_op = astermon::auth::csrf::token(&state.secrets, &sess_op.session_id);
+    let csrf_admin = astermon_hub::auth::csrf::token(&state.secrets, &sess_admin.session_id);
+    let csrf_viewer = astermon_hub::auth::csrf::token(&state.secrets, &sess_viewer.session_id);
+    let csrf_op = astermon_hub::auth::csrf::token(&state.secrets, &sess_op.session_id);
 
     let tok_live = nodes::create_enrollment_token(&state.db, 1, "pending-01")
         .await
@@ -1182,10 +1182,10 @@ async fn routine_cached_reads_three_windows_no_envelopes_no_audit_no_429() {
     .execute(&state.db)
     .await
     .unwrap();
-    let sess = astermon::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
+    let sess = astermon_hub::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
         .await
         .unwrap();
-    let csrf = astermon::auth::csrf::token(&state.secrets, &sess.session_id);
+    let csrf = astermon_hub::auth::csrf::token(&state.secrets, &sess.session_id);
 
     let tok = nodes::create_enrollment_token(&state.db, 1, "load-node")
         .await
@@ -1217,7 +1217,7 @@ async fn routine_cached_reads_three_windows_no_envelopes_no_audit_no_429() {
                 let action_id = envelope["action_id"].as_str().unwrap_or("").to_string();
                 reg.complete_action(
                     &nid_clone,
-                    astermon::ops::wss::ActionResultPayload {
+                    astermon_hub::ops::wss::ActionResultPayload {
                         action_id,
                         ok: true,
                         exit_code: Some(0),
@@ -1274,7 +1274,7 @@ async fn routine_cached_reads_three_windows_no_envelopes_no_audit_no_429() {
 
 #[tokio::test]
 async fn real_rollout_handlers_with_mock_nodes_and_failing_canary() {
-    use astermon::ops::node_updates::{
+    use astermon_hub::ops::node_updates::{
         check_hub_node_compatibility, CachedReleaseAsset, ReleaseMeta,
     };
     use tower::ServiceExt;
@@ -1303,14 +1303,14 @@ async fn real_rollout_handlers_with_mock_nodes_and_failing_canary() {
     .execute(&state.db)
     .await
     .unwrap();
-    let sess_admin = astermon::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
+    let sess_admin = astermon_hub::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
         .await
         .unwrap();
-    let sess_viewer = astermon::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
+    let sess_viewer = astermon_hub::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
         .await
         .unwrap();
-    let csrf_admin = astermon::auth::csrf::token(&state.secrets, &sess_admin.session_id);
-    let csrf_viewer = astermon::auth::csrf::token(&state.secrets, &sess_viewer.session_id);
+    let csrf_admin = astermon_hub::auth::csrf::token(&state.secrets, &sess_admin.session_id);
+    let csrf_viewer = astermon_hub::auth::csrf::token(&state.secrets, &sess_viewer.session_id);
 
     // Seed release cache and tarball on disk with NO GitHub contact (current hub is env!("CARGO_PKG_VERSION"))
     let target_ver = env!("CARGO_PKG_VERSION").to_string();
@@ -1321,7 +1321,7 @@ async fn real_rollout_handlers_with_mock_nodes_and_failing_canary() {
         .join(format!("v{target_ver}"));
     std::fs::create_dir_all(&cache_dir).unwrap();
     let fake_bytes = b"mock-tarball-bytes-for-rollout-test";
-    let fake_sha = astermon::ops::node_updates::sha256_hex(fake_bytes);
+    let fake_sha = astermon_hub::ops::node_updates::sha256_hex(fake_bytes);
     std::fs::write(cache_dir.join(&tarball_name), fake_bytes).unwrap();
     std::fs::write(
         cache_dir.join("SHA256SUMS"),
@@ -1346,7 +1346,7 @@ async fn real_rollout_handlers_with_mock_nodes_and_failing_canary() {
             release_url: format!(
                 "https://github.com/willtanoe/astermon/releases/tag/v{target_ver}"
             ),
-            fetched_at_ms: astermon::db::now_ms(),
+            fetched_at_ms: astermon_hub::db::now_ms(),
             etag: None,
             assets,
         })
@@ -1402,7 +1402,7 @@ async fn real_rollout_handlers_with_mock_nodes_and_failing_canary() {
                 let action_id = envelope["action_id"].as_str().unwrap_or("").to_string();
                 reg1.complete_action(
                     &nid1_clone,
-                    astermon::ops::wss::ActionResultPayload {
+                    astermon_hub::ops::wss::ActionResultPayload {
                         action_id,
                         ok: false,
                         exit_code: Some(1),
@@ -1425,7 +1425,7 @@ async fn real_rollout_handlers_with_mock_nodes_and_failing_canary() {
                 let action_id = envelope["action_id"].as_str().unwrap_or("").to_string();
                 reg2.complete_action(
                     &nid2_clone,
-                    astermon::ops::wss::ActionResultPayload {
+                    astermon_hub::ops::wss::ActionResultPayload {
                         action_id,
                         ok: false,
                         exit_code: Some(1),

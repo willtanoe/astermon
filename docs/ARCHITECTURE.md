@@ -20,7 +20,7 @@ resource limits apply. For configuration keys see
   `rust-embed`; the installed server needs neither Node.js nor a separate static
   file server.
 * **No default credentials, no privileged web process.** The HTTP server runs
-  as the unprivileged `astermon` user. Docker operations are delegated to a
+  as the unprivileged `astermon-hub` user. Docker operations are delegated to a
   separate worker unit that holds the `docker` group.
 * **Boring storage.** Metadata in SQLite (WAL mode) on local storage, user files
   on a normal filesystem. No object store, no external database, no message
@@ -39,15 +39,15 @@ resource limits apply. For configuration keys see
                           │  HTTP, loopback only
                           ▼
               ┌───────────────────────────┐
-              │        astermon.service       │
+              │        astermon-hub.service       │
               │  User=astermon  Group=astermon    │
-              │  /usr/local/bin/astermon serve│
+              │  /usr/local/bin/astermon-hub serve│
               │  ┌─────────────────────┐  │
               │  │  Axum HTTP server   │  │
               │  │  (API + embedded SPA)│ │
               │  └─────────┬───────────┘  │
               └────────────┼──────────────┘
-                           │  Unix socket /run/astermon/worker.sock (0660)
+                           │  Unix socket /run/astermon-hub/worker.sock (0660)
                            ▼
               ┌───────────────────────────┐
               │     astermon-worker.service   │
@@ -61,7 +61,7 @@ resource limits apply. For configuration keys see
                     Docker Engine
 
         SQLite + files:                    user files:
-        /var/lib/astermon                      /srv/astermon
+        /var/lib/astermon-hub                      /srv/astermon
 ```
 
 The web server **never** opens the Docker socket and never runs privileged
@@ -91,15 +91,15 @@ The web server bridges each session to a WebSocket (see `docs/API.md`).
 
 | Unit | Command | User / groups | Purpose |
 | --- | --- | --- | --- |
-| `astermon.service` | `/usr/local/bin/astermon serve` | `astermon:astermon` | HTTP API, embedded UI, SQLite, file storage, background jobs, backup scheduling, SSE event stream |
-| `astermon-worker.service` | `/usr/local/bin/astermon worker` | `astermon-worker`, primary group `astermon`, supplementary group `docker` | Privileged Docker operations for the Applications app |
+| `astermon-hub.service` | `/usr/local/bin/astermon-hub serve` | `astermon-hub:astermon-hub` | HTTP API, embedded UI, SQLite, file storage, background jobs, backup scheduling, SSE event stream |
+| `astermon-worker.service` | `/usr/local/bin/astermon-hub worker` | `astermon-worker`, primary group `astermon`, supplementary group `docker` | Privileged Docker operations for the Applications app |
 
 Both units are installed from [`deploy/`](../deploy):
-[`astermon.service`](../deploy/astermon.service) and
+[`astermon-hub.service`](../deploy/astermon-hub.service) and
 `astermon-worker.service` (legacy Docker worker, removed).
 and only installed when Docker is present (or requested explicitly).
 
-`astermon.service` is the only unit with `[Install] WantedBy=multi-user.target` in
+`astermon-hub.service` is the only unit with `[Install] WantedBy=multi-user.target` in
 the default profile; the worker has `Wants=docker.service` (not `Requires`) so
 boot does not fail when Docker is absent, and a `ConditionPathExists` guard
 keeps it inactive in that case.
@@ -285,12 +285,12 @@ only).
 ## Storage layout
 
 ```text
-/usr/local/bin/astermon                  binary (0755 root:root)
-/usr/local/lib/astermon/astermon-<version>   previous binaries kept by the installer (rollback)
-/etc/astermon/astermon.toml                  configuration (0640 root:astermon)
-/etc/astermon/astermon.env                   optional env overrides (0600 root:astermon)
-/var/lib/astermon/                       data dir (0750 astermon:astermon; 0751 with packages_shell_path)
-  astermon.db  astermon.db-wal  astermon.db-shm  SQLite database (WAL)
+/usr/local/bin/astermon-hub                  binary (0755 root:root)
+/usr/local/lib/astermon-hub/astermon-<version>   previous binaries kept by the installer (rollback)
+/etc/astermon-hub/astermon-hub.toml                  configuration (0640 root:astermon-hub)
+/etc/astermon-hub/astermon-hub.env                   optional env overrides (0600 root:astermon-hub)
+/var/lib/astermon-hub/                       data dir (0750 astermon-hub:astermon-hub; 0751 with packages_shell_path)
+  astermon-hub.db  astermon-hub.db-wal  astermon-hub.db-shm  SQLite database (WAL)
   secret.key                         master key, 0600, generate-on-first-start
   backups/                           backup archives + pre-restore copies
   apps/<slug>/compose.yaml            managed Docker Compose definitions
@@ -306,14 +306,14 @@ only).
     .staging/  .trash/               install staging and removal, cleaned at start
                                      (a replaced version tree waits in .trash/displaced.*
                                      until the new one is recorded; restored after a crash)
-/srv/astermon/                           storage dir (0755 astermon:astermon)
+/srv/astermon/                           storage dir (0755 astermon-hub:astermon-hub)
   homes/<username>/                  per-user home, 0700
   shared/<name>/                     shared folders (ACL in DB)
   .trash/<user_id>/<uuid>/           recycle bin (root 0700, per-user 0700)
 /etc/profile.d/astermon-packages.sh      App Center bin/ first on PATH (0644 root, written by
                                      `astermon packages path sync`; absent when packages_shell_path = false)
-/run/astermon/worker.sock                worker socket (0660 astermon-worker:astermon)
-/run/astermon/                           runtime dir (0750 astermon-worker:astermon)
+/run/astermon-hub/worker.sock                worker socket (0660 astermon-worker:astermon)
+/run/astermon-hub/                           runtime dir (0750 astermon-worker:astermon)
 ```
 
 `data_dir` must live on a local filesystem with working SQLite locking; network
@@ -325,7 +325,7 @@ application secrets unrecoverable - it is included in `config`-scope backups.
 
 All timestamps are Unix epoch milliseconds. Migrations are embedded in the
 binary (`sqlx::migrate!`) and applied at startup; the current schema version is
-reported by `astermon status`/`astermon doctor` and stored in `_sqlx_migrations`.
+reported by `astermon-hub status`/`astermon-hub doctor` and stored in `_sqlx_migrations`.
 
 | Table | Purpose |
 | --- | --- |
@@ -356,8 +356,8 @@ release notes (see [OPERATIONS.md](OPERATIONS.md#updates)).
 | Browser ↔ terminal | WebSocket, admin only, same-origin `Origin` required, CSRF token in the first message, session re-checked every minute, terminal policy checked by the API and again by the worker, every session audited |
 | Worker ↔ Docker | Worker is in the `docker` group - practically root-equivalent; it runs no shell and only whitelisted operations |
 | Astermon ↔ filesystem | Per-user roots resolved and canonicalised under `storage_dir`; traversal and symlink escapes rejected on every operation |
-| Astermon ↔ data dir | Contains the SQLite DB and master key; 0750 `astermon:astermon`, master key 0600 |
-| Astermon ↔ package sources | Official catalog accepted only with a valid Ed25519 signature from a trusted key and a sequence not lower than the last accepted one; artifacts downloaded over HTTPS from the catalog's allowed hosts (redirects re-checked), size and SHA-256 verified before extraction; extraction refuses absolute paths, `..`, devices and links leaving the version directory; extension records over 64 KiB and archives that would leave less than 512 MiB free are refused. Declared version checks execute the package's own files as the `astermon` user, without a shell, in a sandbox: own process group (killed on timeout and after exit; `setsid`/`setpgid` denied), seccomp (no sockets, io_uring or ptrace), Landlock (read/execute only in the package and system library directories, write only to a scratch home, TCP denied), no core dumps, 64 MiB file limit, output to files. GitHub imports are third-party code: Landlock is mandatory for them, they are pinned to the inspected release and digests, bound to one repository and publisher (re-checked at install time and in the same transaction that records the install), and can never take an official package id or command name. Expired catalogs drive no installs |
+| Astermon ↔ data dir | Contains the SQLite DB and master key; 0750 `astermon-hub:astermon-hub`, master key 0600 |
+| Astermon ↔ package sources | Official catalog accepted only with a valid Ed25519 signature from a trusted key and a sequence not lower than the last accepted one; artifacts downloaded over HTTPS from the catalog's allowed hosts (redirects re-checked), size and SHA-256 verified before extraction; extraction refuses absolute paths, `..`, devices and links leaving the version directory; extension records over 64 KiB and archives that would leave less than 512 MiB free are refused. Declared version checks execute the package's own files as the `astermon-hub` user, without a shell, in a sandbox: own process group (killed on timeout and after exit; `setsid`/`setpgid` denied), seccomp (no sockets, io_uring or ptrace), Landlock (read/execute only in the package and system library directories, write only to a scratch home, TCP denied), no core dumps, 64 MiB file limit, output to files. GitHub imports are third-party code: Landlock is mandatory for them, they are pinned to the inspected release and digests, bound to one repository and publisher (re-checked at install time and in the same transaction that records the install), and can never take an official package id or command name. Expired catalogs drive no installs |
 | Secrets at rest | Master key file, encrypted app secrets (AES-256-GCM), session tokens hashed at rest |
 | systemd sandbox | `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, empty capability sets, syscall blacklist, `NoNewPrivileges`, memory caps (see units) |
 
@@ -371,7 +371,7 @@ plenty). Tune with systemd drop-ins and configuration keys.
 
 | Resource | Default | Control |
 | --- | --- | --- |
-| Web server memory | soft 512 MiB, hard 1 GiB | `MemoryHigh`/`MemoryMax` in `astermon.service` |
+| Web server memory | soft 512 MiB, hard 1 GiB | `MemoryHigh`/`MemoryMax` in `astermon-hub.service` |
 | Worker memory | soft 256 MiB, hard 1 GiB | unit drop-in |
 | Tokio runtime threads | 2–4 (`available_parallelism` clamped) | `src/main.rs::worker_threads` |
 | SQLite connections | 8 | `ASTERMON_DB_MAX_CONNECTIONS` (1–64) |
@@ -392,12 +392,12 @@ host with `/api/system/info`, `astermon status --json` and `df -h`.
 
 | Failure | Behaviour | Recovery |
 | --- | --- | --- |
-| Process crash / power loss | SQLite WAL replays on next start; interrupted jobs are marked stale and recovered at startup | `systemctl start astermon.service`; check `journalctl -u astermon.service` |
+| Process crash / power loss | SQLite WAL replays on next start; interrupted jobs are marked stale and recovered at startup | `systemctl start astermon-hub.service`; check `journalctl -u astermon-hub.service` |
 | Worker down / misconfigured | Docker features return "unavailable"; the rest of the app keeps working | `systemctl status astermon-worker`; check `/var/run/docker.sock` and `docker` group membership |
-| Disk full | Uploads fail with an explicit error; SQLite writes fail loudly | free space, then `astermon doctor` |
-| Corrupt config | Service refuses to start with the parse error in the journal | fix `/etc/astermon/astermon.toml`, `systemctl restart astermon` |
+| Disk full | Uploads fail with an explicit error; SQLite writes fail loudly | free space, then `astermon-hub doctor` |
+| Corrupt config | Service refuses to start with the parse error in the journal | fix `/etc/astermon-hub/astermon-hub.toml`, `systemctl restart astermon-hub` |
 | Proxy misconfiguration | 502/504 to the browser; `/healthz` still works from the host | fix proxy; see [DEPLOY-HUB.md](DEPLOY-HUB.md) |
-| Database corruption | `astermon doctor` / restore integrity checks fail | restore from the newest verified backup ([OPERATIONS.md](OPERATIONS.md#restore)) |
+| Database corruption | `astermon-hub doctor` / restore integrity checks fail | restore from the newest verified backup ([OPERATIONS.md](OPERATIONS.md#restore)) |
 
 ## Build and release pipeline
 
@@ -409,8 +409,8 @@ host with `/api/system/info`, `astermon status --json` and `df -h`.
 2. `.github/workflows/release.yml` runs on a `v*` tag (or manual dispatch),
    cross-checks the version against `Cargo.toml` and `CHANGELOG.md`, builds the
    binaries with the embedded frontend, publishes:
-   `astermon-linux-x86_64`, `astermon-linux-aarch64`, `SHA256SUMS`, `install.sh`,
-   `uninstall.sh` and `astermon.toml.example`.
+   `astermon-hub-linux-x86_64`, `astermon-hub-linux-aarch64`, `SHA256SUMS`, `install.sh`,
+   `uninstall.sh` and `astermon-hub.toml.example`.
 3. The release `install.sh` is pinned to its own tag and verifies the
    `SHA256SUMS` checksum of the downloaded binary before installing anything.
 
