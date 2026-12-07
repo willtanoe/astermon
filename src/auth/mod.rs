@@ -301,6 +301,7 @@ mod tests {
             update_channel: crate::config::UpdateChannel::Stable,
             update_repo: "willtanoe/astermon".into(),
             update_api_base: "https://api.github.com".into(),
+            release_check_enabled: false,
             loaded_from: None,
         }
     }

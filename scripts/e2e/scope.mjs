@@ -182,14 +182,8 @@ export async function runScopeSuite() {
     await page.waitForTimeout(200);
     assert.equal(await page.locator('section.window[data-app-id="overview"]').count(), 0, "overview must not auto-open and cover icons at 800x560");
 
-    // Verify outdated count matches Control Panel > Updates when release cache has 99.99.0
+    // Verify outdated count matches across Fleet Overview, Fleet header, and Control Panel > Updates
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await waitForNamedState(
-      "overview auto-opened at 1440x900",
-      () => /\d+\s+online/i.test(document.querySelector('[data-testid="fleet-overview"]')?.textContent || ""),
-      { containerSelector: "body", timeoutMs: 5000 },
-    );
     await page.route("**/api/ops/nodes/updates/latest*", async (route) => {
       await route.fulfill({
         status: 200,
@@ -208,11 +202,35 @@ export async function runScopeSuite() {
         }),
       });
     });
+    await page.route("**/api/ops/fleet/summaries*", async (route) => {
+      const resp = await route.fetch();
+      const json = await resp.json();
+      json.latestVersion = "99.99.0";
+      if (Array.isArray(json.items)) {
+        for (const item of json.items) {
+          item.latestVersion = "99.99.0";
+          item.updateAvailable = true;
+        }
+      }
+      await route.fulfill({ response: resp, json });
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForNamedState(
+      "overview auto-opened at 1440x900",
+      () => /\d+\s+online/i.test(document.querySelector('[data-testid="fleet-overview"]')?.textContent || ""),
+      { containerSelector: "body", timeoutMs: 5000 },
+    );
     await page.locator('[data-testid="fleet-overview"] button:text-is("Refresh")').click();
     await waitForNamedState(
       "overview updates count reflects 99.99.0 release",
       () => (document.querySelector('[data-testid="fleet-overview"]')?.textContent || "").includes("1 updates"),
       { containerSelector: '[data-testid="fleet-overview"]', timeoutMs: 5000 },
+    );
+    await openApp("fleet");
+    await waitForNamedState(
+      "fleet header shows 1 outdated matching overview",
+      () => (document.querySelector(".ops-fleet-app")?.textContent || "").includes("1 outdated"),
+      { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
     );
     await openApp("controlpanel", { section: "updates" });
     await waitForNamedState(

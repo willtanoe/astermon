@@ -357,14 +357,13 @@ async fn decide_approval(
         }),
     );
 
-    let approval_meta: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT tool, node_id, args_json FROM approvals WHERE id = ?",
-    )
-    .bind(&outcome.approval_id)
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten();
+    let approval_meta: Option<(String, String, String)> =
+        sqlx::query_as("SELECT tool, node_id, args_json FROM approvals WHERE id = ?")
+            .bind(&outcome.approval_id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten();
 
     let is_self_update_ok = approval_meta
         .as_ref()
@@ -386,7 +385,10 @@ async fn decide_approval(
                 } else if is_self_update_ok {
                     (
                         "staged",
-                        Some("staged update; waiting for node to reconnect on target version".to_string()),
+                        Some(
+                            "staged update; waiting for node to reconnect on target version"
+                                .to_string(),
+                        ),
                     )
                 } else if outcome.result.as_ref().is_some_and(|r| r.ok) {
                     ("succeeded", None)
@@ -437,7 +439,11 @@ async fn decide_approval(
         if let Some((_, node_id, args_json)) = approval_meta {
             let target_version = serde_json::from_str::<Value>(&args_json)
                 .ok()
-                .and_then(|v| v.get("version").and_then(|s| s.as_str()).map(str::to_string))
+                .and_then(|v| {
+                    v.get("version")
+                        .and_then(|s| s.as_str())
+                        .map(str::to_string)
+                })
                 .unwrap_or_default();
             if !target_version.is_empty() {
                 tokio::spawn(verify_node_self_update_completion(
@@ -516,7 +522,9 @@ pub async fn verify_node_self_update_completion(
                         json!({ "rolloutId": ro_id, "status": ro_status }),
                     );
                 }
-                state.events.publish("ops.node", json!({ "nodeId": node_id }));
+                state
+                    .events
+                    .publish("ops.node", json!({ "nodeId": node_id }));
                 return true;
             }
         }
@@ -583,7 +591,9 @@ pub async fn verify_node_self_update_completion(
             json!({ "rolloutId": ro_id, "status": ro_status }),
         );
     }
-    state.events.publish("ops.node", json!({ "nodeId": node_id }));
+    state
+        .events
+        .publish("ops.node", json!({ "nodeId": node_id }));
     false
 }
 
@@ -1186,33 +1196,12 @@ async fn get_latest_node_update(
         ));
     }
     let force = q.refresh.unwrap_or(false);
-    let prev_ver = state
-        .node_updates
-        .get_cached_meta()
-        .await
-        .map(|m| m.latest_version);
-    match state
-        .node_updates
-        .refresh_if_needed(&state.config, force)
-        .await
-    {
-        Ok(meta) => {
-            let new_ver = meta.as_ref().map(|m| m.latest_version.clone());
-            if force || new_ver != prev_ver {
-                state.events.publish(
-                    "ops.release",
-                    json!({
-                        "channel": state.config.update_channel.as_str(),
-                        "latestVersion": new_ver,
-                    }),
-                );
-            }
-            Ok(Json(json!({
-                "channel": state.config.update_channel.as_str(),
-                "release": meta,
-                "error": Value::Null,
-            })))
-        }
+    match crate::ops::node_updates::refresh_and_publish(&state, force).await {
+        Ok(meta) => Ok(Json(json!({
+            "channel": state.config.update_channel.as_str(),
+            "release": meta,
+            "error": Value::Null,
+        }))),
         Err(err) => Ok(Json(json!({
             "channel": state.config.update_channel.as_str(),
             "release": state.node_updates.get_cached_meta().await,
@@ -1579,7 +1568,8 @@ mod tests {
 
     #[tokio::test]
     async fn staged_but_never_applied_fails_bounded_and_stops_rollout() {
-        let base = std::env::temp_dir().join(format!("astermon-ops-su-test-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("astermon-ops-su-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
 
@@ -1674,7 +1664,10 @@ mod tests {
             std::time::Duration::from_millis(20),
         )
         .await;
-        assert!(!ok, "0.10.1 node remaining on 0.10.1 must not verify as success");
+        assert!(
+            !ok,
+            "0.10.1 node remaining on 0.10.1 must not verify as success"
+        );
 
         let ro = rollout_store().lock().await.clone().unwrap();
         assert_eq!(ro.status, "stopped");

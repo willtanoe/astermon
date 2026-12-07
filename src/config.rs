@@ -129,6 +129,7 @@ pub struct FileConfig {
     pub update_channel: Option<String>,
     pub update_repo: Option<String>,
     pub update_api_base: Option<String>,
+    pub release_check_enabled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -180,6 +181,7 @@ pub struct Config {
     pub update_channel: UpdateChannel,
     pub update_repo: String,
     pub update_api_base: String,
+    pub release_check_enabled: bool,
     /// Config file that was actually loaded, if any.
     pub loaded_from: Option<PathBuf>,
 }
@@ -394,6 +396,12 @@ impl Config {
             .unwrap_or_else(|| "willtanoe/astermon".into());
         let update_api_base = get_str(file.update_api_base, "ASTERMON_UPDATE_API_BASE")
             .unwrap_or_else(|| "https://api.github.com".into());
+        let release_check_enabled = parse_env_bool(
+            &env,
+            "ASTERMON_RELEASE_CHECK_ENABLED",
+            file.release_check_enabled,
+        )?
+        .unwrap_or(true);
 
         if data_dir.as_os_str().is_empty() {
             return Err(ConfigError::Invalid("data_dir must not be empty".into()));
@@ -420,6 +428,7 @@ impl Config {
             update_channel,
             update_repo,
             update_api_base,
+            release_check_enabled,
             loaded_from,
         })
     }

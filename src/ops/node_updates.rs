@@ -42,6 +42,8 @@ pub struct ReleaseMeta {
     pub tag_name: String,
     pub release_url: String,
     pub fetched_at_ms: i64,
+    #[serde(default)]
+    pub etag: Option<String>,
     pub assets: HashMap<String, CachedReleaseAsset>,
 }
 
@@ -84,24 +86,48 @@ impl NodeUpdateCache {
         config: &Config,
         force: bool,
     ) -> Result<Option<ReleaseMeta>, String> {
+        let cur_cached = self.inner.read().await.clone();
+        if !config.release_check_enabled {
+            return Ok(cur_cached);
+        }
         if !force {
-            if let Some(cur) = self.inner.read().await.clone() {
+            if let Some(cur) = cur_cached.as_ref() {
                 if now_ms() - cur.fetched_at_ms < CACHE_TTL_MS
                     && cur.channel == config.update_channel.as_str()
                 {
-                    return Ok(Some(cur));
+                    return Ok(Some(cur.clone()));
                 }
             }
         }
 
+        let prev_etag = cur_cached
+            .as_ref()
+            .filter(|c| c.channel == config.update_channel.as_str())
+            .and_then(|c| c.etag.clone());
         let cfg = config.clone();
-        let fetched = tokio::task::spawn_blocking(move || fetch_and_cache_latest(&cfg))
-            .await
-            .map_err(|e| format!("release fetch task failed: {e}"))??;
+        let outcome =
+            tokio::task::spawn_blocking(move || fetch_and_cache_latest(&cfg, prev_etag.as_deref()))
+                .await
+                .map_err(|e| format!("release fetch task failed: {e}"))?;
 
-        let mut guard = self.inner.write().await;
-        *guard = fetched.clone();
-        Ok(fetched)
+        match outcome {
+            Ok(FetchOutcome::NotModified) => {
+                let mut guard = self.inner.write().await;
+                if let Some(ref mut meta) = *guard {
+                    meta.fetched_at_ms = now_ms();
+                }
+                Ok(guard.clone())
+            }
+            Ok(FetchOutcome::Updated(fetched)) => {
+                let mut guard = self.inner.write().await;
+                *guard = fetched.clone();
+                Ok(fetched)
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, "release check failed; keeping existing cached release metadata");
+                Err(err)
+            }
+        }
     }
 
     pub fn load_verified_tarball(
@@ -160,20 +186,45 @@ pub fn parse_sha256sums(raw: &str) -> HashMap<String, String> {
     map
 }
 
-fn fetch_and_cache_latest(config: &Config) -> Result<Option<ReleaseMeta>, String> {
+enum FetchOutcome {
+    NotModified,
+    Updated(Option<ReleaseMeta>),
+}
+
+fn fetch_and_cache_latest(
+    config: &Config,
+    prev_etag: Option<&str>,
+) -> Result<FetchOutcome, String> {
     let base = config.update_api_base.trim_end_matches('/');
     let url = format!("{base}/repos/{}/releases?per_page=20", config.update_repo);
     let agent = ureq::Agent::new_with_config(
         ureq::config::Config::builder()
             .timeout_global(Some(Duration::from_secs(20)))
+            .http_status_as_error(false)
             .build(),
     );
-    let mut resp = agent
+    let mut req = agent
         .get(&url)
         .header("User-Agent", "astermon-hub")
-        .header("Accept", "application/vnd.github+json")
+        .header("Accept", "application/vnd.github+json");
+    if let Some(etag) = prev_etag {
+        req = req.header("If-None-Match", etag);
+    }
+    let mut resp = req
         .call()
         .map_err(|e| format!("failed to query releases at {url}: {e}"))?;
+    let status = resp.status().as_u16();
+    if status == 304 {
+        return Ok(FetchOutcome::NotModified);
+    }
+    if !(200..300).contains(&status) {
+        return Err(format!("release endpoint returned HTTP {status}"));
+    }
+    let etag = resp
+        .headers()
+        .get("etag")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     let body = resp
         .body_mut()
         .read_to_string()
@@ -183,7 +234,7 @@ fn fetch_and_cache_latest(config: &Config) -> Result<Option<ReleaseMeta>, String
 
     let best = select_best_release(&releases, config.update_channel);
     let Some((rel, latest_ver)) = best else {
-        return Ok(None);
+        return Ok(FetchOutcome::Updated(None));
     };
 
     let sums_asset = rel
@@ -237,14 +288,60 @@ fn fetch_and_cache_latest(config: &Config) -> Result<Option<ReleaseMeta>, String
         );
     }
 
-    Ok(Some(ReleaseMeta {
+    Ok(FetchOutcome::Updated(Some(ReleaseMeta {
         channel: config.update_channel.as_str().to_string(),
         latest_version: latest_ver,
         tag_name: rel.tag_name,
         release_url: rel.html_url,
         fetched_at_ms: now_ms(),
+        etag,
         assets: cached_assets,
-    }))
+    })))
+}
+
+/// Refresh release cache and publish `ops.release` only when `latest_version` changes.
+pub async fn refresh_and_publish(
+    state: &crate::state::AppState,
+    force: bool,
+) -> Result<Option<ReleaseMeta>, String> {
+    let prev_ver = state
+        .node_updates
+        .get_cached_meta()
+        .await
+        .map(|m| m.latest_version);
+    let res = state
+        .node_updates
+        .refresh_if_needed(&state.config, force)
+        .await;
+    if let Ok(ref meta) = res {
+        let new_ver = meta.as_ref().map(|m| m.latest_version.clone());
+        if new_ver != prev_ver {
+            state.events.publish(
+                "ops.release",
+                serde_json::json!({
+                    "channel": state.config.update_channel.as_str(),
+                    "latestVersion": new_ver,
+                }),
+            );
+        }
+    }
+    res
+}
+
+/// Background release-check loop: runs shortly after startup and every ~4 hours (jittered).
+pub fn spawn_release_check_loop(state: crate::state::AppState) {
+    if !state.config.release_check_enabled {
+        return;
+    }
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let _ = refresh_and_publish(&state, false).await;
+        loop {
+            let jitter_secs = (now_ms().unsigned_abs()) % 900;
+            tokio::time::sleep(Duration::from_secs(4 * 3600 + jitter_secs)).await;
+            let _ = refresh_and_publish(&state, false).await;
+        }
+    });
 }
 
 fn select_best_release(
@@ -470,5 +567,141 @@ mod tests {
         assert_eq!(stable_ver, "0.10.1");
         let (_, rc_ver) = select_best_release(&releases, UpdateChannel::Rc).unwrap();
         assert_eq!(rc_ver, "0.10.2-rc2");
+    }
+
+    #[tokio::test]
+    async fn mock_github_etag_304_403_and_ops_release_event() {
+        use axum::{
+            extract::State as AxumState,
+            http::{HeaderMap, StatusCode},
+            response::IntoResponse,
+            routing::get,
+            Router,
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        #[derive(Clone)]
+        struct MockGhState {
+            mode: Arc<AtomicUsize>,
+            base_url: String,
+        }
+
+        async fn releases_handler(
+            AxumState(st): AxumState<MockGhState>,
+            headers: HeaderMap,
+        ) -> impl IntoResponse {
+            let mode = st.mode.load(Ordering::SeqCst);
+            let inm = headers
+                .get("if-none-match")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            if mode == 1 && inm == "\"etag-v1\"" {
+                return (StatusCode::NOT_MODIFIED, HeaderMap::new(), String::new());
+            }
+            if mode == 2 {
+                return (
+                    StatusCode::FORBIDDEN,
+                    HeaderMap::new(),
+                    "rate limit exceeded".to_string(),
+                );
+            }
+            let (tag, etag) = if mode >= 3 {
+                ("v0.10.3", "\"etag-v2\"")
+            } else {
+                ("v0.10.2", "\"etag-v1\"")
+            };
+            let mut resp_headers = HeaderMap::new();
+            resp_headers.insert("etag", etag.parse().unwrap());
+            let body = serde_json::json!([{
+                "tag_name": tag,
+                "html_url": format!("{}/rel/{}", st.base_url, tag),
+                "draft": false,
+                "prerelease": false,
+                "assets": [{
+                    "name": "SHA256SUMS",
+                    "browser_download_url": format!("{}/sums/{}", st.base_url, tag),
+                }]
+            }])
+            .to_string();
+            (StatusCode::OK, resp_headers, body)
+        }
+
+        async fn sums_handler() -> &'static str {
+            ""
+        }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://{addr}");
+        let mode = Arc::new(AtomicUsize::new(0));
+        let mock_state = MockGhState {
+            mode: mode.clone(),
+            base_url: base_url.clone(),
+        };
+        let app = Router::new()
+            .route("/repos/{owner}/{repo}/releases", get(releases_handler))
+            .route("/sums/{tag}", get(sums_handler))
+            .with_state(mock_state);
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let temp_dir =
+            std::env::temp_dir().join(format!("astermon-gh-etag-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp_dir);
+        fs::create_dir_all(&temp_dir).unwrap();
+
+        let cfg = crate::config::Config::from_parts(
+            None,
+            crate::config::FileConfig {
+                data_dir: Some(temp_dir.clone()),
+                update_api_base: Some(base_url),
+                release_check_enabled: Some(true),
+                ..Default::default()
+            },
+            |_| None,
+        )
+        .unwrap();
+        let state = crate::state::AppState::new(cfg).await.unwrap();
+        let mut rx = state.events.subscribe();
+
+        // 1. Initial fetch -> 200 OK with ETag "etag-v1", latest 0.10.2, emits ops.release
+        let r1 = refresh_and_publish(&state, true).await.unwrap().unwrap();
+        assert_eq!(r1.latest_version, "0.10.2");
+        assert_eq!(r1.etag.as_deref(), Some("\"etag-v1\""));
+        let ev1 = tokio::time::timeout(Duration::from_secs(1), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(ev1.kind, "ops.release");
+
+        // 2. 304 Not Modified -> keeps 0.10.2, no ops.release event emitted
+        mode.store(1, Ordering::SeqCst);
+        let r2 = refresh_and_publish(&state, true).await.unwrap().unwrap();
+        assert_eq!(r2.latest_version, "0.10.2");
+        assert!(
+            tokio::time::timeout(Duration::from_millis(80), rx.recv())
+                .await
+                .is_err(),
+            "304 must not emit ops.release"
+        );
+
+        // 3. 403 rate limit -> returns Err, but keeps cached 0.10.2 intact
+        mode.store(2, Ordering::SeqCst);
+        assert!(refresh_and_publish(&state, true).await.is_err());
+        let cached_after_403 = state.node_updates.get_cached_meta().await.unwrap();
+        assert_eq!(cached_after_403.latest_version, "0.10.2");
+
+        // 4. New release v0.10.3 -> updates cache and emits ops.release
+        mode.store(3, Ordering::SeqCst);
+        let r4 = refresh_and_publish(&state, true).await.unwrap().unwrap();
+        assert_eq!(r4.latest_version, "0.10.3");
+        let ev2 = tokio::time::timeout(Duration::from_secs(1), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(ev2.kind, "ops.release");
+
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 }

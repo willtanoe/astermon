@@ -75,6 +75,7 @@ type DetailTab = "overview" | "resources" | "services" | "activity" | "policy";
 
 class FleetView {
   private items: FleetNodeSummary[] = [];
+  private latestVersion: string | null = null;
   private pendingApprovalsCount = 0;
   private pendingTokens: PendingEnrollmentToken[] = [];
   private selectedNodeId: string | null = null;
@@ -207,6 +208,7 @@ class FleetView {
       this.ctx.events.on("ops.fleet", () => void this.load(false)),
       this.ctx.events.on("ops.node", () => void this.load(false)),
       this.ctx.events.on("ops.approval", () => void this.load(false)),
+      this.ctx.events.on("ops.release", () => void this.load(false)),
       subscribeScope((gs) => {
         if (gs.kind === "node") {
           this.selectedNodeId = gs.nodeId;
@@ -266,6 +268,7 @@ class FleetView {
       ]);
       if (this.destroyed) return;
       this.items = sumRes.items ?? [];
+      this.latestVersion = sumRes.latestVersion ?? null;
       this.pendingApprovalsCount = aprRes.filter((a) => a.status === "pending").length;
       this.pendingTokens = tokRes;
 
@@ -589,7 +592,13 @@ class FleetView {
       pill(`${counts.online} online`, "online", "ops-pill--ok"),
       pill(`${counts.offline} offline`, "offline", counts.offline > 0 ? "ops-pill--warn" : ""),
       pill(`${counts.stale} stale`, "stale", counts.stale > 0 ? "ops-pill--warn" : ""),
-      pill(`${counts.outdated} outdated`, "outdated", counts.outdated > 0 ? "ops-pill--warn" : ""),
+      pill(
+        this.latestVersion === null && counts.outdated === 0
+          ? "latest unknown"
+          : `${counts.outdated} outdated`,
+        "outdated",
+        counts.outdated > 0 ? "ops-pill--warn" : "",
+      ),
       pill(`${counts.failed} failed services`, "failed", counts.failed > 0 ? "ops-pill--error" : ""),
       h(
         "button",

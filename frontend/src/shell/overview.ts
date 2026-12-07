@@ -109,8 +109,12 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
       statLink(`${agg.staleCount} stale`, agg.staleCount > 0 ? "is-warn" : "", () =>
         opts.onOpenApp("fleet", { filter: "stale" }),
       ),
-      statLink(`${agg.updateAvailableCount} updates`, agg.updateAvailableCount > 0 ? "is-info" : "", () =>
-        opts.onOpenApp("controlpanel", { section: "updates" }),
+      statLink(
+        cachedLatestVersion === null && agg.updateAvailableCount === 0
+          ? "latest unknown"
+          : `${agg.updateAvailableCount} updates`,
+        agg.updateAvailableCount > 0 ? "is-info" : "",
+        () => opts.onOpenApp("controlpanel", { section: "updates" }),
       ),
       statLink(`${pendingApprovals.length} pending approvals`, pendingApprovals.length > 0 ? "is-warn" : "", () =>
         opts.onOpenApp("approvals", { scope: scope.kind === "node" ? scope.nodeId : "fleet" }),
@@ -120,7 +124,15 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
 
     const attentionEl = h("div", { class: "fleet-overview-section" }, h("div", { class: "fleet-overview-subtitle" }, "Needs Attention"));
     if (agg.attentionNodes.length === 0) {
-      attentionEl.appendChild(h("div", { class: "fleet-overview-muted" }, "All visible nodes are healthy and up to date."));
+      attentionEl.appendChild(
+        h(
+          "div",
+          { class: "fleet-overview-muted" },
+          cachedLatestVersion === null
+            ? "All visible nodes are healthy (latest release unknown)."
+            : "All visible nodes are healthy and up to date.",
+        ),
+      );
     } else {
       const list = h("div", { class: "fleet-overview-list" });
       for (const n of agg.attentionNodes.slice(0, 5)) {

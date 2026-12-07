@@ -321,6 +321,7 @@ async fn serve(
     tracing::info!("listening on http://{}", cfg.bind);
     println!("Astermon {VERSION} listening on http://{}", cfg.bind);
 
+    crate::ops::node_updates::spawn_release_check_loop(state.clone());
     let events = state.events.clone();
     axum::serve(
         listener,

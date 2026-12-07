@@ -82,7 +82,7 @@ export function renderUpdatesTab(tab: TabRenderContext): () => void {
         { class: "ops-item-top" },
         h("strong", {}, "Astermon Hub (Read-only)"),
         h("span", { class: "ops-pill" }, `Current: ${hubCur}`),
-        h("span", { class: "ops-pill" }, `Latest (${channel}): ${hubLatest || "unavailable"}`),
+        h("span", { class: "ops-pill" }, `Latest (${channel}): ${hubLatest || "latest unknown"}`),
         hubInfo?.checkedAt ? h("span", { class: "ops-muted" }, `Checked ${relativeTime(hubInfo.checkedAt)}`) : "",
         h(
           "button",
@@ -310,7 +310,7 @@ export function renderUpdatesTab(tab: TabRenderContext): () => void {
             h("td", {}, n.label),
             h("td", {}, n.status),
             h("td", {}, n.agentVersion || "not reported"),
-            h("td", {}, latestNodeVer || "unavailable"),
+            h("td", {}, latestNodeVer || "latest unknown"),
             h("td", {}, n.allowSelfUpdate === null ? "not reported" : selfUpdateReadiness(n).label),
             h("td", {}, lastText),
             actionCell,
