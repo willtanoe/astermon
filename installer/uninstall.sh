@@ -33,8 +33,12 @@ NODE_DATA_DIR="${ASTERMON_NODE_DATA_DIR:-/var/lib/astermon-node}"
 NODE_SUDOERS_FILE="${ASTERMON_NODE_SUDOERS_FILE:-/etc/sudoers.d/astermon-node}"
 AGENT_DATA_DIR="${ASTERMON_AGENT_DATA_DIR:-/var/lib/astermon-agent}"
 ANCHOR_LOG_DIR="${ASTERMON_ANCHOR_LOG_DIR:-/var/log/astermon-anchor}"
+PASSWD_FILE="${ASTERMON_PASSWD_FILE:-/etc/passwd}"
+GROUP_FILE="${ASTERMON_GROUP_FILE:-/etc/group}"
 UNITS="astermon-hub.service astermon-hub-backup.timer astermon-hub-backup.service astermon-opencode-sidecar.service astermon-node.service astermon-node-update.path astermon-node-update.service"
 SERVICE_ACCOUNTS="astermon-hub astermon-agent astermon-anchor astermon-node"
+FAILURES=""
+FAILURE_COUNT=0
 
 ASTERMON_PURGE=${ASTERMON_PURGE:-0}
 ASTERMON_ASSUME_YES=${ASTERMON_ASSUME_YES:-0}
@@ -208,13 +212,23 @@ is_purgeable_path() {
     esac
 }
 
+record_failure() {
+    FAILURE_COUNT=$((FAILURE_COUNT + 1))
+    FAILURES="${FAILURES}
+  - $1"
+    warn "$1"
+}
+
 remove_file() {
     if [ -e "$1" ] || [ -L "$1" ]; then
         if [ "$DRY_RUN" -eq 1 ]; then
             log "dry run: would remove file $1"
         else
-            run rm -f -- "$1"
-            log "removed file: $1"
+            if run rm -f -- "$1"; then
+                log "removed file: $1"
+            else
+                record_failure "failed to remove file: $1"
+            fi
         fi
     fi
 }
@@ -224,10 +238,44 @@ remove_tree() {
         if [ "$DRY_RUN" -eq 1 ]; then
             log "dry run: would remove directory $1"
         else
-            run rm -rf -- "$1"
-            log "removed directory: $1"
+            if run rm -rf -- "$1"; then
+                log "removed directory: $1"
+            else
+                record_failure "failed to remove directory: $1"
+            fi
         fi
     fi
+}
+
+clear_anchor_attrs() {
+    if [ ! -e "$ANCHOR_LOG_DIR" ] || [ -L "$ANCHOR_LOG_DIR" ]; then
+        return 0
+    fi
+    if ! is_purgeable_path "$ANCHOR_LOG_DIR"; then
+        return 0
+    fi
+    if [ "$DRY_RUN" -eq 1 ]; then
+        log "dry run: would clear append-only/immutable attributes on $ANCHOR_LOG_DIR (chattr -R -a -i)"
+        return 0
+    fi
+    if ! command -v chattr >/dev/null 2>&1; then
+        warn "chattr not found; cannot clear append-only/immutable attributes on $ANCHOR_LOG_DIR"
+        return 0
+    fi
+    # chattr -R does not follow symlinks; only operate on ANCHOR_LOG_DIR.
+    if _chattr_err=$(run chattr -R -a -i -- "$ANCHOR_LOG_DIR" 2>&1); then
+        log "cleared append-only/immutable attributes on $ANCHOR_LOG_DIR"
+    else
+        warn "chattr -R -a -i on $ANCHOR_LOG_DIR failed: ${_chattr_err:-unknown error}"
+    fi
+}
+
+passwd_has_user() {
+    [ -f "$PASSWD_FILE" ] && grep -q "^$1:" "$PASSWD_FILE" 2>/dev/null
+}
+
+group_has_name() {
+    [ -f "$GROUP_FILE" ] && grep -q "^$1:" "$GROUP_FILE" 2>/dev/null
 }
 
 systemctl_maybe() {
@@ -335,6 +383,7 @@ remove_file "$NODE_SUDOERS_FILE"
 # Optional: delete configuration and data
 # ---------------------------------------------------------------------------
 if [ "$PURGE" -eq 1 ]; then
+    clear_anchor_attrs
     for _path in "$CONFIG_DIR" "$DATA_DIR" "$NODE_CONFIG_DIR" "$NODE_DATA_DIR" "$AGENT_DATA_DIR" "$ANCHOR_LOG_DIR"; do
         if is_purgeable_path "$_path"; then
             remove_tree "$_path"
@@ -349,17 +398,44 @@ fi
 # ---------------------------------------------------------------------------
 if [ "$REMOVE_USER" -eq 1 ]; then
     for _user in $SERVICE_ACCOUNTS; do
-        if id "$_user" >/dev/null 2>&1; then
-            _uid=$(id -u "$_user" 2>/dev/null || true)
-            if [ "$DRY_RUN" -eq 1 ]; then
-                log "dry run: would delete service account $_user (uid ${_uid:-unknown})"
-            else
-                if run userdel "$_user" 2>/dev/null; then
-                    log "deleted service account: $_user (was uid ${_uid:-unknown})"
+        _has_user=0
+        _has_group=0
+        if id "$_user" >/dev/null 2>&1 || passwd_has_user "$_user"; then
+            _has_user=1
+        fi
+        if group_has_name "$_user"; then
+            _has_group=1
+        fi
+        if [ "$_has_user" -eq 0 ] && [ "$_has_group" -eq 0 ]; then
+            continue
+        fi
+
+        _uid=$(id -u "$_user" 2>/dev/null || true)
+        if [ "$DRY_RUN" -eq 1 ]; then
+            log "dry run: would delete service account $_user (uid ${_uid:-unknown})"
+            continue
+        fi
+
+        _acct_err=""
+        if [ "$_has_user" -eq 1 ]; then
+            if ! _u_err=$(run userdel "$_user" 2>&1); then
+                _acct_err="userdel: ${_u_err:-exit non-zero}"
+            fi
+        fi
+        if group_has_name "$_user"; then
+            if ! _g_err=$(run groupdel "$_user" 2>&1); then
+                if [ -n "$_acct_err" ]; then
+                    _acct_err="$_acct_err; groupdel: ${_g_err:-exit non-zero}"
                 else
-                    warn "could not delete service account $_user; remove it manually with: userdel $_user"
+                    _acct_err="groupdel: ${_g_err:-exit non-zero}"
                 fi
             fi
+        fi
+
+        if passwd_has_user "$_user" || group_has_name "$_user"; then
+            record_failure "FAILED to delete service account $_user${_acct_err:+ ($_acct_err)}"
+        else
+            log "deleted service account: $_user (was uid ${_uid:-unknown})"
         fi
     done
     if [ "$PURGE" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
@@ -393,8 +469,16 @@ else
     printf '  permanently by re-running this script with --purge.\n'
 fi
 if [ "$REMOVE_USER" -eq 1 ]; then
-    printf '  service accounts (%s) were deleted\n' "$SERVICE_ACCOUNTS"
+    if [ "$FAILURE_COUNT" -gt 0 ]; then
+        printf '  service accounts: see failures below\n'
+    else
+        printf '  service accounts (%s) were deleted\n' "$SERVICE_ACCOUNTS"
+    fi
 else
     printf '  service accounts: kept (use --remove-user to delete them)\n'
 fi
 printf '\nDocumentation: https://github.com/%s/tree/main/docs\n' "$REPO_SLUG"
+if [ "$FAILURE_COUNT" -gt 0 ]; then
+    printf '\n[astermon] ERROR: uninstall completed with %s failure(s):%s\n' "$FAILURE_COUNT" "$FAILURES" >&2
+    exit 1
+fi
