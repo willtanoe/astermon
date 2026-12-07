@@ -10,7 +10,7 @@ The hub (`astermon`) runs inside a hardened `systemd` sandbox, serves the web de
 
 ## Features
 
-- **Fleet-first workspace & global scope:** Taskbar scope selector (`All Fleet`, `Hub`, or a specific node), read-only desktop **Fleet Overview** landing card, and fleet-aware **Resource Monitor** (fleet aggregates + ranked node table, per-node history sparklines).
+- **Fleet-first workspace & global scope:** Taskbar scope selector (`All Fleet`, `Hub`, or a specific node), read-only **Fleet Overview** window (opens on first desktop load without covering icons or widgets; movable, minimizable, closable, and reopenable from the Launcher), and fleet-aware **Resource Monitor** (fleet aggregates + ranked node table, per-node history sparklines).
 - **Single-chat scoped Ops Agent:** One persistent chat window synchronized with the global node scope, live SSE phase updates, inline one-click `Approve` / `Reject` cards, and a daily token/cost usage meter.
 - **First-class local hub node:** Installs and enrolls `"This server (<hostname>)"` automatically (`--with-local-node`) in read-only mode with hard self-protection against modifying Astermon units.
 - **Fleet & Node Management:** Clickable status filters (`All`, `Online`, `Offline`, `Stale`, `Outdated`, `Failed`), sortable node table, tabbed node detail (`Overview`, `Resources`, `Services`, `Activity`, `Policy`), inline rename/revoke, and step-by-step enrollment with `--enable-self-update` option and pending token management.

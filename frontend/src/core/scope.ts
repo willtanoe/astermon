@@ -103,7 +103,37 @@ export interface FleetAggregation {
   rankedByDisk: FleetNodeSummary[];
 }
 
-export function aggregateFleetSummaries(items: FleetNodeSummary[]): FleetAggregation {
+export function isSemverNewer(candidate: string, current: string): boolean {
+  const parse = (v: string): [number, number, number, number, number] | null => {
+    const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-rc(\d+))?$/.exec(v.trim());
+    if (!m) return null;
+    const rc = m[4] ? Number(m[4]) : 0;
+    return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] ? 0 : 1, rc];
+  };
+  const a = parse(candidate);
+  const b = parse(current);
+  if (!a || !b) return false;
+  for (let i = 0; i < 5; i += 1) {
+    const av = a[i] ?? 0;
+    const bv = b[i] ?? 0;
+    if (av !== bv) return av > bv;
+  }
+  return false;
+}
+
+export function isNodeUpdateAvailable(
+  node: Pick<FleetNodeSummary, "agentVersion" | "updateAvailable" | "latestVersion">,
+  cachedLatestVersion?: string | null,
+): boolean {
+  if (node.updateAvailable) return true;
+  if (!cachedLatestVersion || !node.agentVersion) return false;
+  return isSemverNewer(cachedLatestVersion, node.agentVersion);
+}
+
+export function aggregateFleetSummaries(
+  items: FleetNodeSummary[],
+  cachedLatestVersion?: string | null,
+): FleetAggregation {
   let onlineCount = 0;
   let offlineCount = 0;
   let staleCount = 0;
@@ -123,7 +153,8 @@ export function aggregateFleetSummaries(items: FleetNodeSummary[]): FleetAggrega
     else if (n.status === "stale") staleCount++;
     else offlineCount++;
 
-    if (n.updateAvailable) updateAvailableCount++;
+    const hasUpdate = isNodeUpdateAvailable(n, cachedLatestVersion);
+    if (hasUpdate) updateAvailableCount++;
     const hasFailed = (n.failedServiceCount ?? 0) > 0;
     if (hasFailed) failedServiceNodesCount++;
 
@@ -142,7 +173,7 @@ export function aggregateFleetSummaries(items: FleetNodeSummary[]): FleetAggrega
 
     const highDisk = (n.maxDiskPercent ?? 0) >= 85;
     const highMem = (n.memUsedPercent ?? 0) >= 85;
-    if (hasFailed || highDisk || highMem || n.updateAvailable || n.status !== "online") {
+    if (hasFailed || highDisk || highMem || hasUpdate || n.status !== "online") {
       attentionNodes.push(n);
     }
   }

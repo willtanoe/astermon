@@ -787,7 +787,7 @@
   }
 }
 
-/* Global scope selector & Fleet Overview landing card */
+/* Global scope selector & Fleet Overview window */
 .taskbar-scope-select {
   font: inherit;
   font-size: 12px;
@@ -799,19 +799,10 @@
   max-width: 185px;
 }
 
-.fleet-overview-card {
-  position: absolute;
-  left: 140px;
-  top: 20px;
-  width: min(520px, calc(100% - 160px));
-  max-height: calc(100% - 88px);
+.fleet-overview-app {
+  height: 100%;
   overflow: auto;
-  z-index: 2;
-  padding: 14px;
-  border-radius: var(--radius-lg, 12px);
-  border: 1px solid var(--border-strong, rgba(128, 140, 155, 0.35));
-  background: var(--surface, rgba(16, 22, 32, 0.86));
-  backdrop-filter: blur(20px);
+  padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;

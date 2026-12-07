@@ -1,11 +1,25 @@
-// Read-only Fleet Overview landing view on the desktop.
+// Read-only Fleet Overview window view.
 // Every summary item links directly into the matching window with scope/filter preset.
 
-import { fetchFleetSummaries, listApprovals, listOpsAudit, type FleetNodeSummary, type OpsApproval, type OpsAuditRecord } from "../apps/ops/api";
+import {
+  fetchFleetSummaries,
+  getLatestNodeUpdate,
+  listApprovals,
+  listOpsAudit,
+  type FleetNodeSummary,
+  type OpsApproval,
+  type OpsAuditRecord,
+} from "../apps/ops/api";
 import type { ApiClient } from "../core/api";
 import { h } from "../core/dom";
 import { relativeTime } from "../core/format";
-import { aggregateFleetSummaries, getScope, subscribeScope, type GlobalScope } from "../core/scope";
+import {
+  aggregateFleetSummaries,
+  getScope,
+  isNodeUpdateAvailable,
+  subscribeScope,
+  type GlobalScope,
+} from "../core/scope";
 
 export interface FleetOverviewOptions {
   api: ApiClient;
@@ -21,7 +35,7 @@ export interface FleetOverviewHandle {
 
 export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHandle {
   const el = h("section", {
-    class: "fleet-overview-card",
+    class: "fleet-overview-app",
     ariaLabel: "Fleet Overview",
     dataset: { testid: "fleet-overview" },
   });
@@ -30,6 +44,7 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
   let summaries: FleetNodeSummary[] = [];
   let approvals: OpsApproval[] = [];
   let auditItems: OpsAuditRecord[] = [];
+  let cachedLatestVersion: string | null = null;
   let loading = true;
   let errorMsg: string | null = null;
 
@@ -38,18 +53,26 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
     el.replaceChildren();
     const scope: GlobalScope = getScope();
     const scopedSummaries =
-      scope.kind === "node"
-        ? summaries.filter((n) => n.nodeId === scope.nodeId)
-        : summaries;
-    const agg = aggregateFleetSummaries(scopedSummaries);
+      scope.kind === "hub"
+        ? []
+        : scope.kind === "node"
+          ? summaries.filter((n) => n.nodeId === scope.nodeId)
+          : summaries;
+    const agg = aggregateFleetSummaries(scopedSummaries, cachedLatestVersion);
     const pendingApprovals = approvals.filter((a) => {
       if (a.status !== "pending") return false;
+      if (scope.kind === "hub") return !a.nodeId;
       if (scope.kind === "node") return a.nodeId === scope.nodeId;
       return true;
     });
     const recentAudit = auditItems
-      .filter((r) => (scope.kind === "node" ? r.nodeId === scope.nodeId : true))
+      .filter((r) => {
+        if (scope.kind === "hub") return !r.nodeId;
+        if (scope.kind === "node") return r.nodeId === scope.nodeId;
+        return true;
+      })
       .slice(0, 5);
+    const labelByNodeId = new Map(summaries.map((n) => [n.nodeId, n.label]));
 
     const head = h(
       "div",
@@ -102,11 +125,12 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
       const list = h("div", { class: "fleet-overview-list" });
       for (const n of agg.attentionNodes.slice(0, 5)) {
         const reasons: string[] = [];
+        const hasUpdate = isNodeUpdateAvailable(n, cachedLatestVersion);
         if (n.status !== "online") reasons.push(n.status);
         if ((n.failedServiceCount ?? 0) > 0) reasons.push(`${n.failedServiceCount} failed service(s)`);
         if ((n.maxDiskPercent ?? 0) >= 85) reasons.push(`disk ${n.maxDiskPercent}%`);
         if ((n.memUsedPercent ?? 0) >= 85) reasons.push(`mem ${(n.memUsedPercent ?? 0).toFixed(0)}%`);
-        if (n.updateAvailable) reasons.push(`update ${n.latestVersion ?? "available"}`);
+        if (hasUpdate) reasons.push(`update ${n.latestVersion ?? cachedLatestVersion ?? "available"}`);
         const btn = h(
           "button",
           {
@@ -114,8 +138,8 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
             class: "fleet-overview-item",
             onClick: () =>
               opts.onOpenApp(
-                n.updateAvailable && reasons.length === 1 ? "controlpanel" : "fleet",
-                n.updateAvailable && reasons.length === 1 ? { section: "updates" } : { nodeId: n.nodeId },
+                hasUpdate && reasons.length === 1 ? "controlpanel" : "fleet",
+                hasUpdate && reasons.length === 1 ? { section: "updates" } : { nodeId: n.nodeId },
               ),
           },
           h("span", { class: "fleet-overview-item-label" }, n.label),
@@ -133,6 +157,7 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
     } else {
       const list = h("div", { class: "fleet-overview-list" });
       for (const r of recentAudit) {
+        const actorLabel = r.nodeId ? labelByNodeId.get(r.nodeId) || r.nodeId : "Hub";
         list.appendChild(
           h(
             "button",
@@ -142,7 +167,7 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
               onClick: () => opts.onOpenApp("audit", { nodeId: r.nodeId ?? "" }),
             },
             h("span", { class: "fleet-overview-item-label" }, `${r.eventType} (${r.status})`),
-            h("span", { class: "fleet-overview-item-meta" }, `${r.nodeId || "hub"} | ${relativeTime(r.ts)}`),
+            h("span", { class: "fleet-overview-item-meta" }, `${actorLabel} | ${relativeTime(r.ts)}`),
           ),
         );
       }
@@ -155,17 +180,32 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
     if (disposed) return;
     try {
       const [sumRes, aprRes, audRes] = await Promise.all([
-        fetchFleetSummaries(opts.api, false).catch(() => ({ items: [] as FleetNodeSummary[] })),
+        fetchFleetSummaries(opts.api, false).catch(() => ({ items: [] as FleetNodeSummary[], latestVersion: null })),
         listApprovals(opts.api).catch(() => [] as OpsApproval[]),
         listOpsAudit(opts.api, {}).catch(() => [] as OpsAuditRecord[]),
       ]);
       if (disposed) return;
       summaries = sumRes.items ?? [];
+      if (sumRes.latestVersion !== undefined) {
+        cachedLatestVersion = sumRes.latestVersion ?? cachedLatestVersion;
+      }
       approvals = aprRes;
       auditItems = audRes;
       loading = false;
       errorMsg = null;
       render();
+
+      // Warm/refresh release metadata in background so slow/offline GitHub never blocks initial render.
+      void getLatestNodeUpdate(opts.api, false)
+        .then((updRes) => {
+          if (disposed) return;
+          const next = updRes?.release?.latestVersion ?? null;
+          if (next && next !== cachedLatestVersion) {
+            cachedLatestVersion = next;
+            render();
+          }
+        })
+        .catch(() => undefined);
     } catch (err) {
       if (disposed) return;
       loading = false;
@@ -180,6 +220,7 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
     opts.events.on("ops.node", () => void refresh()),
     opts.events.on("ops.approval", () => void refresh()),
     opts.events.on("ops.run", () => void refresh()),
+    opts.events.on("ops.release", () => void refresh()),
   ];
 
   void refresh();

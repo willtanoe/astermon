@@ -10,9 +10,11 @@ import { fleetApp } from "./fleet";
 import { launcherApp } from "./launcher";
 import { logsApp } from "./logs";
 import { monitorApp } from "./monitor";
+import { overviewApp } from "./overview";
 
 export const APPS: AppDefinition[] = [
   launcherApp,
+  overviewApp,
   agentApp,
   approvalsApp,
   fleetApp,

@@ -1009,16 +1009,33 @@ async fn get_latest_node_update(
         ));
     }
     let force = q.refresh.unwrap_or(false);
+    let prev_ver = state
+        .node_updates
+        .get_cached_meta()
+        .await
+        .map(|m| m.latest_version);
     match state
         .node_updates
         .refresh_if_needed(&state.config, force)
         .await
     {
-        Ok(meta) => Ok(Json(json!({
-            "channel": state.config.update_channel.as_str(),
-            "release": meta,
-            "error": Value::Null,
-        }))),
+        Ok(meta) => {
+            let new_ver = meta.as_ref().map(|m| m.latest_version.clone());
+            if force || new_ver != prev_ver {
+                state.events.publish(
+                    "ops.release",
+                    json!({
+                        "channel": state.config.update_channel.as_str(),
+                        "latestVersion": new_ver,
+                    }),
+                );
+            }
+            Ok(Json(json!({
+                "channel": state.config.update_channel.as_str(),
+                "release": meta,
+                "error": Value::Null,
+            })))
+        }
         Err(err) => Ok(Json(json!({
             "channel": state.config.update_channel.as_str(),
             "release": state.node_updates.get_cached_meta().await,

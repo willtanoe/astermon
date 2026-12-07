@@ -153,3 +153,21 @@ test("0.10.1 agent payload without arch or swap formats absent fields uniformly"
   assert.equal(formatAbsentMetric(n0101.swapUsedBytes, (v) => `${v} B`), "not reported by this agent version");
   assert.equal(formatAbsentMetric(n0101.cpuPercent, (v) => `${v}%`), "18%");
 });
+
+test("aggregateFleetSummaries counts outdated nodes across a mixed fleet using cachedLatestVersion", () => {
+  const mixed = [
+    makeNode({ nodeId: "n1", label: "web-01", agentVersion: "0.10.1", updateAvailable: false, latestVersion: null }),
+    makeNode({ nodeId: "n2", label: "web-02", agentVersion: "0.10.2", updateAvailable: false, latestVersion: "0.10.2" }),
+    makeNode({ nodeId: "n3", label: "db-01", agentVersion: "0.10.0", status: "offline", online: false, updateAvailable: false, latestVersion: null }),
+    makeNode({ nodeId: "n4", label: "legacy", agentVersion: null, updateAvailable: false, latestVersion: null }),
+  ];
+  const aggWithoutCache = aggregateFleetSummaries(mixed);
+  assert.equal(aggWithoutCache.updateAvailableCount, 0);
+
+  const aggWithCache = aggregateFleetSummaries(mixed, "0.10.2");
+  assert.equal(aggWithCache.updateAvailableCount, 2);
+  assert.deepEqual(
+    aggWithCache.attentionNodes.map((n) => n.nodeId),
+    ["n1", "n3"],
+  );
+});

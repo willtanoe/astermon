@@ -1,6 +1,7 @@
 // Pure compatibility and eligibility helpers for Control Panel > Updates.
 
 import type { FleetNodeSummary } from "../ops/api";
+import { isNodeUpdateAvailable } from "../../core/scope";
 
 function parseMajorMinor(v: string): [number, number] | null {
   const m = /^v?(\d+)\.(\d+)\./.exec(v.trim());
@@ -46,7 +47,7 @@ export function evaluateNodeUpdateEligibility(
   if (node.status !== "online") {
     return { eligible: false, reason: `Node is ${node.status}.` };
   }
-  if (!node.updateAvailable) {
+  if (!isNodeUpdateAvailable(node, latestVersion)) {
     return { eligible: false, reason: "Already at latest version." };
   }
   if (node.allowSelfUpdate !== true) {

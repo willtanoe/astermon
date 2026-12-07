@@ -68,23 +68,8 @@ export function buildNodeInstallCommand(opts: {
   return { kind: "release", version: rawVersion, command };
 }
 
-export function isSemverNewer(candidate: string, current: string): boolean {
-  const parse = (v: string): [number, number, number, number, number] | null => {
-    const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-rc(\d+))?$/.exec(v.trim());
-    if (!m) return null;
-    const rc = m[4] ? Number(m[4]) : 0;
-    return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] ? 0 : 1, rc];
-  };
-  const a = parse(candidate);
-  const b = parse(current);
-  if (!a || !b) return false;
-  for (let i = 0; i < 5; i += 1) {
-    const av = a[i] ?? 0;
-    const bv = b[i] ?? 0;
-    if (av !== bv) return av > bv;
-  }
-  return false;
-}
+import { isSemverNewer } from "../../core/scope";
+export { isSemverNewer };
 
 type DetailTab = "overview" | "resources" | "services" | "activity" | "policy";
 

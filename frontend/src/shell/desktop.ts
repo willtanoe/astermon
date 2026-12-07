@@ -5,7 +5,7 @@ import { appsForPermissions, findApp, isAppAllowed, isAppInstalled, permissionsS
 import { listOpsNodes } from "../apps/ops/api";
 import { APP_DRAG_TYPE, type AppContext, type AppDefinition, type AppRequestHandler, type DesktopActions } from "../core/app";
 import { encodeScopeValue, getScope, parseScopeValue, setScope, subscribeScope } from "../core/scope";
-import { createFleetOverview } from "./overview";
+import { inflate, nearestFreeSpot, type Rect } from "./desktop-space";
 import { rectToStage, stageSize } from "../core/display";
 import { h } from "../core/dom";
 import { formatClock } from "../core/format";
@@ -95,18 +95,7 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
   const taskbar = h("div", { class: "taskbar", role: "toolbar", ariaLabel: "Taskbar" });
   const toast = new ToastCenter(desktop);
   const notifications = new NotificationService(deps.api, deps.events, toast, (appId, params) => openApp(appId, params));
-  const fleetOverview = options.solo
-    ? null
-    : createFleetOverview({
-        api: deps.api,
-        events: deps.events,
-        onOpenApp: (appId, params) => openApp(appId, params),
-      });
-  if (fleetOverview) {
-    desktop.append(wallpaperLayer, iconLayer, widgetLayer, fleetOverview.el, windowsLayer, taskbar);
-  } else {
-    desktop.append(wallpaperLayer, iconLayer, widgetLayer, windowsLayer, taskbar);
-  }
+  desktop.append(wallpaperLayer, iconLayer, widgetLayer, windowsLayer, taskbar);
   if (options.solo) desktop.classList.add("desktop-solo");
   deps.root.appendChild(desktop);
 
@@ -140,7 +129,86 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
   /** Dialogs each window keeps (AppContext.dialog). */
   const windowDialogs = new Map<string, WindowDialogs>();
   const disposers: Array<() => void> = [() => notifications.dispose()];
-  if (fleetOverview) disposers.push(() => fleetOverview.dispose());
+
+  const OVERVIEW_CLOSED_KEY = "astermon:overview-closed:v1";
+  const isOverviewClosed = (): boolean => {
+    try {
+      return window.localStorage.getItem(OVERVIEW_CLOSED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  };
+  const markOverviewClosed = (): void => {
+    try {
+      window.localStorage.setItem(OVERVIEW_CLOSED_KEY, "1");
+    } catch {
+      /* ignore storage errors */
+    }
+  };
+
+  function findFreeOverviewPlacement(): { x: number; y: number; w: number; h: number } | null {
+    const layerRect = windowsLayer.getBoundingClientRect();
+    const bounds = {
+      width: Math.max(320, Math.round(windowsLayer.clientWidth || layerRect.width)),
+      height: Math.max(280, Math.round(windowsLayer.clientHeight || layerRect.height)),
+    };
+    const obstacles: Rect[] = [];
+    for (const el of iconLayer.querySelectorAll<HTMLElement>(".desktop-icon")) {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      obstacles.push(
+        inflate(
+          {
+            left: r.left - layerRect.left,
+            top: r.top - layerRect.top,
+            width: r.width,
+            height: r.height,
+          },
+          8,
+        ),
+      );
+    }
+    for (const el of widgetLayer.querySelectorAll<HTMLElement>(".widget-card")) {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      obstacles.push(
+        inflate(
+          {
+            left: r.left - layerRect.left,
+            top: r.top - layerRect.top,
+            width: r.width,
+            height: r.height,
+          },
+          8,
+        ),
+      );
+    }
+    const candidates = [
+      { width: 460, height: 380 },
+      { width: 400, height: 360 },
+      { width: 340, height: 340 },
+      { width: 300, height: 300 },
+      { width: 280, height: 280 },
+      { width: 260, height: 260 },
+    ];
+    for (const size of candidates) {
+      if (size.width > bounds.width || size.height > bounds.height) continue;
+      const desired = {
+        left: Math.max(8, Math.round((bounds.width - size.width) / 2)),
+        top: 16,
+      };
+      const spot = nearestFreeSpot(size, desired, bounds, obstacles);
+      if (spot) {
+        return {
+          x: Math.round(spot.left),
+          y: Math.round(spot.top),
+          w: size.width,
+          h: size.height,
+        };
+      }
+    }
+    return null;
+  }
 
   const wm = new WindowManager(windowsLayer, {
     taskbarHeight: options.solo ? 0 : 58,
@@ -294,6 +362,7 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
       async (mount) => {
         const windowId = mount.window.id;
         mount.onDispose(() => {
+          if (!disposed && app.id === "overview") markOverviewClosed();
           windowParams.delete(windowId);
           windowKeys.delete(windowId);
           placeListeners.delete(windowId);
@@ -608,6 +677,24 @@ export function startDesktop(deps: ShellDeps, me: MeResponse, options: DesktopOp
       return;
     }
     if (loaded?.session) restoreSession(loaded.session);
+    if (
+      !options.solo &&
+      !fromMemory &&
+      !wm.isMobile &&
+      !wm.list().some((w) => w.appId === "overview") &&
+      !isOverviewClosed() &&
+      isAppAllowed("overview", store.get().permissions, store.isAdmin())
+    ) {
+      window.requestAnimationFrame(() => {
+        if (disposed || wm.isMobile || wm.list().some((w) => w.appId === "overview") || isOverviewClosed()) return;
+        const placement = findFreeOverviewPlacement();
+        if (!placement) return;
+        openApp("overview", undefined, {
+          key: "overview-first-load",
+          placement: { rect: placement, state: "normal", minimized: false },
+        });
+      });
+    }
     sessionReady = true;
     sessionSaver.started(loaded?.updatedAt ?? null, loaded !== null);
     if (!loaded) sessionSaver.schedule();
