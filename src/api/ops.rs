@@ -165,6 +165,21 @@ async fn revoke_node(
         .node_registry
         .disconnect_and_revoke(&id, "node revoked by operator")
         .await;
+    let _ = crate::ops::audit::append_audit(
+        &state.db,
+        crate::ops::audit::NewAuditEntry {
+            user_id: Some(user.id),
+            run_id: None,
+            node_id: Some(&id),
+            tool: None,
+            action_hash: None,
+            approval_id: None,
+            event_type: "node.revoked",
+            status: "ok",
+            summary: &format!("revoked node {id}"),
+        },
+    )
+    .await;
     Ok(Json(json!({ "ok": true, "nodeId": id })))
 }
 
@@ -334,6 +349,64 @@ async fn decide_approval(
             "status": outcome.status,
         }),
     );
+
+    let mut cancelled_ids: Vec<String> = Vec::new();
+    let rollout_update: Option<(String, String)> = {
+        let mut guard = rollout_store().lock().await;
+        if let Some(ref mut ro) = *guard {
+            if let Some(node_id) = ro
+                .items
+                .iter()
+                .find(|i| i.approval_id == outcome.approval_id)
+                .map(|i| i.node_id.clone())
+            {
+                let (stage, reason) = if outcome.status == "rejected" {
+                    ("failed", Some("approval rejected".to_string()))
+                } else if outcome.result.as_ref().is_some_and(|r| r.ok) {
+                    ("succeeded", None)
+                } else {
+                    let msg = outcome
+                        .result
+                        .as_ref()
+                        .and_then(|r| r.error.clone().or_else(|| r.stderr.clone()))
+                        .unwrap_or_else(|| "node self-update failed".to_string());
+                    ("failed", Some(msg))
+                };
+                ro.record_node_outcome(&node_id, stage, reason, crate::db::now_ms());
+                if ro.status == "stopped" {
+                    cancelled_ids = ro
+                        .items
+                        .iter()
+                        .filter(|i| i.stage == "stopped")
+                        .map(|i| i.approval_id.clone())
+                        .collect();
+                }
+                Some((ro.id.clone(), ro.status.clone()))
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    };
+    for cid in cancelled_ids {
+        let _ = sqlx::query(
+            "UPDATE approvals SET status = 'expired', decision_reason = 'stopped after canary failure' WHERE id = ? AND status = 'pending'",
+        )
+        .bind(&cid)
+        .execute(&state.db)
+        .await;
+    }
+    if let Some((ro_id, ro_status)) = rollout_update {
+        state.events.publish(
+            "ops.rollout",
+            json!({
+                "rolloutId": ro_id,
+                "status": ro_status,
+            }),
+        );
+    }
+
     Ok(Json(json!(outcome)))
 }
 
@@ -1147,6 +1220,21 @@ async fn delete_enrollment_token(
 ) -> AppResult<Json<Value>> {
     user.require_admin()?;
     nodes::revoke_enrollment_token(&state.db, &id).await?;
+    let _ = crate::ops::audit::append_audit(
+        &state.db,
+        crate::ops::audit::NewAuditEntry {
+            user_id: Some(user.id),
+            run_id: None,
+            node_id: None,
+            tool: None,
+            action_hash: None,
+            approval_id: None,
+            event_type: "enrollment_token.revoked",
+            status: "ok",
+            summary: &format!("revoked pending enrollment token {id}"),
+        },
+    )
+    .await;
     Ok(Json(json!({ "ok": true, "id": id })))
 }
 

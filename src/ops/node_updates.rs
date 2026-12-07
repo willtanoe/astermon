@@ -75,6 +75,10 @@ impl NodeUpdateCache {
         self.inner.read().await.clone()
     }
 
+    pub async fn seed_cached_meta_for_test(&self, meta: ReleaseMeta) {
+        *self.inner.write().await = Some(meta);
+    }
+
     pub async fn refresh_if_needed(
         &self,
         config: &Config,

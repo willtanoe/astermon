@@ -255,6 +255,8 @@ async fn neg_dispatch_requires_approval_and_model_token_cannot_approve() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = Config::from_parts(None, Default::default(), |_| None).unwrap();
     cfg.data_dir = dir.path().to_path_buf();
+    cfg.require_reauth_for_high_risk = false;
+    cfg.require_second_approver_for_high_risk = false;
     let state = AppState::new(cfg).await.unwrap();
     let pw = hash_password("alice-pass-123").unwrap();
     sqlx::query(
@@ -684,6 +686,8 @@ async fn auth_controls_for_rename_tokens_rollout_and_fleet_scope() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = Config::from_parts(None, Default::default(), |_| None).unwrap();
     cfg.data_dir = dir.path().to_path_buf();
+    cfg.require_reauth_for_high_risk = false;
+    cfg.require_second_approver_for_high_risk = false;
     let state = AppState::new(cfg).await.unwrap();
 
     let pw = hash_password("pass-123456").unwrap();
@@ -861,4 +865,728 @@ async fn auth_controls_for_rename_tokens_rollout_and_fleet_scope() {
         .await
         .unwrap();
     assert_eq!(r_admin_rename.status(), axum::http::StatusCode::OK);
+}
+
+#[tokio::test]
+async fn enrollment_tokens_rename_and_revoke_auth_audit_and_secret_hygiene() {
+    use tower::ServiceExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = Config::from_parts(None, Default::default(), |_| None).unwrap();
+    cfg.data_dir = dir.path().to_path_buf();
+    cfg.require_reauth_for_high_risk = false;
+    cfg.require_second_approver_for_high_risk = false;
+    let state = AppState::new(cfg).await.unwrap();
+
+    let pw = hash_password("pass-123456").unwrap();
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role, created_at, updated_at)
+         VALUES (1, 'admin', ?, 'admin', 1, 1),
+                (2, 'viewer', ?, 'user', 1, 1),
+                (3, 'operator', ?, 'user', 1, 1)",
+    )
+    .bind(&pw)
+    .bind(&pw)
+    .bind(&pw)
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    let sess_admin = astermon::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
+        .await
+        .unwrap();
+    let sess_viewer = astermon::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
+        .await
+        .unwrap();
+    let sess_op = astermon::auth::session::create(&state.db, 3, 24, "127.0.0.1", "test")
+        .await
+        .unwrap();
+    let csrf_admin = astermon::auth::csrf::token(&state.secrets, &sess_admin.session_id);
+    let csrf_viewer = astermon::auth::csrf::token(&state.secrets, &sess_viewer.session_id);
+    let csrf_op = astermon::auth::csrf::token(&state.secrets, &sess_op.session_id);
+
+    let tok_live = nodes::create_enrollment_token(&state.db, 1, "pending-01")
+        .await
+        .unwrap();
+    let tok_node = nodes::create_enrollment_token(&state.db, 1, "node-target")
+        .await
+        .unwrap();
+    let sk = SigningKey::from_bytes(&[11u8; 32]);
+    let pk_b64 = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        sk.verifying_key().to_bytes(),
+    );
+    let enrolled = nodes::redeem_enrollment_token(&state.db, &tok_node.token, &pk_b64)
+        .await
+        .unwrap();
+
+    // Viewer gets Run; Operator gets NodesManage + Run + Approve (still non-admin)
+    set_node_scope(
+        &state.db,
+        "user",
+        2,
+        &enrolled.node_id,
+        OpsPerm::Run,
+        "allow",
+    )
+    .await
+    .unwrap();
+    for perm in [OpsPerm::Run, OpsPerm::Approve, OpsPerm::NodesManage] {
+        set_node_scope(&state.db, "user", 3, &enrolled.node_id, perm, "allow")
+            .await
+            .unwrap();
+    }
+
+    let admin_user = AuthUser {
+        id: 1,
+        username: "admin".into(),
+        display_name: "Admin".into(),
+        role: Role::Admin,
+        session_id: "sess_admin".into(),
+        must_change_password: false,
+        quota_bytes: 0,
+    };
+    let mcp_tok = state
+        .run_tokens
+        .issue(
+            admin_user,
+            "run_tok".into(),
+            enrolled.node_id.clone(),
+            10_000,
+        )
+        .await;
+
+    let app = api::router(state.clone());
+    let req_with_cookie =
+        |method: &str, uri: &str, cookie: &str, csrf: &str, body: Option<serde_json::Value>| {
+            let mut b = axum::http::Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("cookie", format!("astermon_session={cookie}"))
+                .header("x-csrf-token", csrf)
+                .header("host", "localhost")
+                .header("origin", "http://localhost")
+                .header("sec-fetch-site", "same-origin");
+            if body.is_some() {
+                b = b.header("content-type", "application/json");
+            }
+            let body_bytes = match body {
+                Some(v) => axum::body::Body::from(v.to_string()),
+                None => axum::body::Body::empty(),
+            };
+            b.body(body_bytes).unwrap()
+        };
+
+    // Viewer is rejected on GET/DELETE /api/ops/enrollment-tokens*, PATCH rename, POST revoke
+    for (m, u, b) in [
+        ("GET", "/api/ops/enrollment-tokens".to_string(), None),
+        (
+            "DELETE",
+            format!("/api/ops/enrollment-tokens/{}", tok_live.id),
+            None,
+        ),
+        (
+            "PATCH",
+            format!("/api/ops/nodes/{}", enrolled.node_id),
+            Some(json!({ "label": "nope" })),
+        ),
+        (
+            "POST",
+            format!("/api/ops/nodes/{}/revoke", enrolled.node_id),
+            Some(json!({})),
+        ),
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(req_with_cookie(m, &u, &sess_viewer.token, &csrf_viewer, b))
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            axum::http::StatusCode::FORBIDDEN,
+            "viewer {m} {u}"
+        );
+    }
+
+    // Non-admin operator (with NodesManage) is still rejected on admin-only GET/DELETE enrollment-tokens* and PATCH rename
+    for (m, u, b) in [
+        ("GET", "/api/ops/enrollment-tokens".to_string(), None),
+        (
+            "DELETE",
+            format!("/api/ops/enrollment-tokens/{}", tok_live.id),
+            None,
+        ),
+        (
+            "PATCH",
+            format!("/api/ops/nodes/{}", enrolled.node_id),
+            Some(json!({ "label": "op-nope" })),
+        ),
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(req_with_cookie(m, &u, &sess_op.token, &csrf_op, b))
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            axum::http::StatusCode::FORBIDDEN,
+            "operator {m} {u}"
+        );
+    }
+
+    for (m, u, b) in [
+        ("GET", "/api/ops/enrollment-tokens".to_string(), None),
+        (
+            "DELETE",
+            format!("/api/ops/enrollment-tokens/{}", tok_live.id),
+            None,
+        ),
+        (
+            "PATCH",
+            format!("/api/ops/nodes/{}", enrolled.node_id),
+            Some(json!({ "label": "mcp-nope" })),
+        ),
+        (
+            "POST",
+            format!("/api/ops/nodes/{}/revoke", enrolled.node_id),
+            Some(json!({})),
+        ),
+    ] {
+        let mut req = axum::http::Request::builder()
+            .method(m)
+            .uri(&u)
+            .header("authorization", format!("Bearer {mcp_tok}"));
+        if b.is_some() {
+            req = req.header("content-type", "application/json");
+        }
+        let body = match b {
+            Some(v) => axum::body::Body::from(v.to_string()),
+            None => axum::body::Body::empty(),
+        };
+        let resp = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+        assert!(
+            resp.status() == axum::http::StatusCode::UNAUTHORIZED
+                || resp.status() == axum::http::StatusCode::FORBIDDEN,
+            "MCP must be rejected on {m} {u}, got {}",
+            resp.status()
+        );
+    }
+
+    // Admin lists pending enrollment tokens: label & expiry only, no token/hash/secret
+    let list_res = app
+        .clone()
+        .oneshot(req_with_cookie(
+            "GET",
+            "/api/ops/enrollment-tokens",
+            &sess_admin.token,
+            &csrf_admin,
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(list_res.status(), axum::http::StatusCode::OK);
+    let list_txt = String::from_utf8(
+        axum::body::to_bytes(list_res.into_body(), 1024 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(list_txt.contains("pending-01"));
+    assert!(list_txt.contains("expiresAt"));
+    assert!(!list_txt.contains(&tok_live.token));
+    assert!(!list_txt.contains("enr_"));
+    assert!(!list_txt.contains("tokenHash"));
+    assert!(!list_txt.contains("token_hash"));
+
+    // Admin revokes pending token, renames node, revokes node: all 3 must be audit logged and contain no token secret
+    let del_res = app
+        .clone()
+        .oneshot(req_with_cookie(
+            "DELETE",
+            &format!("/api/ops/enrollment-tokens/{}", tok_live.id),
+            &sess_admin.token,
+            &csrf_admin,
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(del_res.status(), axum::http::StatusCode::OK);
+
+    let ren_res = app
+        .clone()
+        .oneshot(req_with_cookie(
+            "PATCH",
+            &format!("/api/ops/nodes/{}", enrolled.node_id),
+            &sess_admin.token,
+            &csrf_admin,
+            Some(json!({ "label": "node-renamed" })),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(ren_res.status(), axum::http::StatusCode::OK);
+
+    let rev_res = app
+        .clone()
+        .oneshot(req_with_cookie(
+            "POST",
+            &format!("/api/ops/nodes/{}/revoke", enrolled.node_id),
+            &sess_admin.token,
+            &csrf_admin,
+            Some(json!({})),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(rev_res.status(), axum::http::StatusCode::OK);
+
+    let audit_rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT event_type, summary FROM ops_audit ORDER BY seq ASC")
+            .fetch_all(&state.db)
+            .await
+            .unwrap();
+    let events: Vec<&str> = audit_rows.iter().map(|(e, _)| e.as_str()).collect();
+    assert!(
+        events.contains(&"enrollment_token.revoked"),
+        "DELETE enrollment-token must be audit logged, got {events:?}"
+    );
+    assert!(events.contains(&"node.renamed"), "got {events:?}");
+    assert!(events.contains(&"node.revoked"), "got {events:?}");
+    for (_, summary) in &audit_rows {
+        assert!(!summary.contains(&tok_live.token));
+        assert!(!summary.contains(&tok_node.token));
+        assert!(!summary.contains("enr_"));
+    }
+}
+
+#[tokio::test]
+async fn routine_cached_reads_three_windows_no_envelopes_no_audit_no_429() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    use tower::ServiceExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = Config::from_parts(None, Default::default(), |_| None).unwrap();
+    cfg.data_dir = dir.path().to_path_buf();
+    cfg.require_reauth_for_high_risk = false;
+    cfg.require_second_approver_for_high_risk = false;
+    let state = AppState::new(cfg).await.unwrap();
+
+    let pw = hash_password("pass-123456").unwrap();
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role, created_at, updated_at)
+         VALUES (1, 'admin', ?, 'admin', 1, 1)",
+    )
+    .bind(&pw)
+    .execute(&state.db)
+    .await
+    .unwrap();
+    let sess = astermon::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
+        .await
+        .unwrap();
+    let csrf = astermon::auth::csrf::token(&state.secrets, &sess.session_id);
+
+    let tok = nodes::create_enrollment_token(&state.db, 1, "load-node")
+        .await
+        .unwrap();
+    let sk = SigningKey::from_bytes(&[12u8; 32]);
+    let pk_b64 = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        sk.verifying_key().to_bytes(),
+    );
+    let enrolled = nodes::redeem_enrollment_token(&state.db, &tok.token, &pk_b64)
+        .await
+        .unwrap();
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+    let (close_tx, _close_rx) = tokio::sync::watch::channel(false);
+    state
+        .node_registry
+        .register(&enrolled.node_id, "sess_load".into(), tx, close_tx)
+        .await;
+
+    let envelopes_sent = Arc::new(AtomicUsize::new(0));
+    let env_cnt = envelopes_sent.clone();
+    let reg = state.node_registry.clone();
+    let nid_clone = enrolled.node_id.clone();
+    let mock_task = tokio::spawn(async move {
+        while let Some(msg) = rx.recv().await {
+            if let astermon_proto::protocol::HubOutbound::Action { envelope } = msg {
+                env_cnt.fetch_add(1, Ordering::SeqCst);
+                let action_id = envelope["action_id"].as_str().unwrap_or("").to_string();
+                reg.complete_action(
+                    &nid_clone,
+                    astermon::ops::wss::ActionResultPayload {
+                        action_id,
+                        ok: true,
+                        exit_code: Some(0),
+                        stdout: None,
+                        stderr: None,
+                        data: Some(json!({ "cpuPercent": 12.5 })),
+                        error: None,
+                        duration_ms: Some(1),
+                    },
+                )
+                .await;
+            }
+        }
+    });
+
+    let app = api::router(state.clone());
+
+    // Simulate Fleet + Resource Monitor + Fleet Overview polling /api/ops/fleet/summaries (routine cached reads)
+    for _ in 0..15 {
+        let req = axum::http::Request::builder()
+            .method("GET")
+            .uri("/api/ops/fleet/summaries")
+            .header("cookie", format!("astermon_session={}", sess.token))
+            .header("x-csrf-token", &csrf)
+            .header("host", "localhost")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_ne!(
+            res.status(),
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            "routine cached reads must never return 429"
+        );
+        assert_eq!(res.status(), axum::http::StatusCode::OK);
+    }
+
+    let audit_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM ops_audit")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    let sent = envelopes_sent.load(Ordering::SeqCst);
+    assert_eq!(
+        sent, 0,
+        "routine cached reads must send 0 signed envelopes to nodes, sent {sent}"
+    );
+    assert_eq!(
+        audit_count.0, 0,
+        "routine cached reads must write 0 audit rows, wrote {}",
+        audit_count.0
+    );
+
+    mock_task.abort();
+}
+
+#[tokio::test]
+async fn real_rollout_handlers_with_mock_nodes_and_failing_canary() {
+    use astermon::ops::node_updates::{
+        check_hub_node_compatibility, CachedReleaseAsset, ReleaseMeta,
+    };
+    use tower::ServiceExt;
+
+    // 1. Compatibility matrix: node newer minor/major refused, equal and older allowed
+    assert!(check_hub_node_compatibility("0.10.1", "0.10.2").is_ok());
+    assert!(check_hub_node_compatibility("0.10.1", "0.10.1").is_ok());
+    assert!(check_hub_node_compatibility("0.10.1", "0.9.9").is_ok());
+    assert!(check_hub_node_compatibility("0.10.1", "0.11.0").is_err());
+    assert!(check_hub_node_compatibility("0.10.1", "1.0.0").is_err());
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = Config::from_parts(None, Default::default(), |_| None).unwrap();
+    cfg.data_dir = dir.path().to_path_buf();
+    cfg.require_reauth_for_high_risk = false;
+    cfg.require_second_approver_for_high_risk = false;
+    let state = AppState::new(cfg).await.unwrap();
+
+    let pw = hash_password("pass-123456").unwrap();
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role, created_at, updated_at)
+         VALUES (1, 'admin', ?, 'admin', 1, 1), (2, 'viewer', ?, 'user', 1, 1)",
+    )
+    .bind(&pw)
+    .bind(&pw)
+    .execute(&state.db)
+    .await
+    .unwrap();
+    let sess_admin = astermon::auth::session::create(&state.db, 1, 24, "127.0.0.1", "test")
+        .await
+        .unwrap();
+    let sess_viewer = astermon::auth::session::create(&state.db, 2, 24, "127.0.0.1", "test")
+        .await
+        .unwrap();
+    let csrf_admin = astermon::auth::csrf::token(&state.secrets, &sess_admin.session_id);
+    let csrf_viewer = astermon::auth::csrf::token(&state.secrets, &sess_viewer.session_id);
+
+    // Seed release cache and tarball on disk with NO GitHub contact (current hub is env!("CARGO_PKG_VERSION"))
+    let target_ver = env!("CARGO_PKG_VERSION").to_string();
+    let tarball_name = format!("astermon-node-{target_ver}-linux-x86_64.tar.gz");
+    let cache_dir = dir
+        .path()
+        .join("node-updates")
+        .join(format!("v{target_ver}"));
+    std::fs::create_dir_all(&cache_dir).unwrap();
+    let fake_bytes = b"mock-tarball-bytes-for-rollout-test";
+    let fake_sha = astermon::ops::node_updates::sha256_hex(fake_bytes);
+    std::fs::write(cache_dir.join(&tarball_name), fake_bytes).unwrap();
+    std::fs::write(
+        cache_dir.join("SHA256SUMS"),
+        format!("{fake_sha}  {tarball_name}\n"),
+    )
+    .unwrap();
+    let mut assets = std::collections::HashMap::new();
+    assets.insert(
+        "x86_64".to_string(),
+        CachedReleaseAsset {
+            filename: tarball_name,
+            sha256: fake_sha,
+            size_bytes: fake_bytes.len() as u64,
+        },
+    );
+    state
+        .node_updates
+        .seed_cached_meta_for_test(ReleaseMeta {
+            channel: "stable".into(),
+            latest_version: target_ver.clone(),
+            tag_name: format!("v{target_ver}"),
+            release_url: format!(
+                "https://github.com/willtanoe/astermon/releases/tag/v{target_ver}"
+            ),
+            fetched_at_ms: astermon::db::now_ms(),
+            assets,
+        })
+        .await;
+
+    // Enroll 2 nodes running older 0.10.0 with node.self_update enabled
+    let sk = SigningKey::from_bytes(&[13u8; 32]);
+    let pk_b64 = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        sk.verifying_key().to_bytes(),
+    );
+    let t1 = nodes::create_enrollment_token(&state.db, 1, "canary-01")
+        .await
+        .unwrap();
+    let t2 = nodes::create_enrollment_token(&state.db, 1, "web-02")
+        .await
+        .unwrap();
+    let n1 = nodes::redeem_enrollment_token(&state.db, &t1.token, &pk_b64)
+        .await
+        .unwrap();
+    let n2 = nodes::redeem_enrollment_token(&state.db, &t2.token, &pk_b64)
+        .await
+        .unwrap();
+    for nid in [&n1.node_id, &n2.node_id] {
+        sqlx::query(
+            "UPDATE nodes SET agent_version = '0.10.0', supported_tools = '[\"node.self_update\"]' WHERE id = ?",
+        )
+        .bind(nid)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    }
+
+    // Connect mock nodes: canary-01 fails self_update
+    let (tx1, mut rx1) = tokio::sync::mpsc::channel(16);
+    let (c1, _cr1) = tokio::sync::watch::channel(false);
+    state
+        .node_registry
+        .register(&n1.node_id, "s1".into(), tx1, c1)
+        .await;
+    let (tx2, mut rx2) = tokio::sync::mpsc::channel(16);
+    let (c2, _cr2) = tokio::sync::watch::channel(false);
+    state
+        .node_registry
+        .register(&n2.node_id, "s2".into(), tx2, c2)
+        .await;
+
+    let reg1 = state.node_registry.clone();
+    let nid1_clone = n1.node_id.clone();
+    let canary_task1 = tokio::spawn(async move {
+        while let Some(msg) = rx1.recv().await {
+            if let astermon_proto::protocol::HubOutbound::Action { envelope } = msg {
+                let action_id = envelope["action_id"].as_str().unwrap_or("").to_string();
+                reg1.complete_action(
+                    &nid1_clone,
+                    astermon::ops::wss::ActionResultPayload {
+                        action_id,
+                        ok: false,
+                        exit_code: Some(1),
+                        stdout: None,
+                        stderr: Some("canary self-update verification failed".into()),
+                        data: None,
+                        error: Some("canary self-update verification failed".into()),
+                        duration_ms: Some(5),
+                    },
+                )
+                .await;
+            }
+        }
+    });
+    let reg2 = state.node_registry.clone();
+    let nid2_clone = n2.node_id.clone();
+    let canary_task2 = tokio::spawn(async move {
+        while let Some(msg) = rx2.recv().await {
+            if let astermon_proto::protocol::HubOutbound::Action { envelope } = msg {
+                let action_id = envelope["action_id"].as_str().unwrap_or("").to_string();
+                reg2.complete_action(
+                    &nid2_clone,
+                    astermon::ops::wss::ActionResultPayload {
+                        action_id,
+                        ok: false,
+                        exit_code: Some(1),
+                        stdout: None,
+                        stderr: Some("canary self-update verification failed".into()),
+                        data: None,
+                        error: Some("canary self-update verification failed".into()),
+                        duration_ms: Some(5),
+                    },
+                )
+                .await;
+            }
+        }
+    });
+
+    let app = api::router(state.clone());
+    let req_with_cookie =
+        |method: &str, uri: &str, cookie: &str, csrf: &str, body: Option<serde_json::Value>| {
+            let mut b = axum::http::Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("cookie", format!("astermon_session={cookie}"))
+                .header("x-csrf-token", csrf)
+                .header("host", "localhost")
+                .header("origin", "http://localhost")
+                .header("sec-fetch-site", "same-origin");
+            if body.is_some() {
+                b = b.header("content-type", "application/json");
+            }
+            let body_bytes = match body {
+                Some(v) => axum::body::Body::from(v.to_string()),
+                None => axum::body::Body::empty(),
+            };
+            b.body(body_bytes).unwrap()
+        };
+
+    // Viewer cannot start rollout
+    let r_view = app
+        .clone()
+        .oneshot(req_with_cookie(
+            "POST",
+            "/api/ops/nodes/updates/rollout",
+            &sess_viewer.token,
+            &csrf_viewer,
+            Some(json!({})),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(r_view.status(), axum::http::StatusCode::FORBIDDEN);
+
+    // Admin starts real rollout: creates 2 separate approvals (one per node)
+    let r_start = app
+        .clone()
+        .oneshot(req_with_cookie(
+            "POST",
+            "/api/ops/nodes/updates/rollout",
+            &sess_admin.token,
+            &csrf_admin,
+            Some(json!({})),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(r_start.status(), axum::http::StatusCode::OK);
+    let ro_json: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(r_start.into_body(), 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let items = ro_json["rollout"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "must create one separate approval per node");
+    let canary_apr = items[0]["approvalId"].as_str().unwrap().to_string();
+    let second_apr = items[1]["approvalId"].as_str().unwrap().to_string();
+    assert_ne!(canary_apr, second_apr);
+
+    // MCP token cannot approve
+    let admin_user = AuthUser {
+        id: 1,
+        username: "admin".into(),
+        display_name: "Admin".into(),
+        role: Role::Admin,
+        session_id: "sess_admin".into(),
+        must_change_password: false,
+        quota_bytes: 0,
+    };
+    let mcp_tok = state
+        .run_tokens
+        .issue(admin_user, "run_ro".into(), n1.node_id.clone(), 10_000)
+        .await;
+    let r_mcp_apr = app
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .method("POST")
+                .uri(format!("/api/ops/approvals/{canary_apr}/decision"))
+                .header("authorization", format!("Bearer {mcp_tok}"))
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(r#"{"decision":"approve"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        r_mcp_apr.status() == axum::http::StatusCode::UNAUTHORIZED
+            || r_mcp_apr.status() == axum::http::StatusCode::FORBIDDEN
+    );
+
+    // Admin approves canary -> mock canary fails -> rollout stops and second approval is cancelled
+    let r_dec = app
+        .clone()
+        .oneshot(req_with_cookie(
+            "POST",
+            &format!("/api/ops/approvals/{canary_apr}/decision"),
+            &sess_admin.token,
+            &csrf_admin,
+            Some(json!({ "decision": "approve" })),
+        ))
+        .await
+        .unwrap();
+    let dec_status = r_dec.status();
+    let dec_body = String::from_utf8(
+        axum::body::to_bytes(r_dec.into_body(), 1024 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert_eq!(
+        dec_status,
+        axum::http::StatusCode::OK,
+        "decide failed: {dec_body}"
+    );
+
+    let r_get_ro = app
+        .clone()
+        .oneshot(req_with_cookie(
+            "GET",
+            "/api/ops/nodes/updates/rollout",
+            &sess_admin.token,
+            &csrf_admin,
+            None,
+        ))
+        .await
+        .unwrap();
+    let ro_after: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(r_get_ro.into_body(), 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ro_after["rollout"]["status"].as_str(), Some("stopped"));
+    assert_eq!(
+        ro_after["rollout"]["items"][1]["stage"].as_str(),
+        Some("stopped")
+    );
+    let second_status: (String,) = sqlx::query_as("SELECT status FROM approvals WHERE id = ?")
+        .bind(&second_apr)
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(second_status.0, "expired");
+
+    canary_task1.abort();
+    canary_task2.abort();
 }

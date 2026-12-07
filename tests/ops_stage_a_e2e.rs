@@ -402,5 +402,5 @@ async fn stage_a_full_wss_dispatch_approval_revoke_and_audit_e2e() {
     .unwrap();
     assert_eq!(st, 200);
     assert_eq!(verify_bad["valid"], false);
-    assert_eq!(verify_bad["firstBrokenSeq"], 3);
+    assert_eq!(verify_bad["firstBrokenSeq"], 4);
 }
