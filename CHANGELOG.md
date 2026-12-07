@@ -11,6 +11,19 @@ this file by `scripts/changelog-section.sh`.
 
 - Forked from RAST v0.10.0 and renamed to Astermon.
 
+### Planned
+
+- Project-key release signatures (minisign/cosign) in addition to the keyless
+  build-provenance attestations; the installer already supports fail-closed
+  verification via `RAST_REQUIRE_SIGNATURE`.
+- Provenance enforcement inside `rast update` (today: SHA-256 + version probe;
+  attestations can be verified manually or with the installer).
+- Automated restore drills and a documented JSON schema for backup manifests.
+- Static musl builds are **not** planned for 0.1.x (see
+  [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
+
+## [0.10.4] - 2026-12-07
+
 ### Fixed
 
 - **Release node tarball packaging and release gating.** Fixed the release node
@@ -22,17 +35,6 @@ this file by `scripts/changelog-section.sh`.
   `verify-install-node`, and added pre-tag tarball verification to
   `scripts/release.sh`. Note: `0.10.3` shipped with a defective node tarball
   missing self-update helper/unit files, and `0.10.4` supersedes it.
-
-### Planned
-
-- Project-key release signatures (minisign/cosign) in addition to the keyless
-  build-provenance attestations; the installer already supports fail-closed
-  verification via `RAST_REQUIRE_SIGNATURE`.
-- Provenance enforcement inside `rast update` (today: SHA-256 + version probe;
-  attestations can be verified manually or with the installer).
-- Automated restore drills and a documented JSON schema for backup manifests.
-- Static musl builds are **not** planned for 0.1.x (see
-  [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
 ## [0.10.3] - 2026-12-07
 
