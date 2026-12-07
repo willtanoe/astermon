@@ -1013,9 +1013,10 @@ async fn regression_sse_run_events_sets_no_buffer_headers_and_enforces_auth() {
     .await
     .unwrap();
 
-    let run = astermon_hub::ops::runs::insert_run(&state.db, 1, "node_sse", "overview", "v1", "mock")
-        .await
-        .unwrap();
+    let run =
+        astermon_hub::ops::runs::insert_run(&state.db, 1, "node_sse", "overview", "v1", "mock")
+            .await
+            .unwrap();
 
     let s1 = astermon_hub::auth::session::create(&state.db, 1, 3600, "127.0.0.1", "ua")
         .await
