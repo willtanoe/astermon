@@ -26,7 +26,15 @@ UNIT_DIR="${ASTERMON_UNIT_DIR:-/etc/systemd/system}"
 RUNTIME_DIR="${ASTERMON_RUNTIME_DIR:-/run/astermon}"
 MAIN_DROPIN_DIR="${ASTERMON_MAIN_DROPIN_DIR:-$UNIT_DIR/astermon.service.d}"
 SYSTEMD_RUN_DIR="${ASTERMON_SYSTEMD_RUN_DIR:-/run/systemd/system}"
-UNITS="astermon.service astermon-backup.timer astermon-backup.service"
+NODE_OPT_DIR="${ASTERMON_NODE_OPT_DIR:-/opt/astermon-node}"
+NODE_BIN_PATH="${ASTERMON_NODE_BIN_PATH:-/usr/local/bin/astermon-node}"
+NODE_CONFIG_DIR="${ASTERMON_NODE_CONFIG_DIR:-/etc/astermon-node}"
+NODE_DATA_DIR="${ASTERMON_NODE_DATA_DIR:-/var/lib/astermon-node}"
+NODE_SUDOERS_FILE="${ASTERMON_NODE_SUDOERS_FILE:-/etc/sudoers.d/astermon-node}"
+AGENT_DATA_DIR="${ASTERMON_AGENT_DATA_DIR:-/var/lib/astermon-agent}"
+ANCHOR_LOG_DIR="${ASTERMON_ANCHOR_LOG_DIR:-/var/log/astermon-anchor}"
+UNITS="astermon.service astermon-backup.timer astermon-backup.service astermon-opencode-sidecar.service astermon-node.service astermon-node-update.path astermon-node-update.service"
+SERVICE_ACCOUNTS="astermon astermon-agent astermon-anchor astermon-node"
 
 ASTERMON_PURGE=${ASTERMON_PURGE:-0}
 ASTERMON_ASSUME_YES=${ASTERMON_ASSUME_YES:-0}
@@ -194,7 +202,7 @@ strip_slash() {
 
 is_purgeable_path() {
     case "$1" in
-        "" | / | /etc | /var | /srv | /usr | /usr/local | /var/lib) return 1 ;;
+        "" | / | /etc | /etc/sudoers.d | /opt | /var | /var/lib | /var/log | /srv | /usr | /usr/local) return 1 ;;
         /*) return 0 ;;
         *) return 1 ;;
     esac
@@ -244,6 +252,10 @@ if [ "$PURGE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "$ASSUME_YES" -eq 0 ]; then
     printf '\n[astermon] WARNING: --purge permanently deletes configuration and user data:\n' >&2
     printf '         %s\n' "$CONFIG_DIR" >&2
     printf '         %s\n' "$DATA_DIR" >&2
+    printf '         %s\n' "$NODE_CONFIG_DIR" >&2
+    printf '         %s\n' "$NODE_DATA_DIR" >&2
+    printf '         %s\n' "$AGENT_DATA_DIR" >&2
+    printf '         %s\n' "$ANCHOR_LOG_DIR" >&2
     printf '         There is no undo unless you have a backup.\n\n' >&2
     printf 'Type PURGE to continue: ' >&2
     _confirm=""
@@ -300,21 +312,34 @@ fi
 remove_tree "$RUNTIME_DIR"
 
 # ---------------------------------------------------------------------------
-# Remove the binary
+# Remove the binaries and runtime files (never touch /usr/local/bin/opencode)
 # ---------------------------------------------------------------------------
 remove_file "$BIN_PATH"
 remove_file "$BIN_PATH.new"
+remove_file "$BIN_PATH.bak"
+remove_file "$BIN_PATH.prev"
+for _bak in "$BIN_PATH".bak.* "$BIN_PATH".prev.*; do
+    if [ -e "$_bak" ] || [ -L "$_bak" ]; then
+        remove_file "$_bak"
+    fi
+done
 remove_tree "$LIB_DIR"
+remove_tree "$NODE_OPT_DIR"
+remove_file "$NODE_BIN_PATH"
+remove_file "$NODE_BIN_PATH.new"
+remove_file "$NODE_BIN_PATH.bak"
+remove_file "$NODE_BIN_PATH.prev"
+remove_file "$NODE_SUDOERS_FILE"
 
 # ---------------------------------------------------------------------------
 # Optional: delete configuration and data
 # ---------------------------------------------------------------------------
 if [ "$PURGE" -eq 1 ]; then
-    for _path in "$CONFIG_DIR" "$DATA_DIR"; do
+    for _path in "$CONFIG_DIR" "$DATA_DIR" "$NODE_CONFIG_DIR" "$NODE_DATA_DIR" "$AGENT_DATA_DIR" "$ANCHOR_LOG_DIR"; do
         if is_purgeable_path "$_path"; then
             remove_tree "$_path"
         else
-            warn "refusing to purge unsafe path '$_path' — remove it manually if intended"
+            warn "refusing to purge unsafe path '$_path' -- remove it manually if intended"
         fi
     done
 fi
@@ -323,25 +348,23 @@ fi
 # Optional: remove service accounts
 # ---------------------------------------------------------------------------
 if [ "$REMOVE_USER" -eq 1 ]; then
-    _user="astermon"
-    if id "$_user" >/dev/null 2>&1; then
-        _uid=$(id -u "$_user" 2>/dev/null || true)
-        if [ "$DRY_RUN" -eq 1 ]; then
-            log "dry run: would delete service account $_user (uid ${_uid:-unknown})"
-        else
-            if run userdel "$_user" 2>/dev/null; then
-                log "deleted service account: $_user (was uid ${_uid:-unknown})"
+    for _user in $SERVICE_ACCOUNTS; do
+        if id "$_user" >/dev/null 2>&1; then
+            _uid=$(id -u "$_user" 2>/dev/null || true)
+            if [ "$DRY_RUN" -eq 1 ]; then
+                log "dry run: would delete service account $_user (uid ${_uid:-unknown})"
             else
-                warn "could not delete service account $_user; remove it manually with: userdel $_user"
+                if run userdel "$_user" 2>/dev/null; then
+                    log "deleted service account: $_user (was uid ${_uid:-unknown})"
+                else
+                    warn "could not delete service account $_user; remove it manually with: userdel $_user"
+                fi
             fi
         fi
-    fi
+    done
     if [ "$PURGE" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
         warn "data directories were preserved but their files keep the deleted numeric UID"
-        warn "chown them to a recreated account (or a new owner) before re-installing:"
-        warn "  groupadd --system astermon"
-        warn "  useradd --system --gid astermon --home-dir $DATA_DIR --no-create-home astermon"
-        warn "  chown -R astermon:astermon $DATA_DIR"
+        warn "chown them to a recreated account (or a new owner) before re-installing"
     fi
 fi
 
@@ -350,19 +373,19 @@ fi
 # ---------------------------------------------------------------------------
 printf '\n'
 if [ "$DRY_RUN" -eq 1 ]; then
-    log "dry run complete — nothing was changed"
+    log "dry run complete -- nothing was changed"
 else
     log "Astermon uninstall complete"
 fi
-printf '  removed:  %s (if present)\n' "$UNIT_DIR/astermon.service"
-printf '            %s\n' "$BIN_PATH"
+printf '  removed:  units (%s)\n' "$UNITS"
+printf '            %s, %s, %s\n' "$BIN_PATH" "$LIB_DIR" "$NODE_OPT_DIR"
 printf '  removed:  %s (runtime socket directory)\n' "$RUNTIME_DIR"
 if [ "$PURGE" -eq 1 ]; then
-    printf '  deleted:  %s\n' "$CONFIG_DIR"
-    printf '            %s\n' "$DATA_DIR"
+    printf '  deleted:  %s\n' "$CONFIG_DIR" "$DATA_DIR" "$NODE_CONFIG_DIR" "$NODE_DATA_DIR" "$AGENT_DATA_DIR" "$ANCHOR_LOG_DIR"
 else
     printf '  kept:     %s (configuration)\n' "$CONFIG_DIR"
     printf '            %s (database, secrets)\n' "$DATA_DIR"
+    printf '            %s, %s, %s, %s (node/agent/anchor state)\n' "$NODE_CONFIG_DIR" "$NODE_DATA_DIR" "$AGENT_DATA_DIR" "$ANCHOR_LOG_DIR"
     if [ -n "$CUSTOM_CONFIG" ] && [ "${CUSTOM_CONFIG%/}" != "$CONFIG_DIR/astermon.toml" ]; then
         printf '            %s (custom configuration referenced by astermon.env)\n' "$CUSTOM_CONFIG"
     fi
@@ -370,8 +393,8 @@ else
     printf '  permanently by re-running this script with --purge.\n'
 fi
 if [ "$REMOVE_USER" -eq 1 ]; then
-    printf '  service account astermon was deleted\n'
+    printf '  service accounts (%s) were deleted\n' "$SERVICE_ACCOUNTS"
 else
-    printf '  service account: kept (use --remove-user to delete it)\n'
+    printf '  service accounts: kept (use --remove-user to delete them)\n'
 fi
 printf '\nDocumentation: https://github.com/%s/tree/main/docs\n' "$REPO_SLUG"
