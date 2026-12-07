@@ -9,6 +9,7 @@ import {
   aggregateFleetSummaries,
   encodeScopeValue,
   formatAbsentMetric,
+  formatAbsentMetric,
   getScope,
   parseScopeValue,
   resetScopeForTests,
@@ -136,4 +137,19 @@ test("buildNodeInstallCommand appends --enable-self-update before --token-stdin 
   });
   assert.equal(res.kind, "release");
   assert.match(res.command, /--enable-self-update --token-stdin/);
+});
+
+test("0.10.1 agent payload without arch or swap formats absent fields uniformly", () => {
+  const n0101 = makeNode({
+    agentVersion: "0.10.1",
+    arch: null,
+    swapTotalBytes: null,
+    swapUsedBytes: null,
+    cpuPercent: 18,
+    memUsedPercent: 42,
+  });
+  assert.equal(formatAbsentMetric(n0101.arch, (v) => v), "not reported by this agent version");
+  assert.equal(formatAbsentMetric(n0101.swapTotalBytes, (v) => `${v} B`), "not reported by this agent version");
+  assert.equal(formatAbsentMetric(n0101.swapUsedBytes, (v) => `${v} B`), "not reported by this agent version");
+  assert.equal(formatAbsentMetric(n0101.cpuPercent, (v) => `${v}%`), "18%");
 });

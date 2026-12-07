@@ -693,6 +693,18 @@ async function main() {
     assert.ok(onlineOpt, "Taskbar scope selector must include the online node");
     await scopeSel.selectOption(onlineOpt);
     await page.waitForFunction(() => (document.querySelector(".monitor-app")?.textContent || "").includes("CPU"), null, { timeout: 5000 });
+    await page.waitForFunction(
+      () => /Fleet Overview \(/.test(document.querySelector('[data-testid="fleet-overview"]')?.textContent || ""),
+      null,
+      { timeout: 5000 },
+    );
+
+    // Approvals reflects global node scope
+    await openApp("approvals");
+    await page.waitForSelector(".ops-approvals-app", { timeout: 5000 });
+    const aprScopedText = await page.locator(".ops-approvals-app").last().innerText();
+    assert.ok(aprScopedText.length > 0, "Approvals must render in node scope");
+    await page.locator('section.window[data-app-id="approvals"] button.win-control[aria-label="Close"]').last().click({ force: true });
 
     // Control Panel > Profile remains hub-scoped regardless of global node scope
     await openApp("controlpanel");
@@ -701,14 +713,12 @@ async function main() {
     assert.ok(cpText.includes("Profile") || cpText.includes("Account"), "Control Panel Profile must stay hub-scoped");
     await page.locator('section.window[data-app-id="controlpanel"] button.win-control[aria-label="Close"]').click({ force: true });
 
-    // Switch scope to old-agent node and verify "not reported by this agent version" in Monitor
-    await scopeSel.selectOption("node:node_pw_old");
+    await scopeSel.selectOption("fleet");
     await page.waitForFunction(
-      () => (document.querySelector(".monitor-app")?.textContent || "").includes("not reported by this agent version"),
+      () => (document.querySelector('[data-testid="fleet-overview"] .fleet-overview-title')?.textContent || "").trim() === "Fleet Overview",
       null,
       { timeout: 5000 },
     );
-    await scopeSel.selectOption("fleet");
 
     // Close Monitor and all open windows cleanly, then assert periodic /api/ops/fleet/summaries polling stops
     await page.evaluate(() => {
@@ -771,11 +781,27 @@ async function main() {
       "Old-agent Fleet detail must render uniform absent-metric state",
     );
 
+    // Also verify old-agent "not reported by this agent version" in Resource Monitor
+    await openApp("monitor");
+    await page.waitForSelector('.monitor-app select.mon-scope-select option[value="node:node_pw_old"]', { state: "attached", timeout: 5000 });
+    await page.locator(".monitor-app select.mon-scope-select").selectOption("node:node_pw_old");
+    await page.waitForFunction(
+      () => (document.querySelector(".monitor-app")?.textContent || "").includes("not reported by this agent version"),
+      null,
+      { timeout: 5000 },
+    );
+    await page.locator(".monitor-app select.mon-scope-select").selectOption("fleet");
+    await page.locator('section.window[data-app-id="monitor"] button.win-control[aria-label="Close"]').last().click({ force: true });
+
     // Add-node --enable-self-update + token shown once + pending tokens list/revoke
     await page.fill(".ops-fleet-app .ops-toolbar input[type='text']", "pw-selfup-01");
     await page.locator('.ops-fleet-app .ops-toolbar label:has-text("Enable self-update") input[type="checkbox"]').check();
     await page.click('.ops-fleet-app button:has-text("Create Enrollment Token")');
     await page.waitForSelector(".ops-fleet-app .ops-install-cmd", { timeout: 10000 });
+    const selfUpBanner = await page.locator(".ops-fleet-app .ops-banner--ok").first().innerText();
+    const selfUpTokMatch = selfUpBanner.match(/enr_[0-9a-f]+/);
+    assert.ok(selfUpTokMatch, "self-update token must be shown before Dismiss");
+    const selfUpTok = selfUpTokMatch[0];
     const selfUpCmd = await page.locator(".ops-fleet-app .ops-install-cmd").innerText();
     assert.ok(selfUpCmd.includes("--enable-self-update"), "Install command must include --enable-self-update when checked");
     await page.click('.ops-fleet-app button:has-text("Dismiss")');
@@ -784,6 +810,8 @@ async function main() {
       false,
       "Enrollment token must be cleared from DOM after Dismiss",
     );
+    assert.equal(hubLog.includes(createdTok), false, "Enrollment token must never appear in server logs");
+    assert.equal(hubLog.includes(selfUpTok), false, "Self-update enrollment token must never appear in server logs");
     await page.waitForFunction(
       () => /Pending Unused Enrollment Tokens/i.test(document.querySelector(".ops-fleet-app")?.textContent || ""),
       null,
@@ -809,6 +837,8 @@ async function main() {
     );
     const extra1Row = page.locator('.ops-fleet-app table.ops-fleet-table tbody tr:has-text("extra-node-1")');
     await extra1Row.locator('button:has-text("Revoke")').click();
+    const revokeConfirmText = await page.locator(".ops-fleet-app .ops-fleet-dialogs .ops-banner").innerText();
+    assert.ok(revokeConfirmText.includes("extra-node-1"), `Revoke confirmation must name the node, got: ${revokeConfirmText}`);
     await page.click('.ops-fleet-app .ops-banner button:has-text("Confirm Revoke")');
     await page.waitForFunction(
       () => !(document.querySelector(".ops-fleet-app table.ops-fleet-table")?.innerText || "").includes("extra-node-1"),
@@ -1020,6 +1050,10 @@ async function main() {
     const updatesText = await page.locator(".app-controlpanel").innerText();
     assert.ok(updatesText.includes("Astermon Hub (Read-only)"), "Hub row must be read-only");
     assert.ok(updatesText.includes("Unavailable"), "Nodes with self-update disabled must show Unavailable");
+    assert.ok(
+      updatesText.includes("Self-update disabled"),
+      `Disabled reason must explain self-update disabled, got: ${updatesText}`,
+    );
     assert.ok(updatesText.includes("Update All Eligible (2)"), "Two eligible nodes must be offered for rollout");
 
     // Single node update request
@@ -1036,11 +1070,14 @@ async function main() {
     );
     assert.equal(rolloutCalls, 1, "Update All Eligible must call rollout endpoint");
 
-    // Compatibility gating: minor > hub disables all node updates
+    // Compatibility gating: minor > hub disables all node updates with explicit reason
     latestVersionMock = "0.11.0";
     await page.locator('.app-controlpanel button:has-text("Check now")').first().click();
     await page.waitForFunction(
-      () => (document.querySelector(".app-controlpanel")?.innerText || "").includes("Update All Eligible (0)"),
+      () => {
+        const t = document.querySelector(".app-controlpanel")?.innerText || "";
+        return t.includes("Update All Eligible (0)") && t.includes("does not support node 0.11.0");
+      },
       null,
       { timeout: 5000 },
     );
@@ -1079,6 +1116,22 @@ async function main() {
     assert.notEqual(res2.code, 0, "reused token must be rejected");
     assert.match(res2.stderr, /invalid|used|expired|unauthorized/i, "rejected token must print clear message");
 
+    // Live add-node success state: connect enrolled pw-node-01 and verify Fleet shows it online
+    const pwNode1Proc = spawn(NODE_BIN, ["run", "--state-dir", pwState1], { stdio: ["ignore", "pipe", "pipe"] });
+    try {
+      await openApp("fleet");
+      await page.waitForFunction(
+        () => {
+          const rows = Array.from(document.querySelectorAll(".ops-fleet-app table.ops-fleet-table tbody tr"));
+          return rows.some((r) => (r.textContent || "").includes("pw-node-01") && !r.classList.contains("is-dimmed"));
+        },
+        null,
+        { timeout: 10000 },
+      );
+    } finally {
+      pwNode1Proc.kill("SIGTERM");
+    }
+
     // Queued/running run recovery after hub restart
     const dbPath = path.join(dataDir, "astermon.db");
     const pyRec = [
@@ -1098,6 +1151,17 @@ async function main() {
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForSelector(".taskbar", { timeout: 10000 });
     await page.waitForFunction(() => Boolean(window.astermon?.openApp), { timeout: 10000 });
+    // Explicitly wait for the running node to reconnect and be online again after hub restart
+    await page.waitForFunction(
+      async () => {
+        const res = await fetch("/api/ops/fleet/summaries");
+        if (!res.ok) return false;
+        const data = await res.json();
+        return Array.isArray(data.items) && data.items.some((n) => n.online === true);
+      },
+      null,
+      { timeout: 15000 },
+    );
     await openApp("agent");
     await page.waitForFunction(
       () => (document.body.innerText || "").includes("hub_restarted"),
