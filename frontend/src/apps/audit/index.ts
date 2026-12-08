@@ -330,8 +330,8 @@ class OpsAuditView {
         h("td", {}, String(item.seq)),
         h("td", {}, formatDateTime(item.ts)),
         h("td", {}, item.eventType),
-        h("td", {}, item.nodeId ?? "—"),
-        h("td", {}, item.tool ?? "—"),
+        h("td", {}, item.nodeId ?? "-"),
+        h("td", {}, item.tool ?? "-"),
         h("td", {}, item.status),
         h("td", {}, shortHash(item.actionHash)),
       );

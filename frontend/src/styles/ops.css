@@ -2087,6 +2087,8 @@
   .ui-row-menu-item,
   .ui-drawer-close,
   .ops-nav-item,
+  .ops-rail-item,
+  .ops-bottom-item,
   .btn {
     min-height: 44px;
   }

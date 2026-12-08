@@ -125,7 +125,6 @@ class MonitorApp {
   private unsubMonitor: (() => void) | null = null;
   private monitorController: AbortController | null = null;
   private fallbackComponents: ComponentHealth[] | null = null;
-  private fallbackFetched = false;
   private disposed = false;
 
   private readonly series: MonitorSeries = { cpu: [], memory: [], swap: [], rx: [], tx: [] };
@@ -171,8 +170,16 @@ class MonitorApp {
       this.nodeTab = initTab;
     }
     this.scopeSelect.addEventListener("change", () => {
-      this.scope = parseScopeValue(this.scopeSelect.value);
+      const next = parseScopeValue(this.scopeSelect.value);
+      this.scope = next.kind === "hub" ? { kind: "fleet" } : next;
       this.localScopeOverride = true;
+      const targetHash =
+        this.scope.kind === "node"
+          ? `#/nodes/${encodeURIComponent(this.scope.nodeId)}/monitor`
+          : "#/monitor";
+      if (window.location.hash !== targetHash) {
+        window.location.hash = targetHash;
+      }
       this.onScopeChanged();
     });
 
@@ -361,18 +368,17 @@ class MonitorApp {
     this.renderScopeOptions();
     this.subscribe();
     this.lc.setInterval(() => this.tick(), 1000);
-    this.lc.setInterval(() => {
+    const onShellRefresh = () => {
       if (this.disposed || this.paused || document.hidden) return;
-      if (this.scope.kind !== "hub") void this.refreshFleet();
-    }, 15_000);
+      void this.refreshFleet();
+    };
+    window.addEventListener("astermon:refresh", onShellRefresh);
+    this.lc.add(() => window.removeEventListener("astermon:refresh", onShellRefresh));
     await this.refreshFleet();
     if (this.scope.kind === "hub") {
-      await this.refreshSnapshot();
-      void this.loadAllHistory();
-      void this.loadFallbackData();
-    } else {
-      this.renderFleetOrNode();
+      this.scope = { kind: "fleet" };
     }
+    this.renderFleetOrNode();
   }
 
   // ------------------------------------------------------------- data flow
@@ -415,10 +421,9 @@ class MonitorApp {
   }
 
   private renderScopeOptions(): void {
-    const cur = encodeScopeValue(this.scope);
+    const cur = encodeScopeValue(this.scope.kind === "hub" ? { kind: "fleet" } : this.scope);
     this.scopeSelect.replaceChildren(
       h("option", { value: "fleet" }, "Fleet (All nodes)"),
-      h("option", { value: "hub" }, "Hub (This server)"),
       ...this.fleetSummaries.map((n) =>
         h("option", { value: `node:${n.nodeId}` }, `${n.status === "online" ? "●" : n.status === "stale" ? "◐" : "○"} ${n.label}`),
       ),
@@ -430,22 +435,15 @@ class MonitorApp {
   private onScopeChanged(): void {
     if (this.disposed) return;
     if (this.scope.kind === "hub") {
-      clear(this.fleetHost);
-      this.summaryHost.classList.remove("hidden");
-      this.disksHost.classList.remove("hidden");
-      this.componentsHost.classList.remove("hidden");
-      void this.refreshSnapshot();
-      void this.loadAllHistory();
-      void this.loadFallbackData();
+      this.scope = { kind: "fleet" };
+    }
+    this.summaryHost.classList.add("hidden");
+    this.disksHost.classList.add("hidden");
+    this.componentsHost.classList.add("hidden");
+    if (this.fleetSummaries.length === 0) {
+      void this.refreshFleet();
     } else {
-      this.summaryHost.classList.add("hidden");
-      this.disksHost.classList.add("hidden");
-      this.componentsHost.classList.add("hidden");
-      if (this.fleetSummaries.length === 0) {
-        void this.refreshFleet();
-      } else {
-        this.renderFleetOrNode();
-      }
+      this.renderFleetOrNode();
     }
   }
 
@@ -552,23 +550,6 @@ class MonitorApp {
     } catch {
       // History is an enhancement; the live series still renders without it.
     }
-  }
-
-  private async loadFallbackData(): Promise<void> {
-    if (this.fallbackFetched || this.disposed) return;
-    this.fallbackFetched = true;
-    const snapshot = this.lastGood;
-    if (!snapshot?.components) {
-      try {
-        const payload = await this.ctx.api.get<{ components?: ComponentHealth[] } | ComponentHealth[]>("/api/system/components");
-        if (this.disposed) return;
-        if (Array.isArray(payload)) this.fallbackComponents = payload;
-        else if (Array.isArray(payload?.components)) this.fallbackComponents = payload.components;
-      } catch {
-        this.fallbackComponents = [];
-      }
-    }
-    this.scheduleRender();
   }
 
   // --------------------------------------------------------------- timers
@@ -803,6 +784,7 @@ class MonitorApp {
               onClick: () => {
                 this.scope = { kind: "node", nodeId: n.nodeId };
                 this.localScopeOverride = true;
+                window.location.hash = `#/nodes/${encodeURIComponent(n.nodeId)}/monitor`;
                 this.renderScopeOptions();
                 this.renderFleetOrNode();
               },
