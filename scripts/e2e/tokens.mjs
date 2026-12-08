@@ -17,48 +17,54 @@ export async function runTokensSuite() {
     await openApp("fleet");
     await waitForNamedState(
       "fleet window rendered for token flow",
-      () => Boolean(document.querySelector(".ops-fleet-app input")),
+      () => Boolean(document.querySelector('.ops-fleet-app button')),
       { containerSelector: ".ops-fleet-app" },
+    );
+    await page.click('.ops-fleet-app button:has-text("+ Add Node")');
+    await waitForNamedState(
+      "add node drawer opened",
+      () => Boolean(document.querySelector(".ui-drawer .ops-toolbar input[type='text']")),
+      { containerSelector: ".ui-drawer" },
     );
 
     // 1. Create enrollment token for pw-node-01
-    await page.fill(".ops-fleet-app .ops-toolbar input[type='text']", "pw-node-01");
-    await page.click('.ops-fleet-app button:has-text("Create Enrollment Token")');
+    await page.fill(".ui-drawer .ops-toolbar input[type='text']", "pw-node-01");
+    await page.click('.ui-drawer button:has-text("Create Enrollment Token")');
     await waitForNamedState(
       "install command banner rendered",
-      () => Boolean(document.querySelector(".ops-fleet-app .ops-install-cmd")),
-      { containerSelector: ".ops-fleet-app" },
+      () => Boolean(document.querySelector(".ui-drawer .ops-install-cmd")),
+      { containerSelector: ".ui-drawer" },
     );
-    const tokenBoxText = await page.locator(".ops-fleet-app .ops-banner--ok").first().innerText();
+    const tokenBoxText = await page.locator(".ui-drawer .ops-banner--ok").first().innerText();
     assert.match(tokenBoxText, /expires in/i, "token expiry must be shown");
     const tokMatch = tokenBoxText.match(/enr_[0-9a-f]+/);
     assert.ok(tokMatch, "enrollment token must be displayed");
     const createdTok = tokMatch[0];
-    const installCmdText = await page.locator(".ops-fleet-app .ops-install-cmd").innerText();
+    const installCmdText = await page.locator(".ui-drawer .ops-install-cmd").innerText();
     assert.ok(installCmdText.includes(baseUrl), "install command must contain hub URL");
     assert.ok(installCmdText.includes(createdTok), "install command must contain created token");
     assert.equal(/<[A-Z_]+>/.test(installCmdText), false, "install command must have no placeholders");
-    await page.click('.ops-fleet-app button:has-text("Copy Install Command")');
+    await page.click('.ui-drawer button:has-text("Copy Install Command")');
     const clipText = await page.evaluate(() => navigator.clipboard.readText());
     assert.equal(clipText, installCmdText, "Copy Install Command must copy full install text");
     assert.equal(page.url().includes(createdTok), false, "token must never appear in page URL");
-    await page.click('.ops-fleet-app button:has-text("Dismiss")');
+    await page.click('.ui-drawer button:has-text("Dismiss")');
 
     // 2. Create token with --enable-self-update, verify Dismiss clears DOM + logs, and revoke pending token
-    await page.fill(".ops-fleet-app .ops-toolbar input[type='text']", "pw-selfup-01");
-    await page.locator('.ops-fleet-app .ops-toolbar label:has-text("Enable self-update") input[type="checkbox"]').check();
-    await page.click('.ops-fleet-app button:has-text("Create Enrollment Token")');
+    await page.fill(".ui-drawer .ops-toolbar input[type='text']", "pw-selfup-01");
+    await page.locator('.ui-drawer .ops-toolbar label:has-text("Enable self-update") input[type="checkbox"]').check();
+    await page.click('.ui-drawer button:has-text("Create Enrollment Token")');
     await waitForNamedState(
       "self-update install command rendered",
-      () => (document.querySelector(".ops-fleet-app .ops-install-cmd")?.textContent || "").includes("--enable-self-update"),
-      { containerSelector: ".ops-fleet-app" },
+      () => (document.querySelector(".ui-drawer .ops-install-cmd")?.textContent || "").includes("--enable-self-update"),
+      { containerSelector: ".ui-drawer" },
     );
-    const selfUpBanner = await page.locator(".ops-fleet-app .ops-banner--ok").first().innerText();
+    const selfUpBanner = await page.locator(".ui-drawer .ops-banner--ok").first().innerText();
     const selfUpTok = selfUpBanner.match(/enr_[0-9a-f]+/)?.[0];
     assert.ok(selfUpTok, "self-update token must be shown before Dismiss");
-    await page.click('.ops-fleet-app button:has-text("Dismiss")');
+    await page.click('.ui-drawer button:has-text("Dismiss")');
     assert.equal(
-      /enr_[0-9a-f]+/.test(await page.locator(".ops-fleet-app").innerText()),
+      /enr_[0-9a-f]+/.test(await page.locator(".ui-drawer").innerText()),
       false,
       "Enrollment token must be cleared from DOM after Dismiss",
     );
@@ -67,16 +73,17 @@ export async function runTokensSuite() {
 
     await waitForNamedState(
       "pending unused enrollment tokens list rendered",
-      () => /Pending Unused Enrollment Tokens/i.test(document.querySelector(".ops-fleet-app")?.textContent || ""),
-      { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
+      () => /Pending Unused Enrollment Tokens/i.test(document.querySelector(".ui-drawer")?.textContent || ""),
+      { containerSelector: ".ui-drawer", timeoutMs: 5000 },
     );
-    const pendingRow = page.locator('.ops-fleet-app .ops-fleet-pending-tokens .ops-item-top:has-text("pw-selfup-01")');
+    const pendingRow = page.locator('.ui-drawer .ops-fleet-pending-tokens .ops-item-top:has-text("pw-selfup-01")');
     await pendingRow.locator('button:has-text("Revoke")').click();
     await waitForNamedState(
       "revoked pending token removed from list",
-      () => !(document.querySelector(".ops-fleet-app")?.innerText || "").includes("pw-selfup-01"),
-      { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
+      () => !(document.querySelector(".ui-drawer")?.innerText || "").includes("pw-selfup-01"),
+      { containerSelector: ".ui-drawer", timeoutMs: 5000 },
     );
+    await page.click('.ui-drawer button[aria-label="Close drawer"]');
 
     // 3. Single-use enroll + reuse rejection + live add-node success state
     const pwTokFile = path.join(tmp, "pw-enr.tok");

@@ -6,6 +6,7 @@ import { runApprovalsSuite } from "./e2e/approvals.mjs";
 import { runAuditSuite } from "./e2e/audit.mjs";
 import { runControlPanelUpdatesSuite } from "./e2e/control-panel-updates.mjs";
 import { runFleetSuite } from "./e2e/fleet.mjs";
+import { runLayoutA11ySuite } from "./e2e/layout-a11y.mjs";
 import { runMonitorSuite } from "./e2e/monitor.mjs";
 import { runOpsAgentSuite } from "./e2e/ops-agent.mjs";
 import { runScopeSuite } from "./e2e/scope.mjs";
@@ -20,6 +21,7 @@ const SUITES = [
   ["audit", runAuditSuite],
   ["scope", runScopeSuite],
   ["control-panel-updates", runControlPanelUpdatesSuite],
+  ["layout-a11y", runLayoutA11ySuite],
 ];
 
 async function main() {

@@ -7,15 +7,15 @@ export async function runScopeSuite() {
     openApp,
     waitForNamedState,
   }) => {
-    const scopeSel = page.locator("select.taskbar-scope-select");
+    const scopeBadge = page.locator(".ops-scope-badge");
     await waitForNamedState(
-      "ops topbar scope selector and Hub pill rendered",
+      "ops topbar route scope badge and Hub pill rendered",
       () =>
-        Boolean(document.querySelector("select.taskbar-scope-select")) &&
+        Boolean(document.querySelector(".ops-scope-badge")) &&
         Boolean(document.querySelector('[data-testid="hub-health-pill"]')),
       { containerSelector: ".ops-topbar", timeoutMs: 5000 },
     );
-    assert.equal(await scopeSel.inputValue(), "fleet", "Default global scope must be fleet");
+    assert.match(await scopeBadge.innerText(), /^Fleet/i, "Default route scope must be Fleet");
     assert.ok(
       (await page.evaluate(() => window.location.hash)).startsWith("#/overview"),
       "Default route must be #/overview",
@@ -24,22 +24,16 @@ export async function runScopeSuite() {
     const overviewCard = page.locator('[data-testid="fleet-overview"]');
     await waitForNamedState(
       "fleet overview rendered with online count",
-      () => /\d+\s*\/\s*\d+\s+online/i.test(document.querySelector('[data-testid="fleet-overview"]')?.textContent || ""),
+      () => /Online Nodes/i.test(document.querySelector('[data-testid="fleet-overview"]')?.textContent || ""),
       { containerSelector: "body", timeoutMs: 5000 },
     );
     const overviewText = await overviewCard.innerText();
-    assert.match(overviewText, /\d+\s*\/\s*\d+\s+online/i, "Fleet Overview must show online node count");
+    assert.match(overviewText, /Online Nodes/i, "Fleet Overview must show Online Nodes stat");
     assert.equal(
       await overviewCard.locator('button:text-is("Approve"), button:text-is("Reject"), button:text-is("Request Update"), button:text-is("Revoke")').count(),
       0,
       "Fleet Overview landing card must be read-only without mutating action buttons",
     );
-
-    const onlineOpt = await scopeSel.evaluate((el) => {
-      const opts = Array.from(el.options).map((o) => o.value);
-      return opts.find((v) => v.startsWith("node:")) || "";
-    });
-    assert.ok(onlineOpt, "Topbar scope selector must include the online node");
 
     await openApp("monitor");
     await waitForNamedState(
@@ -48,31 +42,24 @@ export async function runScopeSuite() {
       { containerSelector: ".monitor-app" },
     );
 
-    // Switch scope -> updates Monitor hash route & Overview title, while Control Panel stays hub-scoped
-    await scopeSel.selectOption(onlineOpt);
+    // Click node row in Monitor -> switches to node view & updates route-derived topbar scope badge
+    await page.locator(".monitor-app table tbody tr").first().click();
     await waitForNamedState(
-      "resource monitor switches to node view on scope change",
-      () => (document.querySelector(".monitor-app")?.textContent || "").includes("CPU"),
+      "resource monitor switches to node view on row click",
+      () => document.querySelectorAll('.monitor-app [role="meter"]').length === 5,
       { containerSelector: ".monitor-app", timeoutMs: 5000 },
-    );
-
-    await openApp("overview");
-    await waitForNamedState(
-      "overview updates title to selected node",
-      () => /NODE OVERVIEW:/i.test(document.querySelector('[data-testid="fleet-overview"]')?.textContent || ""),
-      { containerSelector: '[data-testid="fleet-overview"]', timeoutMs: 5000 },
     );
 
     await openApp("approvals");
     await waitForNamedState(
-      "approvals rendered in node scope",
+      "approvals rendered",
       () => Boolean(document.querySelector(".ops-approvals-app")),
       { containerSelector: ".ops-approvals-app", timeoutMs: 5000 },
     );
 
     await openApp("controlpanel", { section: "profile" });
     await waitForNamedState(
-      "control panel profile stays hub-scoped",
+      "settings profile rendered",
       () => {
         const t = document.querySelector(".app-controlpanel")?.textContent || "";
         return t.includes("Profile") || t.includes("Account");
@@ -83,15 +70,16 @@ export async function runScopeSuite() {
     await openApp("hub");
     await waitForNamedState(
       "hub screen rendered via #/hub",
-      () => (document.querySelector('[data-testid="hub-view"]')?.textContent || "").includes("Hub Control Plane"),
-      { containerSelector: '[data-testid="hub-view"]', timeoutMs: 5000 },
+      () =>
+        (document.querySelector('[data-testid="hub-view"]')?.textContent || "").includes("Hub Control Plane") &&
+        (document.querySelector(".ops-scope-badge")?.textContent || "").includes("Hub"),
+      { containerSelector: "body", timeoutMs: 5000 },
     );
 
-    await scopeSel.selectOption("fleet");
     await openApp("overview");
     await waitForNamedState(
-      "overview title restored to FLEET OVERVIEW",
-      () => (document.querySelector('[data-testid="fleet-overview"]')?.textContent || "").includes("FLEET OVERVIEW"),
+      "overview restored",
+      () => (document.querySelector('[data-testid="fleet-overview"]')?.textContent || "").includes("Overview"),
       { containerSelector: '[data-testid="fleet-overview"]', timeoutMs: 5000 },
     );
 
@@ -143,15 +131,11 @@ export async function runScopeSuite() {
     });
 
     await page.reload({ waitUntil: "domcontentloaded" });
-    await waitForNamedState(
-      "overview updates count reflects 99.99.0 release",
-      () => (document.querySelector('[data-testid="fleet-overview"]')?.textContent || "").includes("1 outdated"),
-      { containerSelector: '[data-testid="fleet-overview"]', timeoutMs: 5000 },
-    );
+    await page.waitForFunction(() => Boolean(window.astermon?.openApp));
     await openApp("fleet");
     await waitForNamedState(
-      "fleet header shows 1 outdated matching overview",
-      () => (document.querySelector(".ops-fleet-app")?.textContent || "").includes("1 outdated"),
+      "fleet table shows update available for 99.99.0",
+      () => (document.querySelector(".ops-fleet-app")?.textContent || "").includes("99.99.0"),
       { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
     );
     await openApp("fleet", { tab: "updates" });

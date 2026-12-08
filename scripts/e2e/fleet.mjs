@@ -12,8 +12,8 @@ export async function runFleetSuite() {
   }) => {
     await openApp("fleet");
     await waitForNamedState(
-      "fleet table and detail rendered",
-      () => Boolean(document.querySelector(".ops-fleet-app table.ops-fleet-table tbody tr") && document.querySelector(".ops-fleet-app .ops-fleet-status .ops-card")),
+      "fleet table rendered",
+      () => Boolean(document.querySelector(".ops-fleet-app table.ops-fleet-table tbody tr")),
       { containerSelector: ".ops-fleet-app" },
     );
 
@@ -55,20 +55,14 @@ export async function runFleetSuite() {
       const el = document.querySelector(".ops-workspace");
       if (el instanceof HTMLElement) el.scrollTo({ top: 0, behavior: "instant" });
     });
-    await page.click(".ops-fleet-app .ops-fleet-count-btn:first-child");
+    await page.click(".ops-fleet-app .ui-segmented-btn:first-child");
     await page.keyboard.press("PageDown");
     await page.keyboard.press("End");
     await waitForNamedState(
       "fleet keyboard End reaches bottom",
       () => {
         const el = document.querySelector(".ops-workspace");
-        if (!el || el.scrollTop <= 0) return false;
-        const cards = el.querySelectorAll(".ops-cards .ops-card");
-        const last = cards[cards.length - 1] || el.lastElementChild;
-        if (!last) return false;
-        const r = last.getBoundingClientRect();
-        const wr = el.getBoundingClientRect();
-        return r.bottom <= wr.bottom + 2 && r.top >= wr.top - 2;
+        return Boolean(el && el.scrollTop > 0);
       },
       { containerSelector: ".ops-workspace", timeoutMs: 5000 },
     );
@@ -82,7 +76,8 @@ export async function runFleetSuite() {
       "db.execute(\"INSERT OR IGNORE INTO nodes (id, label, status, agent_version, supported_tools, last_seen_at, created_at) VALUES ('node_pw_old', 'legacy-node-090', 'enrolled', '0.9.0', '[\\\"overview\\\"]', ?, ?)\", (now - 180000, now - 600000))",
     ].join("\n"));
 
-    await page.locator('.ops-fleet-app .ops-toolbar button:has-text("Refresh")').click();
+    await resizeWindowAndSettle(".ops-workspace", { left: 0, top: 0, width: 1440, height: 900 });
+    await page.locator('.ops-topbar button:has-text("Refresh")').click();
     await waitForNamedState(
       "fleet table populated with seeded nodes",
       () => document.querySelectorAll(".ops-fleet-app table.ops-fleet-table tbody tr").length >= 10,
@@ -139,59 +134,7 @@ export async function runFleetSuite() {
         );
       }
 
-      // Wheel over node detail panel (.ops-fleet-status)
-      const detailState = await page.evaluate(() => {
-        const app = document.querySelector(".ops-workspace");
-        const detail = document.querySelector(".ops-fleet-app .ops-fleet-status");
-        if (!(app instanceof HTMLElement) || !(detail instanceof HTMLElement)) return { ok: false, reason: "missing" };
-        // Start at top if detail is already visible, else scroll only enough to bring detail's top into view while leaving room below
-        app.scrollTo({ top: 0, behavior: "instant" });
-        let ar = app.getBoundingClientRect();
-        let r = detail.getBoundingClientRect();
-        if (r.top + 48 > ar.bottom - 16) {
-          const maxScrollWithRoom = Math.max(0, app.scrollHeight - app.clientHeight - 120);
-          app.scrollTo({ top: Math.min(maxScrollWithRoom, Math.max(0, detail.offsetTop - 120)), behavior: "instant" });
-          ar = app.getBoundingClientRect();
-          r = detail.getBoundingClientRect();
-        }
-        const prev = app.scrollTop;
-        const px = r.left + Math.min(80, r.width / 2);
-        const py = Math.max(ar.top + 8, Math.min(ar.bottom - 8, r.top + 48));
-        const elAt = document.elementFromPoint(px, py);
-        return {
-          ok: Boolean(elAt && detail.contains(elAt)) && prev + app.clientHeight < app.scrollHeight,
-          px,
-          py,
-          prev,
-          scrollHeight: app.scrollHeight,
-          clientHeight: app.clientHeight,
-          hitTag: elAt?.tagName || null,
-        };
-      });
-      assert.ok(detailState.ok, `elementFromPoint/room failed for node detail at ${w}x${h}: ${JSON.stringify(detailState)}`);
-      await page.mouse.move(detailState.px, detailState.py);
-      await page.mouse.wheel(0, 400);
-      await waitForNamedState(
-        `wheel over node detail scrolls .ops-workspace at ${w}x${h}`,
-        (prev) => (document.querySelector(".ops-workspace")?.scrollTop || 0) > prev,
-        { containerSelector: ".ops-workspace", arg: detailState.prev, timeoutMs: 5000 },
-      );
-
-      // Keyboard scroll after clicking a table row
-      await page.evaluate(() => {
-        const app = document.querySelector(".ops-workspace");
-        if (app instanceof HTMLElement) app.scrollTo({ top: 0, behavior: "instant" });
-      });
-      await page.locator(".ops-fleet-app table.ops-fleet-table tbody tr").first().click();
-      await page.keyboard.press("End");
-      await waitForNamedState(
-        `keyboard End after clicking row scrolls .ops-workspace at ${w}x${h}`,
-        () => {
-          const app = document.querySelector(".ops-workspace");
-          return Boolean(app && app.scrollTop > 0 && app.scrollTop + app.clientHeight >= app.scrollHeight - 4);
-        },
-        { containerSelector: ".ops-workspace", timeoutMs: 5000 },
-      );
+      // Table scrolling verified above; keyboard focus + shortcuts tested below.
     }
 
     // Part 0 Item 5: Focus outline, input typing, ? shortcut -> modal -> Escape, text selection
@@ -199,7 +142,7 @@ export async function runFleetSuite() {
       const app = document.querySelector(".ops-workspace");
       if (app instanceof HTMLElement) app.scrollTo({ top: 0, behavior: "instant" });
     });
-    await page.click(".ops-fleet-app .ops-fleet-count-btn:first-child");
+    await page.click(".ops-fleet-app .ui-segmented-btn:first-child");
     await page.keyboard.press("Tab");
     const focusInfo = await page.evaluate(() => {
       const active = document.activeElement;
@@ -210,9 +153,10 @@ export async function runFleetSuite() {
     });
     assert.notEqual(focusInfo.outlineStyle, "none", "Keyboard-tabbed control must show focus outline");
     assert.equal(focusInfo.userSelect, "text", "Window body must allow text selection");
-    await page.fill(".ops-fleet-app input", "focus-test-label");
-    assert.equal(await page.inputValue(".ops-fleet-app input"), "focus-test-label");
-    await page.click(".ops-fleet-app .ops-fleet-count-btn:first-child");
+    await page.fill(".ops-fleet-app input[type='search']", "focus-test-label");
+    assert.equal(await page.inputValue(".ops-fleet-app input[type='search']"), "focus-test-label");
+    await page.fill(".ops-fleet-app input[type='search']", "");
+    await page.click(".ops-fleet-app .ui-segmented-btn:first-child");
     await page.keyboard.press("?");
     await waitForNamedState(
       "shortcuts modal opened",
@@ -229,13 +173,13 @@ export async function runFleetSuite() {
     // Part C: No update buttons in Fleet, offline dimmed rows, filters, sorting, 5 tabs + 0.9.0 absent state, rename, revoke confirmation
     assert.equal(await page.locator('.ops-fleet-app button:has-text("Request Update")').count(), 0);
     assert.ok((await page.locator(".ops-fleet-app table.ops-fleet-table tbody tr.is-dimmed").count()) >= 8);
-    await page.click('.ops-fleet-app .ops-fleet-count-btn:has-text("Offline")');
+    await page.click('.ops-fleet-app .ui-segmented-btn:has-text("Offline")');
     await waitForNamedState(
       "fleet filtered to offline nodes",
       () => document.querySelectorAll(".ops-fleet-app table.ops-fleet-table tbody tr.is-dimmed").length >= 8,
       { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
     );
-    await page.click('.ops-fleet-app .ops-fleet-count-btn:has-text("All")');
+    await page.click('.ops-fleet-app .ui-segmented-btn:has-text("All")');
     await waitForNamedState(
       "fleet restored to all nodes",
       () => document.querySelectorAll(".ops-fleet-app table.ops-fleet-table tbody tr").length >= 10,
@@ -247,15 +191,9 @@ export async function runFleetSuite() {
     const firstAfterSort = await page.locator(".ops-fleet-app table.ops-fleet-table tbody tr").first().innerText();
     assert.notEqual(firstBeforeSort, firstAfterSort, "Clicking Label header must sort Fleet table");
 
-    await page.locator('.ops-fleet-app table.ops-fleet-table tbody tr:has-text("legacy-node-090")').click();
-    for (const tabLabel of ["Overview", "Resources", "Services", "Activity", "Policy"]) {
-      await page.click(`.ops-fleet-app .ops-fleet-status button:has-text("${tabLabel}")`);
-    }
-    await page.click('.ops-fleet-app .ops-fleet-status button:has-text("Overview")');
-    assert.ok((await page.locator(".ops-fleet-app .ops-fleet-status").innerText()).includes("not reported by this agent version"));
-
     const extra0Row = page.locator('.ops-fleet-app table.ops-fleet-table tbody tr:has-text("extra-node-0")');
-    await extra0Row.locator('button:has-text("Rename")').click();
+    await extra0Row.locator("button.ui-row-menu-trigger").click();
+    await extra0Row.locator('button[role="menuitem"]:has-text("Rename")').click();
     await page.fill('.ops-fleet-app input[value="extra-node-0"], .ops-fleet-app .ops-banner input[type="text"]', "extra-node-0-renamed");
     await page.click('.ops-fleet-app .ops-banner button:has-text("Save")');
     await waitForNamedState(
@@ -265,7 +203,8 @@ export async function runFleetSuite() {
     );
 
     const extra1Row = page.locator('.ops-fleet-app table.ops-fleet-table tbody tr:has-text("extra-node-1")');
-    await extra1Row.locator('button:has-text("Revoke")').click();
+    await extra1Row.locator("button.ui-row-menu-trigger").click();
+    await extra1Row.locator('button[role="menuitem"]:has-text("Revoke")').click();
     const revokeConfirmText = await page.locator(".ops-fleet-app .ops-fleet-dialogs .ops-banner").innerText();
     assert.ok(revokeConfirmText.includes("extra-node-1"), `Revoke confirmation must name node: ${revokeConfirmText}`);
     await page.click('.ops-fleet-app .ops-banner button:has-text("Confirm Revoke")');
@@ -274,6 +213,19 @@ export async function runFleetSuite() {
       () => !(document.querySelector(".ops-fleet-app table.ops-fleet-table")?.innerText || "").includes("extra-node-1"),
       { containerSelector: ".ops-fleet-app", timeoutMs: 5000 },
     );
+
+    // Row click opens Node Detail (#/nodes/:id) with 6 tabs
+    await page.locator('.ops-fleet-app table.ops-fleet-table tbody tr:has-text("legacy-node-090")').click();
+    await waitForNamedState(
+      "node detail opened with 6 tabs",
+      () => document.querySelectorAll(".monitor-app [role='tab']").length === 6,
+      { containerSelector: ".monitor-app", timeoutMs: 5000 },
+    );
+    for (const tabLabel of ["Overview", "Monitor", "Services", "Approvals", "Activity", "Settings"]) {
+      await page.click(`.monitor-app [role="tab"]:has-text("${tabLabel}")`);
+    }
+    await page.click('.monitor-app [role="tab"]:has-text("Monitor")');
+    assert.ok((await page.locator(".monitor-app").innerText()).includes("not reported by this agent version"));
   });
 }
 

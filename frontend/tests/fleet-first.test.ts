@@ -103,7 +103,7 @@ test("fleet filtering, sorting, counts, and fullestMountLabel work accurately", 
   const a = makeNode({ nodeId: "n1", label: "alpha", cpuPercent: 10, status: "online", updateAvailable: false, failedServiceCount: 0 });
   const b = makeNode({ nodeId: "n2", label: "beta", cpuPercent: 80, status: "offline", updateAvailable: true, failedServiceCount: 3, mounts: [{ mount: "/", usedBytes: null, totalBytes: null, usedPercent: 20 }, { mount: "/var", usedBytes: null, totalBytes: null, usedPercent: 91 }] });
   const counts = computeFleetCounts([a, b]);
-  assert.deepEqual(counts, { online: 1, offline: 1, stale: 0, outdated: 1, failed: 1 });
+  assert.deepEqual(counts, { online: 1, attention: 1, offline: 1, stale: 0, outdated: 1, failed: 1 });
   assert.equal(filterAndSortFleet([a, b], { filter: "failed", search: "", sortBy: "label", sortDir: "asc" }).length, 1);
   assert.equal(filterAndSortFleet([a, b], { filter: "all", search: "n2", sortBy: "label", sortDir: "asc" })[0]?.nodeId, "n2");
   assert.equal(filterAndSortFleet([a, b], { filter: "all", search: "", sortBy: "cpu", sortDir: "desc" })[0]?.nodeId, "n2");

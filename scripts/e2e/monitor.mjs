@@ -20,13 +20,13 @@ export async function runMonitorSuite() {
       { containerSelector: ".monitor-app" },
     );
 
-    // Switch to online node
-    const onlineOpt = await page.locator("select.taskbar-scope-select").evaluate((el) => {
+    // Switch to online node via Monitor scope selector
+    const onlineOpt = await page.locator(".monitor-app select.mon-scope-select").evaluate((el) => {
       const opts = Array.from(el.options).map((o) => o.value);
       return opts.find((v) => v.startsWith("node:") && !v.includes("old")) || "";
     });
-    assert.ok(onlineOpt, "Taskbar scope selector must include online node");
-    await page.locator("select.taskbar-scope-select").selectOption(onlineOpt);
+    assert.ok(onlineOpt, "Monitor scope selector must include online node");
+    await page.locator(".monitor-app select.mon-scope-select").selectOption(onlineOpt);
     await waitForNamedState(
       "resource monitor switched to node radial gauges",
       () => document.querySelectorAll('.monitor-app [role="meter"]').length === 5,
