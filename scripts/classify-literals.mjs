@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const ROOT = "/home/willtanoe/Documents/project/astermon";
+// Repo root, derived from this script's location so it works from any checkout.
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const SRC = path.join(ROOT, "frontend/src");
 const TOKENS = path.join(SRC, "styles/tokens.css");
 const EXT = new Set([".css", ".ts"]);

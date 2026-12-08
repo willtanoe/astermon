@@ -483,4 +483,3 @@ component count rises above 524 (recorded at HEAD `d936d30` plus the
 ### frontend/src/core/wallpaper-crop.ts (1)
 
 - `frontend/src/core/wallpaper-crop.ts:77`
-
