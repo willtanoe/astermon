@@ -102,10 +102,14 @@ in `DEVIATIONS.md`:
 
 * Colour token migration for the shell and app CSS is **NOT DONE** in this
   release. `scripts/lint-tokens.mjs` finds 653 colour literals outside
-  `tokens.css` across 11 files. The literals are documented in
-  `docs/reports/REPORT-0.16.1.md` and are not wired to CI. The 0.16.1 visual
-  gate passes on the rendered result, so contrast and theme parity hold, but the
-  literals are a single-source-of-truth debt that a later release must pay down.
+  `tokens.css` across 11 files. 129 of those are token definitions (palette
+  sources in `theme.css` and `base.css`) and 524 are component literals. The
+  complete file:line inventory and classification is in
+  `docs/reports/ux/COLOR-LITERALS-0.16.1.md`. A CI ratchet in
+  `scripts/check-colour-ratchet.mjs` now fails the build if the component count
+  rises above 524. The 0.16.1 visual gate passes on the rendered result, so
+  contrast and theme parity hold, but the component literals are a
+  single-source-of-truth debt that a later release must pay down.
 
 ## Reproduction
 

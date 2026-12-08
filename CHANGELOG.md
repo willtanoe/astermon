@@ -9,6 +9,38 @@ this file by `scripts/changelog-section.sh`.
 
 ## [Unreleased]
 
+### Changed
+
+- **Node 24 is the CI and toolchain Node (`ci.yml`, `screenshots.yml`, `release.yml`, `.nvmrc`, `frontend/package.json`).**
+  All workflow `setup-node` pins moved from 22 to 24 to match the already-upgraded
+  action runtimes. `release.yml` cannot be exercised before a tag, so the pin
+  there is verified only by workflow-pin lint, not by a live run.
+
+### Added
+
+- **Security settings and enrollment-token audit events (`src/api/system.rs`, `src/api/ops.rs`).**
+  Saving hardening settings now writes a `security.settings_update` row whose
+  detail records only the count of allowlist entries and the numeric thresholds,
+  never the CIDRs. Creating an enrollment token writes `enrollment_token.created`
+  with only the token id and label, never the `enr_` bearer secret. Both are
+  asserted by negative tests so the audit trail cannot become a copy of the
+  policy or a credential leak.
+- **Colour-literal ratchet (`scripts/check-colour-ratchet.mjs`, `scripts/classify-literals.mjs`).**
+  CI fails if the count of component colour literals outside `tokens.css` rises
+  above 524. The 129 token definitions in `theme.css` and `base.css` are palette
+  sources and are excluded. The full file:line inventory is
+  [COLOR-LITERALS-0.16.1.md](docs/reports/ux/COLOR-LITERALS-0.16.1.md).
+
+### Fixed
+
+- **Seeded E2E node now comes online (`scripts/e2e/seed-hub.mjs`).**
+  The visual-sanity and browser E2E seeder ran `astermon-node run` without
+  `--policy`, so the CLI defaulted to `/etc/astermon-node/policy.toml`, a path
+  only the system installer creates. The node exited before connecting
+  ("policy load failed") and the seed aborted with "live node must come online"
+  on any machine without that file. The seeder now writes a fail-closed policy
+  into the node state dir and passes `--policy`, matching `install.sh`.
+
 ### Planned
 
 - Project-key release signatures (minisign/cosign) in addition to the keyless

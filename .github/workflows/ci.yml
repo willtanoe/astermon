@@ -117,6 +117,8 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Colour-literal ratchet (count must not increase)
+        run: node scripts/check-colour-ratchet.mjs
 
       - name: Frontend unit tests
         working-directory: frontend
