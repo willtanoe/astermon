@@ -20,6 +20,32 @@ this file by `scripts/changelog-section.sh`.
 - Static musl builds are **not** planned for 0.1.x (see
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
+## [0.15.0] - 2026-12-08
+
+### Added
+
+- **Radial gauges in node Resource Monitor (`frontend/src/ui/radial-gauge.ts`, `frontend/src/apps/monitor/index.ts`).**
+  Replaced flat text summary cards for CPU, Memory, Swap, Disk, and Load on
+  individual node views (`#/nodes/:id/monitor`) with pure-SVG 240-degree radial
+  gauges (`role="meter"`, `aria-valuemin`, `aria-valuemax`, `aria-valuenow`,
+  `aria-valuetext`, `aria-label`), threshold ticks, status word badges (`OK`,
+  `Warning`, `Critical`, `Unknown`, `Stale`, `Offline`), and responsive mobile
+  layout (`390px` zero horizontal overflow).
+- **Single-source attention thresholds endpoint (`GET /api/ops/fleet/summaries`).**
+  Included `thresholds` (`AttentionThresholds::public()`) in fleet summary
+  responses so frontend radial gauges and backend attention rules read from the
+  same source of truth.
+
+### Fixed
+
+- **Small-partition and boot mount disk attention (`src/ops/attention.rs`, `src/ops/fleet_status.rs`).**
+  Restricted the `< 2 GiB` absolute free-space warning floor to non-boot mounts
+  with total capacity `>= 20 GiB` (`DISK_WARN_MIN_TOTAL_BYTES_FOR_FREE_FLOOR`),
+  eliminating false-positive warnings on `/boot`, `/boot/efi`, and small
+  partitions while preserving the 80% warning and 90% critical percentage rules
+  on all mounts. Preferred non-boot mounts on `used_percent` ties when
+  selecting `worst_mount`.
+
 ## [0.14.0] - 2026-12-08
 
 ### Changed
