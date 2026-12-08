@@ -170,11 +170,13 @@ async function main() {
 
     await openApp("fleet");
     await page.waitForSelector(".ops-fleet-app", { timeout: 10000 });
-    await page.fill(".ops-fleet-app input", "web-02");
-    await page.click('.ops-fleet-app button:has-text("Create Enrollment Token")');
-    await page.waitForSelector(".ops-fleet-app .ops-install-cmd", { timeout: 10000 });
+    await page.click('.ops-fleet-app button:has-text("+ Add Node")');
+    await page.waitForSelector(".ui-drawer input", { timeout: 10000 });
+    await page.fill(".ui-drawer input", "web-02");
+    await page.click('.ui-drawer button:has-text("Create Enrollment Token")');
+    await page.waitForSelector(".ui-drawer .ops-install-cmd", { timeout: 10000 });
     await page.evaluate(() => {
-      const el = document.querySelector(".ops-fleet-app .ops-banner");
+      const el = document.querySelector(".ui-drawer .ops-banner");
       if (!el) return;
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       let node;
@@ -190,7 +192,7 @@ async function main() {
     await openApp("audit");
     await page.waitForSelector(".ops-audit-app", { timeout: 10000 });
     await page.click('.ops-audit-app button:has-text("Verify Chain")');
-    await page.waitForSelector(".ops-audit-app .ops-banner", { timeout: 10000 });
+    await page.locator(".ops-audit-app").getByText("Hash-chain verified").waitFor({ timeout: 10000 });
     await page.waitForTimeout(200);
     await shot("ops-audit.png");
 
