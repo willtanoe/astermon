@@ -1,4 +1,4 @@
-# Astermon 0.16.0 Layout Specification
+# Astermon 0.16.1 Layout Specification
 
 ## 1. Entities and Vocabulary
 
@@ -13,12 +13,32 @@ All navigation labels, headers, and copy use three distinct entity words:
 Tokens are defined in `frontend/src/styles/tokens.css` (no external fonts, CDNs, or remote assets):
 
 * **Spacing scale (4 px base):** `--space-1` (4 px), `--space-2` (8 px), `--space-3` (12 px), `--space-4` (16 px), `--space-5` (20 px), `--space-6` (24 px), `--space-8` (32 px).
-* **Type scale:** `--font-sans` (`system-ui`, `-apple-system`, `BlinkMacSystemFont`, `"Segoe UI"`, `Roboto`, `sans-serif`), `--font-mono`, `--font-size` (13 px), `--font-size-sm` (12 px), `--font-size-xs` (11 px). Page titles `18 px` (600), section titles `14 px` (600), stat values `22 px` (700, `tabular-nums`).
+* **Type scale:** `--font-sans` (`system-ui`, `-apple-system`, `BlinkMacSystemFont`, `"Segoe UI"`, `Roboto`, `sans-serif`), `--font-mono`, `--font-size` (14 px), `--font-size-sm` (13 px), `--font-size-xs` (12 px). Page titles `18 px` (600), section titles `14 px` (600), stat values `22 px` (700, `tabular-nums`). The floor is 12 px: no text is smaller in either theme.
 * **Grid:**
   * Shell: 3-region layout (`48 px` top utility bar, collapsible left navigation rail, scrollable `#ops-main` workspace max-width `1360 px`).
   * Stat tiles: `repeat(auto-fit, minmax(175px, 1fr))` with `--space-3` gap.
   * Radial gauges: `repeat(auto-fit, minmax(175px, 1fr))` on desktop, `2` columns (`minmax(0, 1fr)`) at `<= 480 px`.
   * Card grids (Hub, Overview): `repeat(auto-fit, minmax(260px, 1fr))`.
+
+## 2a. Proportion and Inset Rules
+
+These rules are checked by `scripts/e2e/visual-sanity.mjs` at 390, 768, 1024 and 1440 px in both themes. They are never relaxed to make a run pass; the CSS or markup is fixed instead.
+
+* **Text inset:** text keeps at least 8 px to every clipped edge of its container. Panels, table cells and buttons use an 8 px inset on all sides.
+* **Inline gap:** inline text pieces (badge, icon and label) stay at least 4 px apart.
+* **Line-height:** wrapped text uses `line-height` of at least 1.4. Stat values are set to 1.4 so a wrapped value does not crowd the line above.
+* **Card rows:** cards in one row share a height (`align-items: stretch`), so a taller tile does not leave a ragged row.
+* **Control height:** `--control-h` is 36 px and `--control-h-sm` is 36 px; on mobile every control is at least 44 px.
+* **Truncation:** a cell that must stay one line uses `text-overflow: ellipsis` and a `max-width` (`220px` for `.ops-truncate`). Text never clips without an ellipsis.
+* **Documented deviations:** indicator dots and icons under 32 px use the 4 px inset (decorative marks, not text); inline prose links are exempt from the 44 px touch target (WCAG 2.5.8). Both are recorded in `DEVIATIONS.md`.
+
+## 2b. Colour Tokens and Theme Parity
+
+* Colour lives in `frontend/src/styles/theme.css` and `tokens.css`. Both themes define every semantic token; there is no token that only one theme defines.
+* Status foreground tokens, per theme: `--ok-fg` (light `#1c7a42`, dark `#5cd692`), `--warning-fg` (light `#7a5300`, dark `#f0c46a`), `--danger-fg` (light `#b02f2f`, dark `#f08a8a`). Each reaches at least 4.5:1 on its badge background.
+* Accent: `--accent` and `--accent-fg` have defaults for both themes, so a fresh profile never renders an unstyled accent.
+* Theme parity is verified by toggling `data-theme` on the same DOM (no reload) and comparing geometry, DOM and accessible names between light and dark. Accessible names are normalised so live telemetry digits do not look like a change.
+* Colour literal debt: 653 literals outside `tokens.css` remain in 11 files (`node scripts/lint-tokens.mjs`). They are tracked in `AUDIT-0.16.1.md` and are not yet wired to CI.
 
 ## 3. Breakpoints
 

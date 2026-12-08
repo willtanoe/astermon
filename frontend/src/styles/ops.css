@@ -493,6 +493,27 @@
   font-weight: 600;
 }
 
+.ops-agent-capabilities {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--font-size-sm);
+  color: var(--text-dim);
+  max-width: 100%;
+}
+
+.ops-agent-capabilities li {
+  line-height: 1.4;
+}
+
+.ops-agent-capabilities strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .ops-prompt-chips {
   display: flex;
   flex-wrap: wrap;

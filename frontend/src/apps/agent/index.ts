@@ -1111,6 +1111,22 @@ export class OpsAgentView {
     const wrap = h("div", { class: "ops-agent-empty" });
     wrap.append(
       h("h3", { class: "ops-agent-empty-title" }, "Ops Agent"),
+      h(
+        "ul",
+        { class: "ops-agent-capabilities" },
+        h(
+          "li",
+          { class: "ops-agent-can" },
+          h("strong", {}, "Can do:"),
+          " read-only inspection on nodes in scope.",
+        ),
+        h(
+          "li",
+          { class: "ops-agent-cannot" },
+          h("strong", {}, "Cannot do:"),
+          " mutate, bypass node policy, or approve its own actions.",
+        ),
+      ),
       h("p", { class: "ops-muted" }, "Select a node scope above and ask a question or pick a quick check:"),
     );
     const grid = h("div", { class: "ops-prompt-chips" });
