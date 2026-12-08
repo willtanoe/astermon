@@ -2,7 +2,7 @@
 
 use axum::{
     extract::{Query, State},
-    http::{header, HeaderMap, HeaderValue},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
     Json, Router,
@@ -10,8 +10,6 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::Row;
-use std::sync::OnceLock;
-use tokio::sync::Mutex;
 
 use crate::{
     auth::{self, AdminUser, AuthUser, ClientIp},
@@ -394,60 +392,202 @@ struct UpdatesQuery {
     #[serde(default)]
     refresh: Option<u8>,
     #[serde(default)]
+    force: Option<u8>,
+    #[serde(default)]
     check: Option<u8>,
 }
 
-type UpdateCache = Mutex<Option<(i64, Result<crate::update::Release, String>)>>;
-static UPDATE_CACHE: OnceLock<UpdateCache> = OnceLock::new();
+const HUB_RELEASE_CACHE_TTL_MS: i64 = 6 * 60 * 60 * 1000;
+const HUB_RELEASE_MANUAL_COOLDOWN_MS: i64 = 60 * 1000;
+const HUB_RELEASE_BACKOFF_BASE_MS: i64 = 5 * 60 * 1000;
 
-async fn system_updates(_user: AuthUser, Query(q): Query<UpdatesQuery>) -> AppResult<Json<Value>> {
-    let should_check = q.check.unwrap_or(1) != 0;
-    let force_refresh = q.refresh.unwrap_or(0) != 0;
-    let now = db::now_ms();
-    let mut latest: Option<crate::update::Release> = None;
-    let mut check_error: Option<String> = None;
+#[derive(Debug, Clone, Default)]
+struct HubReleaseCacheRow {
+    latest_version: Option<String>,
+    release_url: Option<String>,
+    last_successful_check_at: Option<i64>,
+    last_attempt_at: Option<i64>,
+    last_error: Option<String>,
+    consecutive_failures: i64,
+    next_allowed_at: Option<i64>,
+}
 
-    if should_check {
-        let cache = UPDATE_CACHE.get_or_init(|| Mutex::new(None));
-        let cached = if !force_refresh {
-            let guard = cache.lock().await;
-            guard
-                .as_ref()
-                .filter(|(ts, _)| now.saturating_sub(*ts) < 15 * 60 * 1000)
-                .map(|(_, r)| r.clone())
-        } else {
-            None
-        };
-        let res = match cached {
-            Some(r) => r,
-            None => {
-                let r = tokio::task::spawn_blocking(crate::update::latest_release_blocking)
-                    .await
-                    .unwrap_or_else(|e| Err(e.to_string()));
-                let mut guard = cache.lock().await;
-                *guard = Some((now, r.clone()));
-                r
+fn release_backoff_ms(consecutive_failures: i64) -> i64 {
+    let exp = consecutive_failures.saturating_sub(1).clamp(0, 10) as u32;
+    HUB_RELEASE_BACKOFF_BASE_MS
+        .saturating_mul(1_i64.checked_shl(exp).unwrap_or(i64::MAX))
+        .min(HUB_RELEASE_CACHE_TTL_MS)
+}
+
+async fn load_hub_release_cache(db: &sqlx::SqlitePool) -> HubReleaseCacheRow {
+    let row = sqlx::query(
+        "SELECT latest_version, release_url, last_successful_check_at, last_attempt_at, last_error, consecutive_failures, next_allowed_at FROM hub_release_cache WHERE id = 1",
+    )
+    .fetch_optional(db)
+    .await
+    .ok()
+    .flatten();
+
+    match row {
+        Some(r) => HubReleaseCacheRow {
+            latest_version: r.try_get("latest_version").ok().flatten(),
+            release_url: r.try_get("release_url").ok().flatten(),
+            last_successful_check_at: r.try_get("last_successful_check_at").ok().flatten(),
+            last_attempt_at: r.try_get("last_attempt_at").ok().flatten(),
+            last_error: r.try_get("last_error").ok().flatten(),
+            consecutive_failures: r.try_get("consecutive_failures").unwrap_or(0),
+            next_allowed_at: r.try_get("next_allowed_at").ok().flatten(),
+        },
+        None => HubReleaseCacheRow::default(),
+    }
+}
+
+async fn save_hub_release_cache(db: &sqlx::SqlitePool, row: &HubReleaseCacheRow) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO hub_release_cache (id, latest_version, release_url, last_successful_check_at, last_attempt_at, last_error, consecutive_failures, next_allowed_at)
+         VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           latest_version = excluded.latest_version,
+           release_url = excluded.release_url,
+           last_successful_check_at = excluded.last_successful_check_at,
+           last_attempt_at = excluded.last_attempt_at,
+           last_error = excluded.last_error,
+           consecutive_failures = excluded.consecutive_failures,
+           next_allowed_at = excluded.next_allowed_at",
+    )
+    .bind(&row.latest_version)
+    .bind(&row.release_url)
+    .bind(row.last_successful_check_at)
+    .bind(row.last_attempt_at)
+    .bind(&row.last_error)
+    .bind(row.consecutive_failures)
+    .bind(row.next_allowed_at)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+fn build_updates_payload(row: &HubReleaseCacheRow, current_version: &str) -> Value {
+    let update_available = row
+        .latest_version
+        .as_deref()
+        .map(|v| crate::update::is_newer(v, current_version))
+        .unwrap_or(false);
+
+    let status = if row.last_error.is_some() {
+        "check_failed"
+    } else if row.latest_version.is_none() {
+        "never_checked"
+    } else if update_available {
+        "update_available"
+    } else {
+        "up_to_date"
+    };
+
+    let latest = row.latest_version.as_ref().map(|v| {
+        json!({
+            "version": v,
+            "tag": format!("v{v}"),
+            "url": row.release_url.clone().unwrap_or_else(|| format!("https://github.com/willtanoe/astermon/releases/tag/v{v}")),
+        })
+    });
+
+    json!({
+        "currentVersion": current_version,
+        "commit": crate::GIT_SHA,
+        "status": status,
+        "updateAvailable": update_available,
+        "latest": latest,
+        "checkError": row.last_error,
+        "lastSuccessfulCheckAt": row.last_successful_check_at,
+        "lastAttemptAt": row.last_attempt_at,
+        "nextAllowedAt": row.next_allowed_at,
+        "consecutiveFailures": row.consecutive_failures,
+        "upgradeDocs": "Download install.sh and SHA256SUMS from the release, verify checksums, run sh install.sh --dry-run, then sudo sh install.sh. Use /usr/local/bin/astermon-hub for CLI commands.",
+    })
+}
+
+async fn resolve_system_updates<F>(
+    state: &AppState,
+    q: &UpdatesQuery,
+    now: i64,
+    fetcher: F,
+) -> AppResult<Response>
+where
+    F: FnOnce() -> Result<crate::update::Release, String> + Send + 'static,
+{
+    let manual_check =
+        q.refresh.unwrap_or(0) != 0 || q.force.unwrap_or(0) != 0 || q.check == Some(1);
+    let auto_check = q.check.unwrap_or(1) != 0;
+    let mut row = load_hub_release_cache(&state.db).await;
+
+    if manual_check {
+        if let Some(last_attempt) = row.last_attempt_at {
+            let elapsed = now.saturating_sub(last_attempt);
+            if elapsed < HUB_RELEASE_MANUAL_COOLDOWN_MS {
+                let wait_secs = ((HUB_RELEASE_MANUAL_COOLDOWN_MS - elapsed + 999) / 1000).max(1);
+                let mut payload = build_updates_payload(&row, crate::VERSION);
+                payload["rateLimited"] = json!(true);
+                payload["retryAfterSecs"] = json!(wait_secs);
+                payload["error"] = json!(format!(
+                    "Manual release check is rate-limited; try again in {wait_secs}s."
+                ));
+                return Ok((
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [(header::RETRY_AFTER, wait_secs.to_string())],
+                    Json(payload),
+                )
+                    .into_response());
             }
-        };
-        match res {
-            Ok(rel) => latest = Some(rel),
-            Err(err) => check_error = Some(err),
         }
     }
 
-    let update_available = latest
-        .as_ref()
-        .map(|r| crate::update::is_newer(&r.version, crate::VERSION))
-        .unwrap_or(false);
+    let due_for_auto = auto_check
+        && state.config.release_check_enabled
+        && row.next_allowed_at.map(|t| now >= t).unwrap_or(true)
+        && row
+            .last_successful_check_at
+            .map(|ts| now.saturating_sub(ts) >= HUB_RELEASE_CACHE_TTL_MS)
+            .unwrap_or(true);
 
-    Ok(Json(json!({
-        "currentVersion": crate::VERSION,
-        "commit": crate::GIT_SHA,
-        "updateAvailable": update_available,
-        "latest": latest,
-        "checkError": check_error,
-        "upgradeDocs": "To upgrade manually, pull the latest release and run scripts/redeploy-hub.sh (or cargo build --release && systemctl restart astermon-hub). UI-triggered upgrades are disabled.",
-    })))
+    if manual_check || due_for_auto {
+        let res = tokio::task::spawn_blocking(fetcher)
+            .await
+            .unwrap_or_else(|e| Err(format!("release check task failed: {e}")));
+        row.last_attempt_at = Some(now);
+        match res {
+            Ok(rel) => {
+                row.latest_version = Some(rel.version);
+                row.release_url = Some(rel.url);
+                row.last_successful_check_at = Some(now);
+                row.last_error = None;
+                row.consecutive_failures = 0;
+                row.next_allowed_at = Some(now + HUB_RELEASE_CACHE_TTL_MS);
+            }
+            Err(err) => {
+                row.consecutive_failures = row.consecutive_failures.saturating_add(1);
+                row.last_error = Some(err);
+                row.next_allowed_at = Some(now + release_backoff_ms(row.consecutive_failures));
+            }
+        }
+        save_hub_release_cache(&state.db, &row).await?;
+    }
+
+    Ok(Json(build_updates_payload(&row, crate::VERSION)).into_response())
+}
+
+async fn system_updates(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Query(q): Query<UpdatesQuery>,
+) -> AppResult<Response> {
+    resolve_system_updates(
+        &state,
+        &q,
+        db::now_ms(),
+        crate::update::latest_release_blocking,
+    )
+    .await
 }
 
 async fn get_security(
@@ -548,4 +688,136 @@ async fn put_security(
 ) -> AppResult<Json<Value>> {
     let saved = auth::hardening::save(&state.db, body, Some(client_ip)).await?;
     Ok(Json(json!({ "settings": saved })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    fn test_config(dir: &std::path::Path) -> Config {
+        let mut cfg = Config::from_parts(None, Default::default(), |_| None).unwrap();
+        cfg.data_dir = dir.to_path_buf();
+        cfg.release_check_enabled = true;
+        cfg
+    }
+
+    async fn body_json(response: axum::response::Response) -> Value {
+        let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    fn rel(version: &str) -> crate::update::Release {
+        crate::update::Release {
+            version: version.to_string(),
+            name: format!("Astermon {version}"),
+            url: format!("https://github.com/willtanoe/astermon/releases/tag/v{version}"),
+            published_at: String::new(),
+            notes: String::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn release_check_states_cache_backoff_and_manual_rate_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = test_config(dir.path());
+        cfg.release_check_enabled = true;
+        let state = AppState::new(cfg).await.unwrap();
+
+        let t0: i64 = 1_700_000_000_000;
+        let calls = Arc::new(AtomicUsize::new(0));
+
+        // 1. check=0 on fresh DB -> never_checked
+        let q_no = UpdatesQuery {
+            refresh: None,
+            force: None,
+            check: Some(0),
+        };
+        let resp = resolve_system_updates(&state, &q_no, t0, || unreachable!())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let j = body_json(resp).await;
+        assert_eq!(j["status"], "never_checked");
+        assert!(j["lastSuccessfulCheckAt"].is_null());
+
+        // 2. Auto check -> up_to_date (same version) and cached for 6h
+        let q_auto = UpdatesQuery {
+            refresh: None,
+            force: None,
+            check: None,
+        };
+        let calls_c = calls.clone();
+        let resp = resolve_system_updates(&state, &q_auto, t0, move || {
+            calls_c.fetch_add(1, Ordering::SeqCst);
+            Ok(rel(crate::VERSION))
+        })
+        .await
+        .unwrap();
+        let j = body_json(resp).await;
+        assert_eq!(j["status"], "up_to_date");
+        assert_eq!(j["lastSuccessfulCheckAt"], t0);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // 1 hour later (< 6h TTL): auto check uses DB cache without calling fetcher
+        let calls_c = calls.clone();
+        let resp = resolve_system_updates(&state, &q_auto, t0 + 3_600_000, move || {
+            calls_c.fetch_add(1, Ordering::SeqCst);
+            Ok(rel("99.0.0"))
+        })
+        .await
+        .unwrap();
+        let j = body_json(resp).await;
+        assert_eq!(j["status"], "up_to_date");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // 3. Manual check within 60s of t0 -> 429 rate limited
+        let q_manual = UpdatesQuery {
+            refresh: Some(1),
+            force: None,
+            check: None,
+        };
+        let resp = resolve_system_updates(&state, &q_manual, t0 + 10_000, || unreachable!())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+        let j = body_json(resp).await;
+        assert_eq!(j["rateLimited"], true);
+
+        // 4. Manual check after cooldown returning newer version -> update_available
+        let resp = resolve_system_updates(&state, &q_manual, t0 + 70_000, || Ok(rel("99.0.0")))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let j = body_json(resp).await;
+        assert_eq!(j["status"], "update_available");
+        assert_eq!(j["updateAvailable"], true);
+        assert_eq!(j["latest"]["version"], "99.0.0");
+
+        // 5. Failed check -> check_failed with plain reason, backoff, and preserved lastSuccessfulCheckAt
+        let resp = resolve_system_updates(&state, &q_manual, t0 + 140_000, || {
+            Err("release server rate-limited the check (HTTP 403)".to_string())
+        })
+        .await
+        .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let j = body_json(resp).await;
+        assert_eq!(j["status"], "check_failed");
+        assert_eq!(
+            j["checkError"],
+            "release server rate-limited the check (HTTP 403)"
+        );
+        assert_eq!(j["lastSuccessfulCheckAt"], t0 + 70_000);
+        assert_eq!(j["consecutiveFailures"], 1);
+        assert_eq!(
+            j["nextAllowedAt"],
+            t0 + 140_000 + HUB_RELEASE_BACKOFF_BASE_MS
+        );
+    }
 }

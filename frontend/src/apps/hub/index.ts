@@ -2,7 +2,7 @@
 // Strictly Hub process and control-plane health only (no host OS/CPU/disk/mem metrics).
 
 import { h } from "../../core/dom";
-import { formatBytes, formatDuration } from "../../core/format";
+import { formatBytes, formatDuration, relativeTime } from "../../core/format";
 import type { AppContext, AppDefinition } from "../../core/app";
 import { banner, emptyBlock, loadingBlock } from "../../components/states";
 import { fetchFleetSummaries, type FleetNodeSummary } from "../ops/api";
@@ -27,9 +27,16 @@ interface HubHealthResponse {
   issues?: string[];
 }
 
-interface SystemUpdatesResponse {
+export type HubReleaseStatus =
+  | "up_to_date"
+  | "update_available"
+  | "check_failed"
+  | "never_checked";
+
+export interface SystemUpdatesResponse {
   currentVersion: string;
   commit?: string;
+  status?: HubReleaseStatus;
   updateAvailable: boolean;
   latest?: {
     version: string;
@@ -38,7 +45,73 @@ interface SystemUpdatesResponse {
     url?: string;
   } | null;
   checkError?: string | null;
+  lastSuccessfulCheckAt?: number | null;
+  lastAttemptAt?: number | null;
+  nextAllowedAt?: number | null;
   upgradeDocs?: string;
+}
+
+export interface HubReleasePresentation {
+  status: HubReleaseStatus;
+  pillText: string;
+  pillClass: string;
+  summaryText: string;
+  errorText: string | null;
+}
+
+export function describeHubReleaseState(updates: SystemUpdatesResponse): HubReleasePresentation {
+  const status: HubReleaseStatus =
+    updates.status ??
+    (updates.checkError
+      ? "check_failed"
+      : !updates.latest
+        ? "never_checked"
+        : updates.updateAvailable
+          ? "update_available"
+          : "up_to_date");
+
+  const commitSuffix = updates.commit ? ` (${updates.commit.slice(0, 7)})` : "";
+  const lastOk =
+    typeof updates.lastSuccessfulCheckAt === "number"
+      ? `Last successful check: ${relativeTime(updates.lastSuccessfulCheckAt)}`
+      : "Last successful check: never";
+
+  if (status === "update_available") {
+    const latestVer = updates.latest?.version ?? "newer";
+    return {
+      status,
+      pillText: `Update available: v${latestVer}`,
+      pillClass: "ops-pill ops-pill--warn",
+      summaryText: `Current: v${updates.currentVersion}${commitSuffix} | Latest: v${latestVer} | ${lastOk}`,
+      errorText: null,
+    };
+  }
+  if (status === "up_to_date") {
+    return {
+      status,
+      pillText: `Up to date (v${updates.currentVersion})`,
+      pillClass: "ops-pill ops-pill--ok",
+      summaryText: `Current: v${updates.currentVersion}${commitSuffix} | Latest: v${updates.latest?.version ?? updates.currentVersion} | ${lastOk}`,
+      errorText: null,
+    };
+  }
+  if (status === "check_failed") {
+    const reason = (updates.checkError ?? "").trim() || "Release server could not be reached";
+    return {
+      status,
+      pillText: "Check failed",
+      pillClass: "ops-pill ops-pill--warn",
+      summaryText: `Current: v${updates.currentVersion}${commitSuffix} | ${lastOk}`,
+      errorText: `Release check failed: ${reason}. ${lastOk}.`,
+    };
+  }
+  return {
+    status: "never_checked",
+    pillText: "Not checked yet",
+    pillClass: "ops-pill",
+    summaryText: `Current: v${updates.currentVersion}${commitSuffix} | Release status has not been checked yet.`,
+    errorText: null,
+  };
 }
 
 interface OpsUsageSummary {
@@ -82,9 +155,19 @@ export const hubApp: AppDefinition = {
       try {
         const [health, updates, usage, fleet] = await Promise.all([
           ctx.api.get<HubHealthResponse>("/api/hub/health"),
-          ctx.api.get<SystemUpdatesResponse>(
-            checkUpdates ? "/api/system/updates?check=1" : "/api/system/updates",
-          ),
+          ctx.api
+            .get<SystemUpdatesResponse>(
+              checkUpdates ? "/api/system/updates?refresh=1" : "/api/system/updates",
+            )
+            .catch((err) => {
+              if (checkUpdates) {
+                ctx.toast.show(
+                  err instanceof Error ? err.message : "Release check could not complete.",
+                  { kind: "error" },
+                );
+              }
+              return ctx.api.get<SystemUpdatesResponse>("/api/system/updates?check=0");
+            }),
           ctx.api.get<OpsUsageSummary>("/api/ops/usage").catch(() => null),
           fetchFleetSummaries(ctx.api, false).catch(() => ({ items: [] as FleetNodeSummary[] })),
         ]);
@@ -115,8 +198,14 @@ export const hubApp: AppDefinition = {
       nodes: FleetNodeSummary[],
     ): void {
       const nodesOut = nodes.find((n) => n.isLocal);
-      const upgradeCmd =
-        "curl -fsSL https://github.com/willtanoe/astermon/releases/latest/download/install.sh | sudo sh";
+      const upgradeCmd = [
+        "curl -fsSLO https://github.com/willtanoe/astermon/releases/latest/download/install.sh",
+        "curl -fsSLO https://github.com/willtanoe/astermon/releases/latest/download/SHA256SUMS",
+        'grep " install.sh$" SHA256SUMS | sha256sum -c -',
+        "sh install.sh --dry-run",
+        "sudo sh install.sh",
+        "sudo -u astermon-hub /usr/local/bin/astermon-hub doctor",
+      ].join("\n");
 
       const children: HTMLElement[] = [];
 
@@ -236,6 +325,7 @@ export const hubApp: AppDefinition = {
         "Copy Upgrade Command",
       );
 
+      const relState = describeHubReleaseState(updates);
       const updateCard = h(
         "section",
         { class: "ops-card ops-hub-updates" },
@@ -243,23 +333,10 @@ export const hubApp: AppDefinition = {
           "div",
           { class: "ops-card-head" },
           h("h3", {}, "Hub Software Release"),
-          h(
-            "span",
-            { class: `ops-pill ${updates.updateAvailable ? "ops-pill--warn" : ""}` },
-            updates.updateAvailable
-              ? `Update available: v${updates.latest?.version ?? "?"}`
-              : `Up to date (v${updates.currentVersion})`,
-          ),
+          h("span", { class: relState.pillClass }, relState.pillText),
         ),
-        h(
-          "p",
-          { class: "ops-muted" },
-          `Current: v${updates.currentVersion}${updates.commit ? ` (${updates.commit.slice(0, 7)})` : ""}` +
-            (updates.latest ? ` | Latest: v${updates.latest.version}` : ""),
-        ),
-        updates.checkError
-          ? banner("warning", `Release check error: ${updates.checkError}`)
-          : null,
+        h("p", { class: "ops-muted" }, relState.summaryText),
+        relState.errorText ? banner("warning", relState.errorText) : null,
         h("pre", { class: "ops-pre" }, upgradeCmd),
         updates.upgradeDocs ? h("p", { class: "ops-muted" }, updates.upgradeDocs) : null,
         h("div", { class: "ops-card-actions" }, checkBtn, copyBtn),

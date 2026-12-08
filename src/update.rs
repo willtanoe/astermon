@@ -28,7 +28,7 @@ use crate::{
 };
 
 const REPO: &str = "willtanoe/astermon";
-const API_LATEST: &str = "https://api.github.com/repos/willtanoe/astermon/releases/latest";
+const WEB_LATEST: &str = "https://github.com/willtanoe/astermon/releases/latest";
 const API_TAG: &str = "https://api.github.com/repos/willtanoe/astermon/releases/tags";
 const DOWNLOAD_BASE: &str = "https://github.com/willtanoe/astermon/releases/download";
 const SERVICE: &str = "astermon-hub.service";
@@ -297,7 +297,12 @@ fn fetch_release(tag_or_version: &str) -> Result<Value, Box<dyn std::error::Erro
 }
 
 fn fetch_latest() -> Result<Value, Box<dyn std::error::Error>> {
-    parse_json(&http_get(API_LATEST)?)
+    let rel = latest_release_via_head(WEB_LATEST)
+        .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+    Ok(json!({
+        "tag_name": format!("v{}", rel.version),
+        "html_url": rel.url,
+    }))
 }
 
 fn parse_json(bytes: &[u8]) -> Result<Value, Box<dyn std::error::Error>> {
@@ -461,13 +466,75 @@ pub fn valid_version(version: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'.')
 }
 
-/// The latest release on GitHub. Blocking: call it from
-/// `tokio::task::spawn_blocking`.
+/// The latest release on GitHub via a `HEAD` request to `/releases/latest`
+/// (avoids the unauthenticated GitHub REST API rate limit). Blocking: call it
+/// from `tokio::task::spawn_blocking`.
 pub fn latest_release_blocking() -> Result<Release, String> {
-    let release = fetch_latest().map_err(|e| e.to_string())?;
-    release_of(&release)
+    latest_release_via_head(WEB_LATEST)
 }
 
+/// Resolve the latest release by issuing a non-redirecting `HEAD` request and
+/// parsing the `Location` header (`/releases/tag/vX.Y.Z`).
+pub fn latest_release_via_head(url: &str) -> Result<Release, String> {
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .user_agent(concat!("astermon-hub/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .new_agent();
+
+    let response = agent
+        .head(url)
+        .call()
+        .map_err(|e| format!("release check request failed: {e}"))?;
+
+    let status = response.status().as_u16();
+    if status == 403 || status == 429 {
+        return Err(format!(
+            "release server rate-limited the check (HTTP {status})"
+        ));
+    }
+    if status == 404 {
+        return Err("release endpoint returned HTTP 404 (not found)".to_string());
+    }
+    if status >= 500 {
+        return Err(format!("release server returned HTTP {status}"));
+    }
+    if !(300..400).contains(&status) {
+        return Err(format!(
+            "release endpoint returned unexpected HTTP {status} instead of a redirect"
+        ));
+    }
+
+    let location = response
+        .headers()
+        .get("location")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| "release redirect did not include a Location header".to_string())?;
+
+    let tag = location
+        .rsplit_once("/releases/tag/")
+        .map(|(_, t)| t.split(['?', '#']).next().unwrap_or(t))
+        .ok_or_else(|| format!("unexpected release redirect Location: {location}"))?;
+
+    let version = tag.trim_start_matches('v').to_string();
+    if !valid_version(&version) {
+        return Err(format!(
+            "the latest release has an unexpected tag: {version:?}"
+        ));
+    }
+
+    Ok(Release {
+        name: format!("Astermon {version}"),
+        url: format!("https://github.com/{REPO}/releases/tag/v{version}"),
+        published_at: String::new(),
+        notes: String::new(),
+        version,
+    })
+}
+
+#[cfg(test)]
 fn release_of(release: &Value) -> Result<Release, String> {
     let text = |key: &str| {
         release
@@ -502,10 +569,9 @@ fn release_of(release: &Value) -> Result<Release, String> {
 
 /// Small helper so `astermon-hub doctor` can report update availability cheaply.
 pub fn update_available_blocking() -> Option<String> {
-    let latest = fetch_latest().ok()?;
-    let version = latest.get("tag_name")?.as_str()?.trim_start_matches('v');
-    if version_is_newer(version, crate::VERSION) {
-        Some(version.to_string())
+    let latest = latest_release_blocking().ok()?;
+    if version_is_newer(&latest.version, crate::VERSION) {
+        Some(latest.version)
     } else {
         None
     }
@@ -577,5 +643,59 @@ mod tests {
     fn arch_suffix_matches_release_assets() {
         let suffix = arch_asset_suffix().unwrap();
         assert!(["x86_64", "aarch64"].contains(&suffix));
+    }
+
+    fn spawn_mock_head_server(raw_response: &'static str) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = std::io::Read::read(&mut stream, &mut buf);
+                let _ = std::io::Write::write_all(&mut stream, raw_response.as_bytes());
+                let _ = std::io::Write::flush(&mut stream);
+            }
+        });
+        format!("http://{addr}/releases/latest")
+    }
+
+    #[test]
+    fn head_release_check_parses_redirect_and_errors() {
+        let ok_url = spawn_mock_head_server(
+            "HTTP/1.1 302 Found\r\nLocation: https://github.com/willtanoe/astermon/releases/tag/v0.15.0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        let rel = latest_release_via_head(&ok_url).expect("302 redirect should succeed");
+        assert_eq!(rel.version, "0.15.0");
+        assert_eq!(
+            rel.url,
+            "https://github.com/willtanoe/astermon/releases/tag/v0.15.0"
+        );
+
+        let url_403 = spawn_mock_head_server(
+            "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        let err_403 = latest_release_via_head(&url_403).unwrap_err();
+        assert!(
+            err_403.contains("403"),
+            "expected 403 reason, got: {err_403}"
+        );
+
+        let url_429 = spawn_mock_head_server(
+            "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        let err_429 = latest_release_via_head(&url_429).unwrap_err();
+        assert!(
+            err_429.contains("429"),
+            "expected 429 reason, got: {err_429}"
+        );
+
+        let url_bad_loc = spawn_mock_head_server(
+            "HTTP/1.1 302 Found\r\nLocation: https://github.com/willtanoe/astermon\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        let err_loc = latest_release_via_head(&url_bad_loc).unwrap_err();
+        assert!(
+            err_loc.contains("Location"),
+            "expected Location reason, got: {err_loc}"
+        );
     }
 }

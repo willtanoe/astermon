@@ -3001,10 +3001,12 @@ async fn system_updates_endpoint_reports_version_and_handles_offline() {
     assert_eq!(st, StatusCode::OK, "{body}");
     assert_eq!(body["currentVersion"], astermon_hub::VERSION);
     assert_eq!(body["commit"], astermon_hub::GIT_SHA);
-    assert!(body["upgradeDocs"]
-        .as_str()
-        .unwrap_or("")
-        .contains("redeploy-hub.sh"));
+    assert_eq!(body["status"], "never_checked");
+    let docs = body["upgradeDocs"].as_str().unwrap_or("");
+    assert!(docs.contains("install.sh"), "{docs}");
+    assert!(docs.contains("SHA256SUMS"), "{docs}");
+    assert!(docs.contains("--dry-run"), "{docs}");
+    assert!(docs.contains("/usr/local/bin/astermon-hub"), "{docs}");
 }
 
 #[tokio::test]
