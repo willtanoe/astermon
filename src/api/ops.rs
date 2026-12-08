@@ -1351,6 +1351,7 @@ async fn get_fleet_summaries(
         "hubVersion": env!("CARGO_PKG_VERSION"),
         "channel": state.config.update_channel.as_str(),
         "latestVersion": latest_version,
+        "thresholds": crate::ops::attention::AttentionThresholds::public(),
     })))
 }
 

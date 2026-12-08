@@ -21,6 +21,7 @@ impl AttentionThresholds {
     pub const DISK_WARN_PCT: f64 = 80.0;
     pub const DISK_CRIT_PCT: f64 = 90.0;
     pub const DISK_WARN_MIN_FREE_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB
+    pub const DISK_WARN_MIN_TOTAL_BYTES_FOR_FREE_FLOOR: u64 = 20 * 1024 * 1024 * 1024; // 20 GiB
     pub const INODE_WARN_PCT: f64 = 80.0;
     pub const INODE_CRIT_PCT: f64 = 90.0;
     pub const MEM_WARN_PCT: f64 = 85.0;
@@ -33,6 +34,57 @@ impl AttentionThresholds {
     pub const LOAD_PER_CORE_CRIT: f64 = 2.0;
     pub const STALE_SECS: i64 = 45;
     pub const OFFLINE_SECS: i64 = 90;
+
+    pub fn public() -> PublicThresholds {
+        PublicThresholds {
+            disk_warn_pct: Self::DISK_WARN_PCT,
+            disk_crit_pct: Self::DISK_CRIT_PCT,
+            disk_warn_min_free_bytes: Self::DISK_WARN_MIN_FREE_BYTES,
+            disk_warn_min_total_bytes_for_free_floor:
+                Self::DISK_WARN_MIN_TOTAL_BYTES_FOR_FREE_FLOOR,
+            inode_warn_pct: Self::INODE_WARN_PCT,
+            inode_crit_pct: Self::INODE_CRIT_PCT,
+            mem_warn_pct: Self::MEM_WARN_PCT,
+            mem_crit_pct: Self::MEM_CRIT_PCT,
+            swap_used_warn_pct: Self::SWAP_USED_WARN_PCT,
+            swap_thrash_crit_bps: Self::SWAP_THRASH_CRIT_BPS,
+            cpu_warn_pct: Self::CPU_WARN_PCT,
+            cpu_crit_pct: Self::CPU_CRIT_PCT,
+            load_per_core_warn: Self::LOAD_PER_CORE_WARN,
+            load_per_core_crit: Self::LOAD_PER_CORE_CRIT,
+            stale_secs: Self::STALE_SECS,
+            offline_secs: Self::OFFLINE_SECS,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicThresholds {
+    pub disk_warn_pct: f64,
+    pub disk_crit_pct: f64,
+    pub disk_warn_min_free_bytes: u64,
+    pub disk_warn_min_total_bytes_for_free_floor: u64,
+    pub inode_warn_pct: f64,
+    pub inode_crit_pct: f64,
+    pub mem_warn_pct: f64,
+    pub mem_crit_pct: f64,
+    pub swap_used_warn_pct: f64,
+    pub swap_thrash_crit_bps: f64,
+    pub cpu_warn_pct: f64,
+    pub cpu_crit_pct: f64,
+    pub load_per_core_warn: f64,
+    pub load_per_core_crit: f64,
+    pub stale_secs: i64,
+    pub offline_secs: i64,
+}
+
+fn is_free_floor_eligible(m: &fleet_status::MountSummary) -> bool {
+    if m.mount == "/boot" || m.mount == "/boot/efi" {
+        return false;
+    }
+    m.total_bytes
+        .is_some_and(|total| total >= AttentionThresholds::DISK_WARN_MIN_TOTAL_BYTES_FOR_FREE_FLOOR)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -154,8 +206,17 @@ pub fn evaluate_node_attention(
                         last_seen_at: n.last_seen_at,
                     });
                 } else if pct >= AttentionThresholds::DISK_WARN_PCT
-                    || free_b < AttentionThresholds::DISK_WARN_MIN_FREE_BYTES
+                    || (is_free_floor_eligible(m)
+                        && free_b < AttentionThresholds::DISK_WARN_MIN_FREE_BYTES)
                 {
+                    let threshold_label = if pct >= AttentionThresholds::DISK_WARN_PCT {
+                        format!("Threshold >= {:.0}%", AttentionThresholds::DISK_WARN_PCT)
+                    } else {
+                        format!(
+                            "Threshold >= {:.0}% or < 2 GiB free (mounts >= 20 GiB)",
+                            AttentionThresholds::DISK_WARN_PCT
+                        )
+                    };
                     items.push(AttentionItem {
                         id: format!("disk:{}:{}", n.node_id, m.mount),
                         severity: AttentionSeverity::Warning,
@@ -164,10 +225,7 @@ pub fn evaluate_node_attention(
                         node_label: n.label.clone(),
                         title: format!("{} - Disk {} at {:.0}%", n.label, m.mount, pct),
                         detail: format_free_gib(free_b),
-                        threshold: format!(
-                            "Threshold >= {:.0}% or < 2 GiB free",
-                            AttentionThresholds::DISK_WARN_PCT
-                        ),
+                        threshold: threshold_label,
                         route: format!("#/nodes/{}/monitor", n.node_id),
                         last_seen_at: n.last_seen_at,
                     });
@@ -644,5 +702,91 @@ mod tests {
         assert!(items
             .iter()
             .any(|i| i.kind == "failed_units" && i.severity == AttentionSeverity::Warning));
+    }
+
+    #[test]
+    fn small_partitions_and_boot_ignore_absolute_free_floor_while_percent_still_applies() {
+        let gib: u64 = 1024 * 1024 * 1024;
+        let avg = NodeRollingAverages::default();
+
+        // 1. Small partitions (/boot 36%, /boot/efi 4%, /mnt/tiny 50% with <2 GiB free) produce NO attention item
+        let mut n = base_node();
+        n.mounts = Some(vec![
+            MountSummary {
+                mount: "/boot".into(),
+                fs_type: Some("ext4".into()),
+                used_percent: Some(36.0),
+                used_bytes: Some(540 * 1024 * 1024),
+                total_bytes: Some(1500 * 1024 * 1024),
+                free_bytes: Some(600 * 1024 * 1024),
+                inode_used_percent: Some(5.0),
+            },
+            MountSummary {
+                mount: "/boot/efi".into(),
+                fs_type: Some("vfat".into()),
+                used_percent: Some(4.0),
+                used_bytes: Some(10 * 1024 * 1024),
+                total_bytes: Some(256 * 1024 * 1024),
+                free_bytes: Some(200 * 1024 * 1024),
+                inode_used_percent: Some(1.0),
+            },
+            MountSummary {
+                mount: "/mnt/tiny".into(),
+                fs_type: Some("ext4".into()),
+                used_percent: Some(50.0),
+                used_bytes: Some(gib),
+                total_bytes: Some(2 * gib),
+                free_bytes: Some(gib),
+                inode_used_percent: Some(10.0),
+            },
+        ]);
+        let items = evaluate_node_attention(&n, &avg, 1_010_000);
+        assert!(
+            !items.iter().any(|i| i.kind == "disk"),
+            "small partitions at low percent must not raise disk attention: {items:?}"
+        );
+
+        // 2. Large mount (>= 20 GiB) with < 2 GiB free still triggers Warning
+        n.mounts = Some(vec![MountSummary {
+            mount: "/".into(),
+            fs_type: Some("ext4".into()),
+            used_percent: Some(75.0),
+            used_bytes: Some(48 * gib),
+            total_bytes: Some(50 * gib),
+            free_bytes: Some(1500 * 1024 * 1024),
+            inode_used_percent: Some(20.0),
+        }]);
+        let items = evaluate_node_attention(&n, &avg, 1_010_000);
+        assert!(items
+            .iter()
+            .any(|i| i.kind == "disk" && i.severity == AttentionSeverity::Warning));
+
+        // 3. /boot at 85% still warns (percent rule always applies)
+        n.mounts = Some(vec![MountSummary {
+            mount: "/boot".into(),
+            fs_type: Some("ext4".into()),
+            used_percent: Some(85.0),
+            used_bytes: Some(850 * 1024 * 1024),
+            total_bytes: Some(gib),
+            free_bytes: Some(150 * 1024 * 1024),
+            inode_used_percent: Some(10.0),
+        }]);
+        let items = evaluate_node_attention(&n, &avg, 1_010_000);
+        assert!(items
+            .iter()
+            .any(|i| i.kind == "disk" && i.severity == AttentionSeverity::Warning));
+
+        // 4. /boot never triggers free-space floor even if total >= 20 GiB
+        n.mounts = Some(vec![MountSummary {
+            mount: "/boot".into(),
+            fs_type: Some("ext4".into()),
+            used_percent: Some(70.0),
+            used_bytes: Some(24 * gib),
+            total_bytes: Some(25 * gib),
+            free_bytes: Some(500 * 1024 * 1024),
+            inode_used_percent: Some(10.0),
+        }]);
+        let items = evaluate_node_attention(&n, &avg, 1_010_000);
+        assert!(!items.iter().any(|i| i.kind == "disk"));
     }
 }

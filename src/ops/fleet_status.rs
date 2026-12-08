@@ -1006,9 +1006,16 @@ pub fn node_summary_from_parts(
 
     let worst = mounts.as_ref().and_then(|ms| {
         ms.iter().max_by(|a, b| {
-            a.used_percent
+            let cmp = a
+                .used_percent
                 .unwrap_or(-1.0)
-                .total_cmp(&b.used_percent.unwrap_or(-1.0))
+                .total_cmp(&b.used_percent.unwrap_or(-1.0));
+            if cmp != std::cmp::Ordering::Equal {
+                return cmp;
+            }
+            let a_boot = a.mount == "/boot" || a.mount == "/boot/efi";
+            let b_boot = b.mount == "/boot" || b.mount == "/boot/efi";
+            (!a_boot).cmp(&(!b_boot))
         })
     });
     let worst_mount = worst.map(|m| m.mount.clone());

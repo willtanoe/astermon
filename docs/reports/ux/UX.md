@@ -247,7 +247,7 @@ In Release 1, thresholds are **hard-coded in a single backend/shared table** (At
 
 | Metric | Warning | Critical |
 | :--- | :--- | :--- |
-| **Disk Mount Used %** | `>= 80%` (or `< 2 GiB` free) | `>= 90%` |
+| **Disk Mount Used %** | `>= 80%` (or `< 2 GiB` free on non-boot mounts `>= 20 GiB`) | `>= 90%` |
 | **Inode Used %** | `>= 80%` | `>= 90%` |
 | **Memory Used %** | `>= 85%` | `>= 95%` |
 | **Swap Thrashing** | `used >= 50%` | **`swap in + out >= 1 MiB/s` (5-min avg)** |

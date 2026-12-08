@@ -546,3 +546,15 @@ existing encrypted app secrets unreadable. Procedure if rotation is required:
 For security incidents see [SECURITY.md](../SECURITY.md); for bugs, open an
 issue with version (`astermon-hub version`), `astermon-hub doctor` output and relevant journal
 lines (remove secrets and personal paths first).
+
+## Attention Thresholds
+
+The hub Attention Engine (`src/ops/attention.rs`) defines the single source of truth for severity thresholds and exposes them in `GET /api/ops/fleet/summaries` (`thresholds`) for Resource Monitor gauges:
+
+- **Disk mounts:** `>= 80%` used raises Warning; `>= 90%` raises Critical. The `< 2 GiB` free-space Warning floor applies only to non-boot mounts (`/boot` and `/boot/efi` excluded) whose total size is at least `20 GiB`.
+- **Inodes:** `>= 80%` Warning, `>= 90%` Critical.
+- **Memory:** `>= 85%` Warning, `>= 95%` Critical.
+- **Swap:** `>= 50%` used Warning; `>= 1 MiB/s` combined swap in/out (5-minute average) Critical.
+- **CPU:** `>= 85%` (5-minute average) Warning, `>= 95%` Critical.
+- **Load per core:** `>= 1.0x` Warning, `>= 2.0x` Critical.
+- **Node heartbeat:** `> 45s` `stale` (Warning), `> 90s` `offline` (Critical).

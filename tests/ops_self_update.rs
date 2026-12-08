@@ -852,6 +852,9 @@ async fn auth_controls_for_rename_tokens_rollout_and_fleet_scope() {
         .collect();
     assert!(ids.contains(&n_a.node_id.as_str()));
     assert!(!ids.contains(&n_b.node_id.as_str()));
+    let expected_thresholds =
+        serde_json::to_value(astermon_hub::ops::attention::AttentionThresholds::public()).unwrap();
+    assert_eq!(v["thresholds"], expected_thresholds);
 
     // 4. Admin can rename node-a
     let r_admin_rename = app
