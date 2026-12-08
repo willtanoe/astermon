@@ -175,7 +175,43 @@ export async function seedDemoHub(opts = {}) {
         "--state-dir",
         nodeStateDir,
       ]);
-      nodeProc = spawn(NODE_BIN, ["run", "--state-dir", nodeStateDir], {
+      // The node CLI defaults --policy to /etc/astermon-node/policy.toml, a
+      // path only the system installer creates. A test node must get its own
+      // fail-closed policy in its state dir and pass --policy explicitly, the
+      // way install.sh launches the real service. Without this the node exits
+      // before connecting ("policy load failed") and never comes online.
+      const nodePolicyPath = path.join(nodeStateDir, "policy.toml");
+      fs.writeFileSync(
+        nodePolicyPath,
+        [
+          "# Fail-closed local policy for the seeded test node.",
+          "allowed_tools = [",
+          '  "node_overview",',
+          '  "service_status",',
+          '  "services_list",',
+          '  "failed_units",',
+          '  "journal_read",',
+          '  "disk_usage",',
+          '  "top_processes",',
+          '  "listening_ports",',
+          '  "firewall_summary",',
+          '  "fail2ban_status",',
+          '  "config_read",',
+          '  "pm2_status",',
+          "]",
+          "allowed_units = []",
+          "status_services = []",
+          "",
+        ].join("\n"),
+        { mode: 0o600 },
+      );
+      nodeProc = spawn(NODE_BIN, [
+        "run",
+        "--state-dir",
+        nodeStateDir,
+        "--policy",
+        nodePolicyPath,
+      ], {
         stdio: ["ignore", "pipe", "pipe"],
       });
       const deadline = Date.now() + 12000;
