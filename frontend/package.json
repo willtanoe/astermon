@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "description": "Astermon desktop web frontend (built with Vite + TypeScript, embedded into the Rust binary)",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
