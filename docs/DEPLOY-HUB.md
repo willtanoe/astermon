@@ -6,7 +6,7 @@ This guide covers installing, securing, backing up, and upgrading the Astermon h
 
 | Placeholder | What it is | Where to get it | Example |
 | --- | --- | --- | --- |
-| `<VERSION>` | Release version without `v` | [GitHub Releases](https://github.com/willtanoe/astermon/releases) | `0.15.1` |
+| `<VERSION>` | Release version without `v` | [GitHub Releases](https://github.com/willtanoe/astermon/releases) | `0.16.0` |
 | `<ARCH>` | Hub CPU architecture (`x86_64` or `aarch64`) | Output of `uname -m` on the hub host | `x86_64` |
 | `<HUB_URL>` | Public or LAN URL used to reach the hub | Reverse proxy domain or `http://<HUB_IP>:8270` | `https://hub.example.com` |
 | `<HUB_IP>` | IP address of the hub host | Host network interface (`ip -4 addr`) | `192.0.2.10` |
