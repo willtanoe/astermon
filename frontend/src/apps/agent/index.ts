@@ -8,6 +8,7 @@ import { getScope, subscribeScope } from "../../core/scope";
 import { relativeTime } from "../../core/format";
 import { createApprovalCard } from "../ops/approval-card";
 import { renderSafeMarkdown } from "../ops/markdown";
+import { card, openDrawer, pageHeader, statusPill } from "../../ui/primitives";
 import {
   cancelOpsRun,
   createConversation,
@@ -147,6 +148,22 @@ export class OpsAgentView {
     const root = this.ctx.root;
     root.classList.add("ops-app", "ops-agent-app");
 
+    const guideBtn = h(
+      "button",
+      {
+        type: "button",
+        class: "btn btn-sm",
+        onClick: () => this.openAgentGuideDrawer(),
+      },
+      "Guide & Safety Rules",
+    );
+    const topHeader = pageHeader({
+      title: "Ops Agent",
+      badge: statusPill({ status: "neutral", label: "Read-Only + Approval Gate" }),
+      subtitle: "Read-only inspection runs directly; any mutating action requires explicit admin approval.",
+      actions: [guideBtn],
+    });
+
     // Left sidebar: "New chat" at top + compact conversation list
     const sidebar = h("aside", { class: "ops-sidebar ops-agent-sidebar", ariaLabel: "Conversations" });
     const newChatBtn = h(
@@ -199,7 +216,7 @@ export class OpsAgentView {
     this.usagePill = h("span", { class: "ops-pill ops-usage-meter" }, "Today: —");
 
     header.append(
-      h("label", { class: "ops-field-label" }, "Scope:"),
+      h("label", { class: "ops-field-label", title: "Choose which enrolled nodes this conversation can inspect." }, "Target nodes:"),
       this.scopeModeSelect,
       this.singleNodeSelect,
       this.multiNodeHost,
@@ -252,7 +269,7 @@ export class OpsAgentView {
     mainPane.append(header, this.statusBanner, this.streamPane, composer);
 
     const split = h("div", { class: "ops-split ops-agent-split" }, sidebar, mainPane);
-    root.append(split);
+    root.append(topHeader, split);
 
     this.countdownTimer = window.setInterval(() => {
       this.refreshCountdowns();
@@ -474,6 +491,69 @@ export class OpsAgentView {
     } else if (isTerminalRunStatus(t)) {
       this.runPhases.delete(runId);
     }
+  }
+
+  private openAgentGuideDrawer(): void {
+    const modelLine = h("p", { class: "ops-muted" }, "Checking LLM sidecar & model status...");
+    void this.ctx.api
+      .get<{ sidecar?: { configured?: boolean; reachable?: boolean; model?: string; lastError?: string | null } }>("/api/hub/health")
+      .then((res) => {
+        const s = res.sidecar;
+        if (!s?.configured) {
+          modelLine.textContent = "Model: Not configured (set ASTERMON_LLM_API_KEY and model in Settings > Ops Model).";
+        } else if (s.reachable) {
+          modelLine.textContent = `Model: ${s.model || "configured"} (Sidecar reachable)`;
+        } else {
+          modelLine.textContent = `Model: ${s.model || "configured"} (Unavailable: ${s.lastError || "sidecar unreachable"})`;
+        }
+      })
+      .catch(() => {
+        modelLine.textContent = "Model state unavailable.";
+      });
+
+    openDrawer({
+      title: "Ops Agent Guide & Safety Rules",
+      subtitle: "How the assistant inspects nodes and requests approval for changes.",
+      body: [
+        card({
+          title: "Current Model State",
+          body: [modelLine],
+        }),
+        card({
+          title: "What the Agent Can and Cannot Do",
+          body: [
+            h("p", { class: "small" }, "Can do: Run read-only inspection tools (node overview, journal_read, service_status, top_processes, listening_ports, df, meminfo) on nodes in your selected scope."),
+            h("p", { class: "small" }, "Cannot do: Execute mutating actions directly, bypass node policy.toml allowlists, approve its own actions, or read hub secrets."),
+          ],
+        }),
+        card({
+          title: "Approval Flow & Safety Rules",
+          body: [
+            h("p", { class: "small" }, "1. When a fix is needed (e.g. restarting a failed service), the agent creates a single-use approval request."),
+            h("p", { class: "small" }, "2. A human administrator reviews the exact tool, target node, and arguments, then approves or rejects."),
+            h("p", { class: "small" }, "3. Only after human approval does the Hub sign an Ed25519 envelope for the node to execute."),
+          ],
+        }),
+        card({
+          title: "Example Prompts",
+          body: SUGGESTED_PROMPTS.map((sp) =>
+            h(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-sm",
+                onClick: () => {
+                  this.promptInput.value = sp.prompt;
+                  this.autoResizeComposer();
+                  this.promptInput.focus();
+                },
+              },
+              `${sp.label}: ${sp.prompt}`,
+            ),
+          ),
+        }),
+      ],
+    });
   }
 
   private async loadInitial(): Promise<void> {

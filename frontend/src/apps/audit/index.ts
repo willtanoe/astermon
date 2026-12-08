@@ -6,6 +6,11 @@ import { clear, h } from "../../core/dom";
 import { formatDateTime } from "../../core/format";
 import { getScope, subscribeScope } from "../../core/scope";
 import {
+  noticeBanner,
+  pageHeader,
+  statusPill,
+} from "../../ui/primitives";
+import {
   getAuditStatus,
   listOpsAudit,
   shortHash,
@@ -19,7 +24,9 @@ class OpsAuditView {
   private items: OpsAuditRecord[] = [];
   private selected: OpsAuditRecord | null = null;
   private verifyRes: AuditVerifyResult | null = null;
+  private verifyError: string | null = null;
   private scheduledStatus: ScheduledAuditStatus | null = null;
+  private allItems: OpsAuditRecord[] = [];
   private loading = true;
   private forbidden = false;
   private errorMsg: string | null = null;
@@ -27,9 +34,10 @@ class OpsAuditView {
   private unsubScope: (() => void) | null = null;
   private destroyed = false;
 
-  private nodeInput!: HTMLInputElement;
-  private toolInput!: HTMLInputElement;
-  private eventInput!: HTMLInputElement;
+  private actorSelect!: HTMLSelectElement;
+  private actionSelect!: HTMLSelectElement;
+  private nodeSelect!: HTMLSelectElement;
+  private rangeSelect!: HTMLSelectElement;
   private verifyBanner!: HTMLElement;
   private tableBody!: HTMLElement;
   private drawerEl!: HTMLElement;
@@ -40,36 +48,50 @@ class OpsAuditView {
     const root = this.ctx.root;
     root.classList.add("ops-app", "ops-audit-app");
 
-    const filterForm = h("form", { class: "ops-toolbar" });
-    this.nodeInput = h("input", {
-      type: "text",
-      class: "ops-input",
-      placeholder: "Filter nodeId",
-      ariaLabel: "Filter by node ID",
-    });
-    this.toolInput = h("input", {
-      type: "text",
-      class: "ops-input",
-      placeholder: "Filter tool",
-      ariaLabel: "Filter by tool",
-    });
-    this.eventInput = h("input", {
-      type: "text",
-      class: "ops-input",
-      placeholder: "Filter eventType",
-      ariaLabel: "Filter by event type",
-    });
-    const filterBtn = h("button", { type: "submit", class: "btn btn-sm" }, "Filter");
     const verifyBtn = h("button", { type: "button", class: "btn btn-primary btn-sm" }, "Verify Chain");
     verifyBtn.addEventListener("click", () => void this.handleVerify());
 
-    filterForm.append(this.nodeInput, this.toolInput, this.eventInput, filterBtn, verifyBtn);
-    filterForm.addEventListener("submit", (e: Event) => {
-      e.preventDefault();
-      void this.load();
+    const header = pageHeader({
+      title: "Audit Log",
+      badge: statusPill({ status: "neutral", label: "Hash Chain" }),
+      subtitle: "Tamper-evident ledger of control-plane and node actions.",
+      actions: [verifyBtn],
     });
 
-    this.verifyBanner = h("div", { class: "ops-banner hidden" });
+    const labeledSelect = (label: string, ariaLabel: string): { wrap: HTMLElement; select: HTMLSelectElement } => {
+      const select = h("select", { class: "ops-select", ariaLabel }, h("option", { value: "" }, `All ${label.toLowerCase()}`)) as HTMLSelectElement;
+      const wrap = h("label", { class: "ops-filter-field" }, h("span", { class: "small muted" }, label), select);
+      return { wrap, select };
+    };
+
+    const actorF = labeledSelect("Actor", "Filter by actor");
+    const actionF = labeledSelect("Action", "Filter by action");
+    const nodeF = labeledSelect("Node", "Filter by node");
+    this.actorSelect = actorF.select;
+    this.actionSelect = actionF.select;
+    this.nodeSelect = nodeF.select;
+
+    this.rangeSelect = h(
+      "select",
+      { class: "ops-select", ariaLabel: "Filter by time range" },
+      h("option", { value: "" }, "All time"),
+      h("option", { value: "1h" }, "Last 1 hour"),
+      h("option", { value: "24h" }, "Last 24 hours"),
+      h("option", { value: "7d" }, "Last 7 days"),
+    ) as HTMLSelectElement;
+    const rangeWrap = h("label", { class: "ops-filter-field" }, h("span", { class: "small muted" }, "Time range"), this.rangeSelect);
+
+    const filterForm = h("form", { class: "ops-toolbar" });
+    const filterBtn = h("button", { type: "submit", class: "btn btn-sm" }, "Apply");
+
+    filterForm.append(actorF.wrap, actionF.wrap, nodeF.wrap, rangeWrap, filterBtn);
+    filterForm.addEventListener("submit", (e: Event) => {
+      e.preventDefault();
+      this.localOverride = true;
+      this.applyClientFiltersAndRender();
+    });
+
+    this.verifyBanner = h("div", {});
 
     const split = h("div", { class: "ops-split" });
     const tableWrap = h("div", { class: "ops-table-wrap", tabIndex: -1 });
@@ -96,24 +118,26 @@ class OpsAuditView {
     this.drawerEl = h("aside", { class: "ops-drawer", ariaLabel: "Audit record details" });
     split.append(tableWrap, this.drawerEl);
 
-    root.append(filterForm, this.verifyBanner, split);
+    root.append(header, filterForm, this.verifyBanner, split);
     const pInit = this.ctx.params as Record<string, unknown> | undefined;
     const paramNode = typeof pInit?.nodeId === "string" ? pInit.nodeId : "";
     if (paramNode) {
-      this.nodeInput.value = paramNode;
+      this.nodeSelect.append(h("option", { value: paramNode }, paramNode));
+      this.nodeSelect.value = paramNode;
       this.localOverride = true;
     } else {
       const s = getScope();
-      if (s.kind === "node") this.nodeInput.value = s.nodeId;
+      if (s.kind === "node") {
+        this.nodeSelect.append(h("option", { value: s.nodeId }, s.nodeId));
+        this.nodeSelect.value = s.nodeId;
+      }
     }
-    filterForm.addEventListener("submit", () => {
-      this.localOverride = true;
-    });
     this.unsubScope = subscribeScope((s) => {
       if (this.localOverride) return;
-      this.nodeInput.value = s.kind === "node" ? s.nodeId : "";
-      void this.load();
+      this.nodeSelect.value = s.kind === "node" ? s.nodeId : "";
+      this.applyClientFiltersAndRender();
     });
+    this.renderVerifyBanner();
     void this.load();
     void this.loadScheduledStatus();
   }
@@ -121,12 +145,20 @@ class OpsAuditView {
   private async loadScheduledStatus(): Promise<void> {
     try {
       const st = await getAuditStatus(this.ctx.api);
-      if (this.destroyed || !st) return;
-      this.scheduledStatus = st;
-      this.verifyRes = st.result;
+      if (this.destroyed) return;
+      if (!st) {
+        this.verifyError = null;
+        this.verifyRes = null;
+      } else {
+        this.scheduledStatus = st;
+        this.verifyRes = st.result;
+        this.verifyError = null;
+      }
       this.renderVerifyBanner();
-    } catch {
-      // ignore if not yet verified or forbidden
+    } catch (err) {
+      if (this.destroyed) return;
+      this.verifyError = err instanceof Error ? err.message : "Could not load scheduled chain status";
+      this.renderVerifyBanner();
     }
   }
 
@@ -135,22 +167,73 @@ class OpsAuditView {
     this.unsubScope?.();
   }
 
+  private populateFilterOptions(): void {
+    const fill = (sel: HTMLSelectElement, allLabel: string, vals: string[]) => {
+      const prev = sel.value;
+      const uniq = Array.from(new Set(vals.filter(Boolean))).sort();
+      sel.replaceChildren(
+        h("option", { value: "" }, allLabel),
+        ...uniq.map((v) => h("option", { value: v }, v)),
+      );
+      if (prev && uniq.includes(prev)) sel.value = prev;
+    };
+    fill(
+      this.actorSelect,
+      "All actors",
+      this.allItems.map((i) => (i.userId !== null ? `user:${i.userId}` : "system")),
+    );
+    fill(
+      this.actionSelect,
+      "All actions",
+      this.allItems.map((i) => i.tool || i.eventType),
+    );
+    fill(
+      this.nodeSelect,
+      "All nodes",
+      this.allItems.map((i) => i.nodeId ?? ""),
+    );
+  }
+
+  private applyClientFiltersAndRender(): void {
+    const actorVal = this.actorSelect.value;
+    const actionVal = this.actionSelect.value;
+    const nodeVal = this.nodeSelect.value;
+    const rangeVal = this.rangeSelect.value;
+    const now = Date.now();
+    const cutoff =
+      rangeVal === "1h"
+        ? now - 3600_000
+        : rangeVal === "24h"
+          ? now - 86_400_000
+          : rangeVal === "7d"
+            ? now - 7 * 86_400_000
+            : 0;
+
+    this.items = this.allItems.filter((i) => {
+      const actor = i.userId !== null ? `user:${i.userId}` : "system";
+      const action = i.tool || i.eventType;
+      if (actorVal && actor !== actorVal) return false;
+      if (actionVal && action !== actionVal) return false;
+      if (nodeVal && (i.nodeId ?? "") !== nodeVal) return false;
+      if (cutoff > 0 && i.ts < cutoff) return false;
+      return true;
+    });
+    this.renderTable();
+    this.renderDrawer();
+  }
+
   private async load(): Promise<void> {
     this.loading = true;
     this.forbidden = false;
     this.errorMsg = null;
     this.renderTable();
     try {
-      const items = await listOpsAudit(this.ctx.api, {
-        nodeId: this.nodeInput.value.trim() || undefined,
-        tool: this.toolInput.value.trim() || undefined,
-        eventType: this.eventInput.value.trim() || undefined,
-      });
+      const items = await listOpsAudit(this.ctx.api, {});
       if (this.destroyed) return;
-      this.items = items;
+      this.allItems = items;
       this.loading = false;
-      this.renderTable();
-      this.renderDrawer();
+      this.populateFilterOptions();
+      this.applyClientFiltersAndRender();
     } catch (err) {
       if (this.destroyed) return;
       this.loading = false;
@@ -168,29 +251,53 @@ class OpsAuditView {
       const res = await verifyAuditChain(this.ctx.api);
       if (this.destroyed) return;
       this.verifyRes = res;
+      this.verifyError = null;
       this.renderVerifyBanner();
     } catch (err) {
-      this.ctx.toast.error(err instanceof Error ? err.message : "Verify chain failed");
+      this.verifyError = err instanceof Error ? err.message : "Verify chain failed";
+      this.renderVerifyBanner();
+      this.ctx.toast.error(this.verifyError);
     }
   }
 
   private renderVerifyBanner(): void {
+    clear(this.verifyBanner);
+    if (this.verifyError) {
+      this.verifyBanner.append(
+        noticeBanner({
+          kind: "warning",
+          message: `Hash-chain verification unavailable: ${this.verifyError}`,
+        }),
+      );
+      return;
+    }
     const res = this.verifyRes;
     if (!res) {
-      this.verifyBanner.className = "ops-banner hidden";
+      this.verifyBanner.append(
+        noticeBanner({
+          kind: "info",
+          message: "Hash-chain status: Not verified yet. Click Verify Chain to compute integrity verification.",
+        }),
+      );
       return;
     }
     if (res.valid) {
       const age = this.scheduledStatus
-        ? ` · last verified ${formatDateTime(this.scheduledStatus.lastVerifiedAt)}${this.scheduledStatus.anchorStale ? " (anchor stale)" : ""}`
+        ? ` | last verified ${formatDateTime(this.scheduledStatus.lastVerifiedAt)}${this.scheduledStatus.anchorStale ? " (anchor stale)" : ""}`
         : "";
-      this.verifyBanner.className = this.scheduledStatus?.anchorStale
-        ? "ops-banner ops-banner--warn"
-        : "ops-banner ops-banner--ok";
-      this.verifyBanner.textContent = `Audit chain verified: ${res.checkedRows} row(s), head ${shortHash(res.latestHash, 16)}${age}.`;
+      this.verifyBanner.append(
+        noticeBanner({
+          kind: this.scheduledStatus?.anchorStale ? "warning" : "ok",
+          message: `Hash-chain verified: ${res.checkedRows} row(s), head ${shortHash(res.latestHash, 16)}${age}.`,
+        }),
+      );
     } else {
-      this.verifyBanner.className = "ops-banner ops-banner--error";
-      this.verifyBanner.textContent = `Audit chain BROKEN at seq ${res.firstBrokenSeq ?? "?"}: ${res.reason ?? "hash mismatch"}`;
+      this.verifyBanner.append(
+        noticeBanner({
+          kind: "danger",
+          message: `Hash-chain NOT verified (broken at seq ${res.firstBrokenSeq ?? "?"}: ${res.reason ?? "hash mismatch"}).`,
+        }),
+      );
     }
   }
 

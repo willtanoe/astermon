@@ -49,7 +49,7 @@ const TABS: TabDefinition[] = [
 
 export const controlPanelApp: AppDefinition = {
   id: "controlpanel",
-  name: "Control Panel",
+  name: "Settings",
   icon: "control",
   description: "Profile, users, groups, appearance and system settings",
   singleton: true,
@@ -70,9 +70,9 @@ async function mountControlPanel(ctx: AppContext): Promise<void> {
   let renderToken = 0;
 
   ctx.root.classList.add("app-controlpanel");
-  ctx.setTitle("Control Panel");
+  ctx.setTitle("Settings");
 
-  const nav = h("nav", { class: "cp-nav", role: "tablist", ariaLabel: "Control Panel sections" });
+  const nav = h("nav", { class: "cp-nav", role: "tablist", ariaLabel: "Settings sections" });
   const navList = h("div", { class: "cp-nav-list" });
   nav.appendChild(navList);
   if (!isAdmin) {
@@ -85,11 +85,11 @@ async function mountControlPanel(ctx: AppContext): Promise<void> {
     );
   }
 
-  const headerTitle = h("h2", { class: "cp-header-title" });
-  const headerDetail = h("div", { class: "cp-header-detail small muted" });
-  const headerActions = h("div", { class: "cp-header-actions" });
+  const headerTitle = h("h1", { class: "cp-header-title ui-page-title" });
+  const headerDetail = h("div", { class: "cp-header-detail ui-page-subtitle" });
+  const headerActions = h("div", { class: "cp-header-actions ui-page-actions" });
   const content = h("div", { class: "cp-content", role: "tabpanel" });
-  const header = h("header", { class: "cp-header" }, h("div", { class: "cp-header-text" }, headerTitle, headerDetail), headerActions);
+  const header = h("header", { class: "cp-header ui-page-header" }, h("div", { class: "cp-header-text ui-page-title-group" }, headerTitle, headerDetail), headerActions);
   const main = h("div", { class: "cp-main" }, header, content);
   ctx.root.append(nav, main);
 

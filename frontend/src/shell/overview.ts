@@ -2,7 +2,6 @@
 
 import {
   fetchFleetSummaries,
-  getLatestNodeUpdate,
   listApprovals,
   listOpsAudit,
   type FleetNodeSummary,
@@ -11,15 +10,18 @@ import {
 } from "../apps/ops/api";
 import type { ApiClient } from "../core/api";
 import { h } from "../core/dom";
-import { formatDuration, relativeTime } from "../core/format";
+import { relativeTime } from "../core/format";
+import { aggregateFleetSummaries } from "../core/scope";
 import {
-  aggregateFleetSummaries,
-  getScope,
-  isNodeUpdateAvailable,
-  setScope,
-  subscribeScope,
-  type GlobalScope,
-} from "../core/scope";
+  card,
+  emptyState,
+  noticeBanner,
+  pageHeader,
+  sectionBlock,
+  skeletonBlock,
+  statTile,
+  statusPill,
+} from "../ui/primitives";
 
 export interface AttentionItem {
   id: string;
@@ -40,15 +42,6 @@ export interface AttentionSnapshot {
   items: AttentionItem[];
 }
 
-interface HubHealthSummary {
-  status: string;
-  version: string;
-  uptimeSecs: number;
-  dbOk: boolean;
-  sseClientCount: number;
-  issues?: string[];
-}
-
 export interface FleetOverviewOptions {
   api: ApiClient;
   events: { on: (kind: string, fn: (ev: unknown) => void) => () => void };
@@ -61,10 +54,17 @@ export interface FleetOverviewHandle {
   dispose: () => void;
 }
 
+const SEVERITY_ORDER: Record<AttentionItem["severity"], number> = {
+  critical: 0,
+  warning: 1,
+  action: 2,
+  info: 3,
+};
+
 export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHandle {
   const el = h("section", {
     class: "fleet-overview-app ops-app",
-    ariaLabel: "Fleet Overview",
+    ariaLabel: "Overview",
     dataset: { testid: "fleet-overview" },
   });
 
@@ -73,306 +73,219 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
   let approvals: OpsApproval[] = [];
   let auditItems: OpsAuditRecord[] = [];
   let attention: AttentionSnapshot | null = null;
-  let hubHealth: HubHealthSummary | null = null;
-  let cachedLatestVersion: string | null = null;
   let loading = true;
   let errorMsg: string | null = null;
 
   const render = () => {
     if (disposed) return;
     el.replaceChildren();
-    const scope: GlobalScope = getScope();
 
-    if (scope.kind === "hub") {
-      const hasLocal = summaries.some((n) => n.isLocal);
-      const localNode = summaries.find((n) => n.isLocal);
-      const header = h(
-        "div",
-        { class: "ops-header" },
-        h("h2", {}, "HUB OVERVIEW"),
+    const header = pageHeader({
+      title: "Overview",
+      badge: statusPill({ status: "neutral", label: "Fleet" }),
+      subtitle: "Fleet health, prioritized attention items, and recent control-plane activity.",
+      actions: [
         h(
           "button",
           {
             type: "button",
             class: "btn btn-sm",
-            onClick: () => setScope({ kind: "fleet" }),
+            onClick: () => opts.onOpenApp("fleet"),
           },
-          "Back to Fleet",
+          "View Fleet",
         ),
-      );
-      const cards = h(
-        "div",
-        { class: "fleet-ov-grid" },
-        ovCard(
-          "Hub Process",
-          hubHealth ? hubHealth.status.toUpperCase() : "Loading",
-          hubHealth
-            ? `v${hubHealth.version} | Uptime ${formatDuration(hubHealth.uptimeSecs)}`
-            : "Checking Hub health",
-          () => opts.onOpenApp("hub"),
-        ),
-        ovCard(
-          "Control Plane",
-          hubHealth?.dbOk ? "SQLite OK" : "Check Hub",
-          hubHealth ? `${hubHealth.sseClientCount} SSE client(s)` : "",
-          () => opts.onOpenApp("hub"),
-        ),
-      );
-      const localMsg = hasLocal && localNode
-        ? h(
-            "div",
-            { class: "ops-card" },
-            h("p", {}, `Co-located node '${localNode.label}' is enrolled (${localNode.status}).`),
-            h(
-              "button",
-              {
-                type: "button",
-                class: "btn btn-sm btn-primary",
-                onClick: () => opts.onOpenApp("monitor", { nodeId: localNode.nodeId }),
-              },
-              "Open Local Node Monitor",
-            ),
-          )
-        : h(
-            "div",
-            { class: "ops-banner ops-banner--info" },
-            "Hub machine metrics unavailable: enroll the local node agent to monitor this host.",
-          );
-      el.append(header, cards, localMsg);
-      return;
-    }
-
-    const scopedSummaries =
-      scope.kind === "node"
-        ? summaries.filter((n) => n.nodeId === scope.nodeId)
-        : summaries;
-    const agg = aggregateFleetSummaries(scopedSummaries);
-    const pendingApprovals = approvals.filter(
-      (a) => a.status === "pending" && (scope.kind !== "node" || a.nodeId === scope.nodeId),
-    );
-    const outdatedCount = scopedSummaries.filter((n) =>
-      isNodeUpdateAvailable(n, cachedLatestVersion),
-    ).length;
-
-    const scopedItems = (attention?.items ?? []).filter(
-      (i) => scope.kind !== "node" || i.nodeId === scope.nodeId,
-    );
-    const critCount = scopedItems.filter((i) => i.severity === "critical").length;
-    const warnCount = scopedItems.filter((i) => i.severity === "warning").length;
-
-    const headerTitle =
-      scope.kind === "node"
-        ? `NODE OVERVIEW: ${scopedSummaries[0]?.label ?? scope.nodeId}`
-        : "FLEET OVERVIEW";
-    const header = h(
-      "div",
-      { class: "ops-header" },
-      h("h2", {}, headerTitle),
-      scope.kind === "node"
-        ? h(
-            "button",
-            {
-              type: "button",
-              class: "btn btn-sm",
-              onClick: () => setScope({ kind: "fleet" }),
-            },
-            "Back to Fleet",
-          )
-        : null,
-    );
+      ],
+    });
 
     if (loading && summaries.length === 0) {
-      el.append(header, h("div", { class: "ops-empty" }, "Loading fleet overview..."));
+      el.append(header, skeletonBlock(4));
       return;
     }
 
     if (errorMsg && summaries.length === 0) {
       el.append(
         header,
-        h("div", { class: "ops-banner ops-banner--err" }, errorMsg),
+        noticeBanner({
+          kind: "danger",
+          message: errorMsg,
+          action: h(
+            "button",
+            { type: "button", class: "btn btn-sm", onClick: () => void refresh() },
+            "Retry",
+          ),
+        }),
       );
       return;
     }
 
+    const agg = aggregateFleetSummaries(summaries);
+    const pendingApprovals = approvals.filter((a) => a.status === "pending");
+    const sortedItems = [...(attention?.items ?? [])].sort(
+      (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity],
+    );
+    const attentionNodeCount = new Set(
+      sortedItems.filter((i) => i.severity === "critical" || i.severity === "warning").map((i) => i.nodeId),
+    ).size;
+
     const kpiStrip = h(
       "div",
-      { class: "fleet-ov-grid" },
-      ovCard(
-        "NODES",
-        `${agg.onlineCount} / ${agg.totalNodes} online`,
-        `${agg.offlineCount} offline${agg.staleCount > 0 ? ` | ${agg.staleCount} stale` : ""}`,
-        () => opts.onOpenApp("fleet"),
-      ),
-      ovCard(
-        "ATTENTION",
-        `${critCount} critical`,
-        `${warnCount} warning`,
-        () => opts.onOpenApp("fleet"),
-      ),
-      ovCard(
-        "APPROVALS",
-        `${pendingApprovals.length} pending`,
-        pendingApprovals[0]?.expiresAt
-          ? `Expires ${relativeTime(pendingApprovals[0].expiresAt)}`
+      { class: "ui-stat-grid" },
+      statTile({
+        label: "Online Nodes",
+        value: String(agg.onlineCount),
+        detail: `${agg.totalNodes} enrolled in fleet`,
+        tooltip: "Nodes with a recent signed heartbeat within the online window.",
+        tone: agg.onlineCount > 0 ? "ok" : "neutral",
+        onClick: () => opts.onOpenApp("fleet"),
+      }),
+      statTile({
+        label: "Needs Attention",
+        value: String(attentionNodeCount),
+        detail: `${sortedItems.length} active item${sortedItems.length === 1 ? "" : "s"}`,
+        tooltip: "Nodes reporting threshold warnings, critical resource usage, or stale heartbeats.",
+        tone: attentionNodeCount > 0 ? "warning" : "ok",
+        onClick: () => opts.onOpenApp("fleet"),
+      }),
+      statTile({
+        label: "Offline Nodes",
+        value: String(agg.offlineCount),
+        detail: agg.staleCount > 0 ? `${agg.staleCount} stale` : "No stale heartbeats",
+        tooltip: "Nodes that missed heartbeats beyond the offline threshold.",
+        tone: agg.offlineCount > 0 ? "critical" : "ok",
+        onClick: () => opts.onOpenApp("fleet"),
+      }),
+      statTile({
+        label: "Pending Approvals",
+        value: String(pendingApprovals.length),
+        detail: pendingApprovals[0]?.expiresAt
+          ? `Next expires ${relativeTime(pendingApprovals[0].expiresAt)}`
           : "None awaiting decision",
-        () =>
-          opts.onOpenApp(
-            "approvals",
-            scope.kind === "node" ? { nodeId: scope.nodeId } : undefined,
-          ),
-      ),
-      ovCard(
-        "UPDATES",
-        `Hub: ${hubHealth?.status ?? "ok"}`,
-        `Nodes: ${outdatedCount} outdated`,
-        () => opts.onOpenApp("fleet", { tab: "updates" }),
-      ),
+        tooltip: "Mutating Ops Agent actions waiting for human admin approval.",
+        tone: pendingApprovals.length > 0 ? "warning" : "neutral",
+        onClick: () => opts.onOpenApp("approvals"),
+      }),
     );
 
-    const attnSection = h(
-      "section",
-      { class: "ops-section" },
-      h("h3", {}, "NEEDS ATTENTION"),
-    );
-
-    if (scopedItems.length === 0) {
-      attnSection.append(
-        h("div", { class: "ops-card ops-empty-ok" }, "All clear. No active fleet alerts or pending actions."),
+    const attnBody: HTMLElement[] = [];
+    if (sortedItems.length === 0) {
+      attnBody.push(
+        emptyState({
+          title: "All clear",
+          detail: "No active fleet alerts, stale nodes, or pending approvals.",
+        }),
       );
     } else {
-      for (const item of scopedItems) {
-        const actions: HTMLElement[] = [];
-        if (item.kind === "approval") {
-          actions.push(
-            h(
-              "button",
-              {
-                type: "button",
-                class: "btn btn-sm btn-primary",
-                onClick: () => opts.onOpenApp("approvals", { nodeId: item.nodeId }),
-              },
-              "Review & Decide",
-            ),
-          );
-        } else if (item.kind === "node_update") {
-          actions.push(
-            h(
-              "button",
-              {
-                type: "button",
-                class: "btn btn-sm",
-                onClick: () => opts.onOpenApp("fleet", { tab: "updates" }),
-              },
-              "Open Fleet Node Updates",
-            ),
-          );
-        } else {
-          actions.push(
-            h(
-              "button",
-              {
-                type: "button",
-                class: "btn btn-sm btn-primary",
-                onClick: () => opts.onOpenApp("monitor", { nodeId: item.nodeId }),
-              },
-              "Open Monitor",
-            ),
-            h(
-              "button",
-              {
-                type: "button",
-                class: "btn btn-sm",
-                onClick: () => opts.onOpenApp("agent", { nodeId: item.nodeId }),
-              },
-              "Ask Ops Agent",
-            ),
-          );
-        }
-        attnSection.append(
-          h(
-            "article",
-            { class: `ops-card ops-attn-card ops-attn--${item.severity}` },
-            h(
-              "div",
-              { class: "ops-card-head" },
+      for (const item of sortedItems) {
+        const pillTone =
+          item.severity === "critical"
+            ? "critical"
+            : item.severity === "warning"
+              ? "warning"
+              : item.severity === "action"
+                ? "info"
+                : "neutral";
+        const actionBtn =
+          item.kind === "approval"
+            ? h(
+                "button",
+                {
+                  type: "button",
+                  class: "btn btn-sm btn-primary",
+                  onClick: () => opts.onOpenApp("approvals", { nodeId: item.nodeId }),
+                },
+                "Review Approval",
+              )
+            : item.kind === "node_update"
+              ? h(
+                  "button",
+                  {
+                    type: "button",
+                    class: "btn btn-sm",
+                    onClick: () => opts.onOpenApp("fleet", { tab: "updates" }),
+                  },
+                  "Open Updates",
+                )
+              : h(
+                  "button",
+                  {
+                    type: "button",
+                    class: "btn btn-sm btn-primary",
+                    onClick: () => opts.onOpenApp("monitor", { nodeId: item.nodeId }),
+                  },
+                  "Inspect Node",
+                );
+
+        attnBody.push(
+          card({
+            title: item.title,
+            badge: statusPill({ status: pillTone, label: item.severity }),
+            actions: [actionBtn],
+            body: [
               h(
-                "span",
-                { class: `ops-pill ops-pill--${item.severity}` },
-                item.severity.toUpperCase(),
+                "p",
+                { class: "ops-muted" },
+                `${item.detail} | Rule: ${item.threshold}${item.lastSeenAt ? ` | Seen ${relativeTime(item.lastSeenAt)}` : ""}`,
               ),
-              h("strong", {}, item.title),
-            ),
-            h(
-              "div",
-              { class: "ops-muted" },
-              `${item.detail} | ${item.threshold}${item.lastSeenAt ? ` | ${relativeTime(item.lastSeenAt)}` : ""}`,
-            ),
-            h("div", { class: "ops-card-actions" }, ...actions),
-          ),
+            ],
+          }),
         );
       }
     }
 
-    const recentSection = h(
-      "section",
-      { class: "ops-section" },
-      h("h3", {}, "RECENT ACTIVITY"),
-    );
-    const scopedAudit = auditItems
-      .filter((a) => scope.kind !== "node" || a.nodeId === scope.nodeId)
-      .slice(0, 5);
-    if (scopedAudit.length === 0) {
-      recentSection.append(h("div", { class: "ops-muted" }, "No recent audit events."));
-    } else {
-      const list = h("div", { class: "ops-card" });
-      for (const row of scopedAudit) {
-        list.append(
-          h(
-            "div",
-            { class: "ops-activity-row" },
-            h("span", { class: "ops-muted" }, relativeTime(row.ts)),
-            h("span", { class: "ops-node-badge" }, row.nodeId || "hub"),
-            h("span", {}, `${row.eventType}${row.tool ? `: ${row.tool}` : ""} (${row.status})`),
-          ),
-        );
-      }
-      recentSection.append(list);
-    }
+    const attnSection = sectionBlock({
+      title: "Attention",
+      description: "Sorted by severity with plain-language reasons and direct actions.",
+      body: attnBody,
+    });
+
+    const recentAudit = auditItems.slice(0, 6);
+    const recentSection = sectionBlock({
+      title: "Recent Activity",
+      description: "Latest audited actions across the fleet and hub.",
+      actions: [
+        h(
+          "button",
+          {
+            type: "button",
+            class: "btn btn-sm",
+            onClick: () => opts.onOpenApp("audit"),
+          },
+          "Full Audit Log",
+        ),
+      ],
+      body: [
+        recentAudit.length === 0
+          ? emptyState({ title: "No recent activity", detail: "Audited events will appear here." })
+          : card({
+              body: recentAudit.map((row) =>
+                h(
+                  "div",
+                  { class: "ops-activity-row" },
+                  h("span", { class: "ops-muted" }, relativeTime(row.ts)),
+                  statusPill({ status: "neutral", label: row.nodeId || "hub" }),
+                  h("span", {}, `${row.eventType}${row.tool ? `: ${row.tool}` : ""} (${row.status})`),
+                ),
+              ),
+            }),
+      ],
+    });
 
     el.append(header, kpiStrip, attnSection, recentSection);
   };
 
-  function ovCard(title: string, value: string, sub: string, onClick: () => void): HTMLElement {
-    return h(
-      "button",
-      {
-        type: "button",
-        class: "fleet-ov-card",
-        onClick,
-      },
-      h("div", { class: "fleet-ov-title" }, title),
-      h("div", { class: "fleet-ov-value" }, value),
-      h("div", { class: "fleet-ov-sub" }, sub),
-    );
-  }
-
   const refresh = async (): Promise<void> => {
     try {
-      const [fleetRes, attnRes, apprRes, auditRes, latestRes, healthRes] = await Promise.all([
+      const [fleetRes, attnRes, apprRes, auditRes] = await Promise.all([
         fetchFleetSummaries(opts.api, false),
         opts.api.get<AttentionSnapshot>("/api/ops/attention").catch(() => null),
         listApprovals(opts.api, "pending").catch(() => []),
         listOpsAudit(opts.api, {}).catch(() => [] as OpsAuditRecord[]),
-        getLatestNodeUpdate(opts.api).catch(() => null),
-        opts.api.get<HubHealthSummary>("/api/hub/health").catch(() => null),
       ]);
       if (disposed) return;
       summaries = fleetRes.items ?? [];
       attention = attnRes;
       approvals = apprRes;
       auditItems = auditRes ?? [];
-      cachedLatestVersion = fleetRes.latestVersion ?? latestRes?.release?.latestVersion ?? null;
-      hubHealth = healthRes;
       loading = false;
       errorMsg = null;
       render();
@@ -384,11 +297,9 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
     }
   };
 
-  const offScope = subscribeScope(() => render());
   const offFleet = opts.events.on("ops.fleet", () => void refresh());
   const offAttn = opts.events.on("ops.attention", () => void refresh());
   const offAppr = opts.events.on("ops.approval", () => void refresh());
-  const timer = window.setInterval(() => void refresh(), 30_000);
   void refresh();
 
   return {
@@ -396,11 +307,9 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
     refresh,
     dispose() {
       disposed = true;
-      offScope();
       offFleet();
       offAttn();
       offAppr();
-      window.clearInterval(timer);
     },
   };
 }

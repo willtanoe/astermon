@@ -13,6 +13,7 @@ import {
   type OpsApproval,
 } from "../ops/api";
 import { enableApprovalPushAlerts } from "../ops/push";
+import { pageHeader, statusPill } from "../../ui/primitives";
 
 type FilterTab = "pending" | "history" | "all";
 
@@ -73,7 +74,12 @@ class ApprovalsView {
     this.reauthEl = h("div", { class: "ops-reauth-panel hidden" });
     this.listEl = h("div", { class: "ops-cards" });
 
-    root.append(toolbar, this.reauthEl, this.listEl);
+    const header = pageHeader({
+      title: "Approvals",
+      badge: statusPill({ status: "neutral", label: "Human Gate" }),
+      subtitle: "Mutating Ops Agent actions require explicit admin approval before execution.",
+    });
+    root.append(header, toolbar, this.reauthEl, this.listEl);
 
     this.unsub.push(
       this.ctx.events.on("ops.approval", () => void this.load()),

@@ -2,7 +2,7 @@
 
 import type { FleetNodeSummary } from "../ops/api";
 
-export type FleetFilter = "all" | "online" | "offline" | "stale" | "outdated" | "failed";
+export type FleetFilter = "all" | "online" | "attention" | "offline" | "stale" | "outdated" | "failed";
 
 export type FleetSortField =
   | "label"
@@ -25,14 +25,26 @@ export interface FleetQueryState {
 
 export interface FleetHeaderCounts {
   online: number;
+  attention: number;
   offline: number;
   stale: number;
   outdated: number;
   failed: number;
 }
 
+export function isNodeAttention(n: FleetNodeSummary): boolean {
+  if (n.status === "stale") return true;
+  if ((n.failedServiceCount ?? 0) > 0) return true;
+  const ms = n.metricStatuses;
+  if (!ms) return false;
+  return [ms.cpu, ms.memory, ms.swap, ms.disk, ms.load].some(
+    (s) => s?.status === "warning" || s?.status === "critical",
+  );
+}
+
 export function computeFleetCounts(items: FleetNodeSummary[]): FleetHeaderCounts {
   let online = 0;
+  let attention = 0;
   let offline = 0;
   let stale = 0;
   let outdated = 0;
@@ -41,10 +53,11 @@ export function computeFleetCounts(items: FleetNodeSummary[]): FleetHeaderCounts
     if (n.status === "online") online += 1;
     else if (n.status === "stale") stale += 1;
     else offline += 1;
+    if (isNodeAttention(n)) attention += 1;
     if (n.updateAvailable) outdated += 1;
     if ((n.failedServiceCount ?? 0) > 0) failed += 1;
   }
-  return { online, offline, stale, outdated, failed };
+  return { online, attention, offline, stale, outdated, failed };
 }
 
 export function filterAndSortFleet(
@@ -54,6 +67,7 @@ export function filterAndSortFleet(
   const q = query.search.trim().toLowerCase();
   const filtered = items.filter((n) => {
     if (query.filter === "online" && n.status !== "online") return false;
+    if (query.filter === "attention" && !isNodeAttention(n)) return false;
     if (query.filter === "offline" && n.status !== "offline") return false;
     if (query.filter === "stale" && n.status !== "stale") return false;
     if (query.filter === "outdated" && !n.updateAvailable) return false;

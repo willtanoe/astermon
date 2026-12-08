@@ -21,8 +21,25 @@ import {
   subscribeScope,
   type GlobalScope,
 } from "../../core/scope";
-import { fetchFleetSummaries, type AttentionThresholds, type FleetNodeSummary } from "../ops/api";
+import {
+  fetchFleetSummaries,
+  listApprovals,
+  listOpsAudit,
+  type AttentionThresholds,
+  type FleetNodeSummary,
+  type OpsApproval,
+  type OpsAuditRecord,
+} from "../ops/api";
 import { renderRadialGauge, type GaugeStatus } from "../../ui/radial-gauge";
+import {
+  card,
+  emptyState,
+  noticeBanner,
+  pageHeader,
+  statTile,
+  statusPill,
+  tabsControl,
+} from "../../ui/primitives";
 import { renderUpdatesTab } from "../controlpanel/updates";
 import type {
   ComponentHealth,
@@ -91,6 +108,10 @@ class MonitorApp {
   private fleetError: string | null = null;
   private updatesCleanup: (() => void) | null = null;
   private scope: GlobalScope = getScope();
+  private nodeTab: "overview" | "monitor" | "services" | "approvals" | "activity" | "settings" = "monitor";
+  private nodeApprovals: OpsApproval[] = [];
+  private nodeAudit: OpsAuditRecord[] = [];
+  private nodeTabLoadedFor: string | null = null;
   private localScopeOverride = false;
   private readonly scopeSelect: HTMLSelectElement;
   private readonly fleetHost: HTMLElement;
@@ -137,6 +158,17 @@ class MonitorApp {
     if (typeof pInit?.nodeId === "string" && pInit.nodeId) {
       this.scope = { kind: "node", nodeId: pInit.nodeId };
       this.localScopeOverride = true;
+    }
+    const initTab = pInit?.tab;
+    if (
+      initTab === "overview" ||
+      initTab === "monitor" ||
+      initTab === "services" ||
+      initTab === "approvals" ||
+      initTab === "activity" ||
+      initTab === "settings"
+    ) {
+      this.nodeTab = initTab;
     }
     this.scopeSelect.addEventListener("change", () => {
       this.scope = parseScopeValue(this.scopeSelect.value);
@@ -211,11 +243,24 @@ class MonitorApp {
     ctx.onReopen((params) => {
       const p = params as Record<string, unknown> | undefined;
       const pNode = typeof p?.nodeId === "string" ? p.nodeId : "";
+      const pTab = p?.tab;
+      if (
+        pTab === "overview" ||
+        pTab === "monitor" ||
+        pTab === "services" ||
+        pTab === "approvals" ||
+        pTab === "activity" ||
+        pTab === "settings"
+      ) {
+        this.nodeTab = pTab;
+      }
       if (pNode) {
         this.scope = { kind: "node", nodeId: pNode };
         this.localScopeOverride = true;
         this.renderScopeOptions();
         this.onScopeChanged();
+      } else {
+        this.renderFleetOrNode();
       }
     });
     const onVisibility = () => {
@@ -788,15 +833,269 @@ class MonitorApp {
     const nodeId = this.scope.nodeId;
     const node = this.fleetSummaries.find((n) => n.nodeId === nodeId);
     if (!node) {
-      this.fleetHost.appendChild(banner("warning", `Node '${nodeId}' not found or not accessible.`));
+      this.fleetHost.appendChild(
+        noticeBanner({ kind: "warning", message: `Node '${nodeId}' not found or not accessible.` }),
+      );
       return;
     }
+
+    if (this.nodeTabLoadedFor !== nodeId) {
+      this.nodeTabLoadedFor = nodeId;
+      void Promise.all([
+        listApprovals(this.ctx.api, "pending")
+          .then((all) => all.filter((a) => a.nodeId === nodeId))
+          .catch(() => [] as OpsApproval[]),
+        listOpsAudit(this.ctx.api, { nodeId }).catch(() => [] as OpsAuditRecord[]),
+      ]).then(([apprs, audits]) => {
+        if (this.disposed || this.scope.kind !== "node" || this.scope.nodeId !== nodeId) return;
+        this.nodeApprovals = apprs;
+        this.nodeAudit = audits;
+        if (this.nodeTab === "approvals" || this.nodeTab === "activity") {
+          this.renderFleetOrNode();
+        }
+      });
+    }
+
+    const nodeHeader = pageHeader({
+      title: node.label,
+      badge: statusPill({
+        status: node.status === "online" ? "online" : node.status === "stale" ? "stale" : "offline",
+        label: node.status,
+      }),
+      subtitle: `${node.osShort ?? "Linux"}${node.arch ? ` (${node.arch})` : ""} | Agent ${node.agentVersion ?? "unknown"}`,
+      actions: [
+        h(
+          "button",
+          {
+            type: "button",
+            class: "btn btn-sm",
+            onClick: () => {
+              window.location.hash = "#/fleet";
+            },
+          },
+          "Back to Fleet",
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "btn btn-sm btn-primary",
+            onClick: () => this.ctx.openApp("agent", { nodeId: node.nodeId }),
+          },
+          "Ask Ops Agent",
+        ),
+      ],
+    });
+    this.fleetHost.appendChild(nodeHeader);
+
+    const tabs = tabsControl({
+      label: "Node detail sections",
+      activeId: this.nodeTab,
+      tabs: [
+        { id: "overview", label: "Overview" },
+        { id: "monitor", label: "Monitor" },
+        {
+          id: "services",
+          label: "Services",
+          badge: (node.failedServiceCount ?? 0) > 0 ? node.failedServiceCount : null,
+        },
+        {
+          id: "approvals",
+          label: "Approvals",
+          badge: this.nodeApprovals.length > 0 ? this.nodeApprovals.length : null,
+        },
+        { id: "activity", label: "Activity" },
+        { id: "settings", label: "Settings" },
+      ],
+      onChange: (next) => {
+        this.nodeTab = next;
+        const targetHash =
+          next === "overview"
+            ? `#/nodes/${encodeURIComponent(nodeId)}`
+            : `#/nodes/${encodeURIComponent(nodeId)}/${next}`;
+        if (window.location.hash !== targetHash) {
+          window.history.replaceState(null, "", targetHash);
+        }
+        this.renderFleetOrNode();
+      },
+    });
+    this.fleetHost.appendChild(tabs);
 
     if (node.status !== "online") {
       const age = node.lastSeenAt ? relativeTime(node.lastSeenAt) : "unknown age";
       this.bannerHost.appendChild(
         banner("warning", `Node is ${node.status}. Showing last known cached values (stale: ${age}).`),
       );
+    }
+
+    if (this.nodeTab === "overview") {
+      this.fleetHost.appendChild(
+        h(
+          "div",
+          { class: "ui-stat-grid" },
+          statTile({
+            label: "Status",
+            value: node.status,
+            detail: node.lastSeenAt ? `Last seen ${relativeTime(node.lastSeenAt)}` : "Never seen",
+            tone: node.status === "online" ? "ok" : node.status === "stale" ? "warning" : "critical",
+          }),
+          statTile({
+            label: "Uptime",
+            value: formatAbsentMetric(node.uptimeSecs, (v) => formatDuration(v)),
+            detail: node.kernelShort ?? "Kernel unknown",
+          }),
+          statTile({
+            label: "Failed Services",
+            value: node.failedServiceCount !== null ? String(node.failedServiceCount) : "n/a",
+            detail: (node.failedServiceCount ?? 0) > 0 ? (node.failedServiceNames ?? []).slice(0, 3).join(", ") : "None",
+            tone: (node.failedServiceCount ?? 0) > 0 ? "warning" : "ok",
+            onClick: () => {
+              this.nodeTab = "services";
+              this.renderFleetOrNode();
+            },
+          }),
+          statTile({
+            label: "Pending Approvals",
+            value: String(this.nodeApprovals.length),
+            detail: "Awaiting human decision",
+            tone: this.nodeApprovals.length > 0 ? "warning" : "neutral",
+            onClick: () => {
+              this.nodeTab = "approvals";
+              this.renderFleetOrNode();
+            },
+          }),
+        ),
+      );
+      this.fleetHost.appendChild(
+        card({
+          title: "Resource Monitor",
+          actions: [
+            h(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-sm btn-primary",
+                onClick: () => {
+                  this.nodeTab = "monitor";
+                  this.renderFleetOrNode();
+                },
+              },
+              "Open Radial Gauges",
+            ),
+          ],
+          body: [
+            h(
+              "p",
+              { class: "ops-muted" },
+              `CPU ${formatAbsentMetric(node.cpuPercent, (v) => formatPercent(v))} | Memory ${formatAbsentMetric(node.memUsedPercent, (v) => formatPercent(v))} | Disk ${node.worstMount ? `${node.worstMount} ${node.maxDiskPercent ?? "n/a"}%` : "n/a"}`,
+            ),
+          ],
+        }),
+      );
+      return;
+    }
+
+    if (this.nodeTab === "services") {
+      const failBody: HTMLElement[] = [];
+      if (node.failedServiceCount === null) {
+        failBody.push(emptyState({ title: "Services not reported", detail: "Upgrade astermon-node to report systemd status." }));
+      } else if (node.failedServiceCount === 0) {
+        failBody.push(emptyState({ title: "All systemd units healthy", detail: "No failed systemd services on this node." }));
+      } else {
+        const names = node.failedServiceNames ?? [];
+        failBody.push(
+          noticeBanner({
+            kind: "warning",
+            message: `${node.failedServiceCount} failed unit(s): ${names.join(", ") || "see journal"}`,
+          }),
+        );
+      }
+      this.fleetHost.appendChild(card({ title: "Systemd Services", body: failBody }));
+      return;
+    }
+
+    if (this.nodeTab === "approvals") {
+      if (this.nodeApprovals.length === 0) {
+        this.fleetHost.appendChild(
+          emptyState({
+            title: "No pending approvals for this node",
+            action: h(
+              "button",
+              { type: "button", class: "btn btn-sm", onClick: () => this.ctx.openApp("approvals", { nodeId }) },
+              "Open Approvals Queue",
+            ),
+          }),
+        );
+      } else {
+        for (const a of this.nodeApprovals) {
+          this.fleetHost.appendChild(
+            card({
+              title: a.tool,
+              badge: statusPill({ status: "warning", label: a.status }),
+              actions: [
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    class: "btn btn-sm btn-primary",
+                    onClick: () => this.ctx.openApp("approvals", { nodeId }),
+                  },
+                  "Review & Decide",
+                ),
+              ],
+              body: [h("p", { class: "ops-muted" }, a.summary || `Requested ${relativeTime(a.createdAt)}`)],
+            }),
+          );
+        }
+      }
+      return;
+    }
+
+    if (this.nodeTab === "activity") {
+      if (this.nodeAudit.length === 0) {
+        this.fleetHost.appendChild(emptyState({ title: "No recent node activity", detail: "Audited actions for this node will appear here." }));
+      } else {
+        this.fleetHost.appendChild(
+          card({
+            title: "Recent Node Activity",
+            body: this.nodeAudit.slice(0, 15).map((ev) =>
+              h(
+                "div",
+                { class: "ops-activity-row" },
+                h("span", { class: "ops-muted" }, relativeTime(ev.ts)),
+                statusPill({ status: "neutral", label: ev.status }),
+                h("span", {}, `${ev.eventType}${ev.tool ? `: ${ev.tool}` : ""} - ${ev.summary}`),
+              ),
+            ),
+          }),
+        );
+      }
+      return;
+    }
+
+    if (this.nodeTab === "settings") {
+      this.fleetHost.appendChild(
+        h(
+          "div",
+          { class: "ui-stat-grid" },
+          statTile({
+            label: "Self-Update",
+            value: node.allowSelfUpdate === null ? "n/a" : node.allowSelfUpdate ? "Enabled" : "Disabled",
+            detail: "Node policy allow_self_update",
+          }),
+          statTile({
+            label: "Mutating Tools",
+            value: node.mutateEnabled === null ? "n/a" : node.mutateEnabled ? "Enabled" : "Read-only",
+            detail: `${node.allowedToolsCount ?? 0} allowed tools`,
+          }),
+        ),
+      );
+      const updSection = h("section", { class: "mon-section" }, h("h3", { class: "mon-section-title" }, "Node Updates"));
+      const updHost = h("div", {});
+      this.updatesCleanup = renderUpdatesTab({ ctx: this.ctx, host: updHost, actions: h("div", {}) });
+      updSection.appendChild(updHost);
+      this.fleetHost.appendChild(updSection);
+      return;
     }
 
     const cpuHist = node.history.map((s) => s.cpuPercent).filter((v): v is number => typeof v === "number");
@@ -1207,7 +1506,6 @@ class MonitorApp {
       const percent = total > 0 ? Math.min(100, Math.max(0, (used / total) * 100)) : 0;
       const fill = h("div", { class: "progress-bar" });
       fill.style.width = `${percent.toFixed(1)}%`;
-      if (percent > 90) fill.classList.add("is-error");
       body.appendChild(
         h(
           "tr",

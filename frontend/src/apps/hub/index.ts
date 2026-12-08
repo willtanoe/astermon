@@ -4,8 +4,15 @@
 import { h } from "../../core/dom";
 import { formatBytes, formatDuration, relativeTime } from "../../core/format";
 import type { AppContext, AppDefinition } from "../../core/app";
-import { banner, emptyBlock, loadingBlock } from "../../components/states";
 import { fetchFleetSummaries, type FleetNodeSummary } from "../ops/api";
+import {
+  card,
+  emptyState,
+  noticeBanner,
+  pageHeader,
+  skeletonBlock,
+  statusPill,
+} from "../../ui/primitives";
 
 interface HubHealthResponse {
   status: "ok" | "degraded" | string;
@@ -128,16 +135,11 @@ export const hubApp: AppDefinition = {
   singleton: true,
   mount(ctx: AppContext) {
     const root = h("div", { class: "ops-app ops-hub-app", dataset: { testid: "hub-view" } });
-    const header = h(
-      "div",
-      { class: "ops-header" },
-      h(
-        "div",
-        { class: "ops-header-title" },
-        h("h2", {}, "Hub Control Plane"),
-        h("span", { class: "ops-pill" }, "Scope: Hub"),
-      ),
-    );
+    const header = pageHeader({
+      title: "Hub Control Plane",
+      badge: statusPill({ status: "neutral", label: "Hub Only" }),
+      subtitle: "Control plane process health, database, LLM sidecar, and release status (not a managed node).",
+    });
     const body = h("div", { class: "ops-hub-body" });
     root.append(header, body);
     ctx.root.appendChild(root);
@@ -149,7 +151,7 @@ export const hubApp: AppDefinition = {
     async function load(checkUpdates = false): Promise<void> {
       if (disposed) return;
       if (!loading && body.children.length === 0) {
-        body.replaceChildren(loadingBlock("Loading Hub health..."));
+        body.replaceChildren(skeletonBlock(5));
       }
       loading = true;
       try {
@@ -176,15 +178,15 @@ export const hubApp: AppDefinition = {
       } catch (err) {
         if (disposed) return;
         body.replaceChildren(
-          emptyBlock(
-            "Failed to load Hub health",
-            err instanceof Error ? err.message : String(err),
-            h(
+          emptyState({
+            title: "Failed to load Hub health",
+            detail: err instanceof Error ? err.message : String(err),
+            action: h(
               "button",
               { type: "button", class: "btn btn-sm", onClick: () => void load(false) },
               "Retry",
             ),
-          ),
+          }),
         );
       } finally {
         loading = false;
@@ -211,20 +213,22 @@ export const hubApp: AppDefinition = {
 
       if (health.issues && health.issues.length > 0) {
         children.push(
-          banner("warning", `Hub health degraded: ${health.issues.join("; ")}`),
+          noticeBanner({
+            kind: "warning",
+            message: `Hub health degraded: ${health.issues.join("; ")}`,
+          }),
         );
       }
 
       if (nodesOut) {
         children.push(
-          h(
-            "div",
-            { class: "ops-card ops-hub-local-banner" },
-            h(
-              "div",
-              { class: "ops-card-head" },
-              h("strong", {}, `Co-located Local Node: ${nodesOut.label}`),
-              h("span", { class: `ops-pill ops-pill--${nodesOut.status}` }, nodesOut.status),
+          card({
+            title: `Co-located Local Node: ${nodesOut.label}`,
+            badge: statusPill({
+              status: nodesOut.status === "online" ? "online" : nodesOut.status === "stale" ? "stale" : "offline",
+              label: nodesOut.status,
+            }),
+            actions: [
               h(
                 "button",
                 {
@@ -234,15 +238,21 @@ export const hubApp: AppDefinition = {
                 },
                 "Open Local Node Monitor",
               ),
-            ),
-          ),
+            ],
+            body: [
+              h(
+                "p",
+                { class: "ops-muted" },
+                "Host OS metrics (CPU, memory, disk, services) belong to the co-located node agent, not the Hub process.",
+              ),
+            ],
+          }),
         );
       } else {
         children.push(
-          emptyBlock(
-            "Hub machine metrics unavailable: enroll the local node agent to monitor this host.",
-            undefined,
-            h(
+          emptyState({
+            title: "Hub machine metrics unavailable: enroll the local node agent to monitor this host.",
+            action: h(
               "button",
               {
                 type: "button",
@@ -251,49 +261,77 @@ export const hubApp: AppDefinition = {
               },
               "Open Fleet",
             ),
-          ),
+          }),
         );
       }
 
+      const tlsHttps = window.location.protocol === "https:";
       const kpiGrid = h(
         "div",
-        { class: "mon-summary" },
-        metricCard(
-          "Hub Status",
-          health.status.toUpperCase(),
-          `Uptime ${formatDuration(health.uptimeSecs)}`,
-        ),
-        metricCard(
-          "SQLite & WAL",
-          health.dbOk ? "Healthy" : "Error",
-          `DB ${formatBytes(health.dbSizeBytes)} / WAL ${formatBytes(health.walSizeBytes)}`,
-        ),
-        metricCard(
-          "Metric Rollups",
-          health.rollupsPaused ? "Paused (<500 MiB free)" : "Active",
-          `${health.retentionDays}-day retention`,
-        ),
-        metricCard(
-          "SSE Clients",
-          String(health.sseClientCount),
-          "Active browser event streams",
-        ),
-        metricCard(
-          "LLM Sidecar",
-          health.sidecar?.configured
-            ? health.sidecar.reachable
-              ? "Reachable"
-              : "Unavailable"
-            : "Not configured",
-          health.sidecar?.lastError || health.sidecar?.model || "No model configured",
-        ),
-        metricCard(
-          "Daily LLM Usage",
-          usage?.todayCostUsd !== undefined ? `$${usage.todayCostUsd.toFixed(4)}` : "n/a",
-          usage?.todayTokens !== undefined
-            ? `${usage.todayTokens.toLocaleString()} tokens today`
-            : "Usage unavailable",
-        ),
+        { class: "ui-card-grid" },
+        card({
+          title: "Hub Process",
+          badge: statusPill({
+            status: health.status === "ok" ? "ok" : "warning",
+            label: health.status.toUpperCase(),
+          }),
+          body: [
+            h("div", { class: "ui-stat-value" }, `v${health.version}`),
+            h("div", { class: "ui-stat-detail" }, `Uptime ${formatDuration(health.uptimeSecs)}`),
+          ],
+        }),
+        card({
+          title: "Database & Rollups",
+          badge: statusPill({ status: health.dbOk ? "ok" : "critical", label: health.dbOk ? "Healthy" : "Error" }),
+          body: [
+            h("div", { class: "ui-stat-value" }, formatBytes(health.dbSizeBytes)),
+            h(
+              "div",
+              { class: "ui-stat-detail" },
+              `WAL ${formatBytes(health.walSizeBytes)} | Rollups ${health.rollupsPaused ? "paused" : "active"} (${health.retentionDays}d)`,
+            ),
+          ],
+        }),
+        card({
+          title: "LLM Sidecar & SSE",
+          badge: statusPill({
+            status: health.sidecar?.configured
+              ? health.sidecar.reachable
+                ? "ok"
+                : "warning"
+              : "neutral",
+            label: health.sidecar?.configured
+              ? health.sidecar.reachable
+                ? "Reachable"
+                : "Unavailable"
+              : "Not configured",
+          }),
+          body: [
+            h("div", { class: "ui-stat-value" }, `${health.sseClientCount} SSE`),
+            h(
+              "div",
+              { class: "ui-stat-detail" },
+              `Model: ${health.sidecar?.model || "none"} | Today: ${usage?.todayCostUsd !== undefined ? `$${usage.todayCostUsd.toFixed(4)}` : "n/a"}`,
+            ),
+          ],
+        }),
+        card({
+          title: "Origin & TLS",
+          badge: statusPill({
+            status: tlsHttps ? "ok" : "warning",
+            label: tlsHttps ? "HTTPS" : "HTTP",
+          }),
+          body: [
+            h("div", { class: "ui-stat-value" }, window.location.host),
+            h(
+              "div",
+              { class: "ui-stat-detail" },
+              tlsHttps
+                ? "Browser connection is encrypted over HTTPS."
+                : "Plain HTTP connection; terminate TLS via reverse proxy for production.",
+            ),
+          ],
+        }),
       );
       children.push(kpiGrid);
 
@@ -326,45 +364,37 @@ export const hubApp: AppDefinition = {
       );
 
       const relState = describeHubReleaseState(updates);
-      const updateCard = h(
-        "section",
-        { class: "ops-card ops-hub-updates" },
-        h(
-          "div",
-          { class: "ops-card-head" },
-          h("h3", {}, "Hub Software Release"),
-          h("span", { class: relState.pillClass }, relState.pillText),
-        ),
-        h("p", { class: "ops-muted" }, relState.summaryText),
-        relState.errorText ? banner("warning", relState.errorText) : null,
-        h("pre", { class: "ops-pre" }, upgradeCmd),
-        updates.upgradeDocs ? h("p", { class: "ops-muted" }, updates.upgradeDocs) : null,
-        h("div", { class: "ops-card-actions" }, checkBtn, copyBtn),
-      );
+      const updateCard = card({
+        title: "Hub Software Release",
+        badge: statusPill({
+          status:
+            relState.status === "up_to_date"
+              ? "ok"
+              : relState.status === "never_checked"
+                ? "neutral"
+                : "warning",
+          label: relState.pillText,
+        }),
+        actions: [checkBtn, copyBtn],
+        body: [
+          h("p", { class: "ops-muted" }, relState.summaryText),
+          relState.errorText ? noticeBanner({ kind: "warning", message: relState.errorText }) : null,
+          h("pre", { class: "ops-pre" }, upgradeCmd),
+          updates.upgradeDocs ? h("p", { class: "ops-muted" }, updates.upgradeDocs) : null,
+        ],
+      });
       children.push(updateCard);
 
       body.replaceChildren(...children.filter((x): x is HTMLElement => x !== null));
     }
 
-    function metricCard(title: string, value: string, sub: string): HTMLElement {
-      return h(
-        "div",
-        { class: "mon-card" },
-        h("div", { class: "mon-card-title" }, title),
-        h("div", { class: "mon-card-value" }, value),
-        h("div", { class: "mon-card-sub muted small" }, sub),
-      );
-    }
-
     const offAttn = ctx.events.on("ops.attention", () => void load(false));
-    const timer = window.setInterval(() => void load(false), 30_000);
     void load(false);
 
     return {
       destroy() {
         disposed = true;
         offAttn();
-        window.clearInterval(timer);
       },
     };
   },

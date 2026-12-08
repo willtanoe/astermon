@@ -31,6 +31,16 @@ import {
   type FleetSortField,
 } from "./logic";
 import { renderNodeStatusPanel } from "./status";
+import {
+  emptyState,
+  noticeBanner,
+  openDrawer,
+  pageHeader,
+  rowActionMenu,
+  segmentedControl,
+  skeletonBlock,
+  statusPill,
+} from "../../ui/primitives";
 import { renderUpdatesTab } from "../controlpanel/updates";
 
 export type NodeInstallCommandResult =
@@ -86,8 +96,8 @@ class FleetView {
   private fleetTab: "nodes" | "updates" = "nodes";
   private updatesCleanup: (() => void) | null = null;
   private statusLoading = false;
-  private autoRefresh = true;
-  private refreshTimer: number | null = null;
+  private addDrawerForm!: HTMLFormElement;
+  private drawerHandle: { close: () => void } | null = null;
   private createdToken: CreatedEnrollmentToken | null = null;
   private enableSelfUpdateOpt = false;
   private waitingForLabel: string | null = null;
@@ -134,7 +144,7 @@ class FleetView {
       this.fleetTab = "updates";
     }
     const initFilter = pInit?.filter;
-    if (initFilter === "online" || initFilter === "offline" || initFilter === "stale" || initFilter === "outdated" || initFilter === "failed") {
+    if (initFilter === "online" || initFilter === "attention" || initFilter === "offline" || initFilter === "stale" || initFilter === "outdated" || initFilter === "failed") {
       this.filter = initFilter;
     }
     const initNode = typeof pInit?.nodeId === "string" ? pInit.nodeId : "";
@@ -144,6 +154,28 @@ class FleetView {
       const gs = getScope();
       if (gs.kind === "node") this.selectedNodeId = gs.nodeId;
     }
+
+    const addNodeBtn = h(
+      "button",
+      {
+        type: "button",
+        class: "btn btn-sm btn-primary",
+        onClick: () => this.openAddNodeDrawer(),
+      },
+      "+ Add Node",
+    );
+
+    const headerEl = pageHeader({
+      title: "Fleet",
+      badge: statusPill({ status: "neutral", label: "Nodes Only" }),
+      subtitle: "Managed Linux servers enrolled with the Hub.",
+      actions: [addNodeBtn],
+    });
+
+    const infoBanner = noticeBanner({
+      kind: "info",
+      message: "Nodes run astermon-node and send signed heartbeats every 15s (stale >45s, offline >90s). Click any row to open Node Detail.",
+    });
 
     const form = h("form", { class: "ops-toolbar" });
     this.labelInput = h("input", {
@@ -164,24 +196,13 @@ class FleetView {
       "Enable self-update on this node",
     );
     const enrollBtn = h("button", { type: "submit", class: "btn btn-primary btn-sm" }, "Create Enrollment Token");
-    const refreshBtn = h("button", { type: "button", class: "btn btn-sm" }, "Refresh");
-    refreshBtn.addEventListener("click", () => void this.load(true));
-    const autoCheck = h("input", { type: "checkbox", checked: true }) as HTMLInputElement;
-    autoCheck.addEventListener("change", () => {
-      this.autoRefresh = autoCheck.checked;
-    });
-    const autoLabel = h(
-      "label",
-      { class: "row-gap small muted", style: "margin-left:auto;cursor:pointer" },
-      autoCheck,
-      "Auto-refresh (30s)",
-    );
 
-    form.append(this.labelInput, selfUpdateLabel, enrollBtn, refreshBtn, autoLabel);
+    form.append(this.labelInput, selfUpdateLabel, enrollBtn);
     form.addEventListener("submit", (e: Event) => {
       e.preventDefault();
       void this.handleCreateToken();
     });
+    this.addDrawerForm = form as HTMLFormElement;
 
     const filterBar = h("div", { class: "ops-toolbar ops-fleet-filters" });
     this.searchInput = h("input", {
@@ -207,9 +228,7 @@ class FleetView {
     this.nodesPane = h(
       "div",
       {},
-      form,
-      this.tokenBox,
-      this.pendingTokensHost,
+      infoBanner,
       this.dialogHost,
       this.headerHost,
       filterBar,
@@ -218,15 +237,19 @@ class FleetView {
     );
     this.updatesPane = h("div", { class: "ops-fleet-updates-pane hidden" });
 
-    root.append(this.hubBannerHost, this.fleetTabsBar, this.nodesPane, this.updatesPane);
+    root.append(headerEl, this.hubBannerHost, this.fleetTabsBar, this.nodesPane, this.updatesPane);
     this.renderFleetTabs();
     this.renderHubBanner();
 
+    const onShellRefresh = () => void this.load(false);
+    window.addEventListener("astermon:refresh", onShellRefresh);
     this.unsubs.push(
+      () => window.removeEventListener("astermon:refresh", onShellRefresh),
       this.ctx.events.on("ops.fleet", () => void this.load(false)),
       this.ctx.events.on("ops.node", () => void this.load(false)),
       this.ctx.events.on("ops.approval", () => void this.load(false)),
       this.ctx.events.on("ops.release", () => void this.load(false)),
+      this.ctx.events.on("ops.attention", () => void this.load(false)),
       subscribeScope((gs) => {
         this.renderHubBanner();
         if (gs.kind === "node") {
@@ -258,15 +281,24 @@ class FleetView {
       this.renderTable();
     });
 
-    this.refreshTimer = window.setInterval(() => {
-      if (this.autoRefresh && !document.hidden) {
-        void this.load(false);
-      }
-    }, 30_000);
     if (this.fleetTab === "updates") {
       this.switchFleetTab("updates");
     }
+    this.renderHeader();
+    this.renderTable();
     void this.load(false);
+  }
+
+  private openAddNodeDrawer(): void {
+    this.drawerHandle?.close();
+    this.drawerHandle = openDrawer({
+      title: "Add Node",
+      subtitle: "Create a single-use enrollment token and run the install command on your Linux server.",
+      body: [this.addDrawerForm, this.tokenBox, this.pendingTokensHost],
+      onClose: () => {
+        this.drawerHandle = null;
+      },
+    });
   }
 
   private renderHubBanner(): void {
@@ -331,12 +363,10 @@ class FleetView {
   destroy(): void {
     this.destroyed = true;
     this.createdToken = null;
+    this.drawerHandle?.close();
+    this.drawerHandle = null;
     this.updatesCleanup?.();
     this.updatesCleanup = null;
-    if (this.refreshTimer !== null) {
-      window.clearInterval(this.refreshTimer);
-      this.refreshTimer = null;
-    }
     for (const u of this.unsubs) u();
     this.unsubs = [];
   }
@@ -658,45 +688,30 @@ class FleetView {
   }
 
   private renderHeader(): void {
+    void this.latestVersion;
+    void this.pendingApprovalsCount;
     clear(this.headerHost);
     const counts = computeFleetCounts(this.items);
-    const pill = (label: string, filter: FleetFilter, cls = "") =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: `ops-pill ops-fleet-count-btn ${cls} ${this.filter === filter ? "is-active" : ""}`.trim(),
-          onClick: () => {
-            this.filter = this.filter === filter ? "all" : filter;
-            this.renderHeader();
-            this.renderTable();
-          },
-        },
-        label,
-      );
-
+    const segValue: "all" | "online" | "attention" | "offline" =
+      this.filter === "online" || this.filter === "attention" || this.filter === "offline"
+        ? this.filter
+        : "all";
     this.headerHost.append(
-      pill(`${this.items.length} all`, "all"),
-      pill(`${counts.online} online`, "online", "ops-pill--ok"),
-      pill(`${counts.offline} offline`, "offline", counts.offline > 0 ? "ops-pill--warn" : ""),
-      pill(`${counts.stale} stale`, "stale", counts.stale > 0 ? "ops-pill--warn" : ""),
-      pill(
-        this.latestVersion === null && counts.outdated === 0
-          ? "latest unknown"
-          : `${counts.outdated} outdated`,
-        "outdated",
-        counts.outdated > 0 ? "ops-pill--warn" : "",
-      ),
-      pill(`${counts.failed} failed services`, "failed", counts.failed > 0 ? "ops-pill--error" : ""),
-      h(
-        "button",
-        {
-          type: "button",
-          class: `ops-pill ops-fleet-count-btn ${this.pendingApprovalsCount > 0 ? "ops-pill--warn" : ""}`.trim(),
-          onClick: () => this.openApp("approvals"),
+      segmentedControl({
+        label: "Filter nodes by status",
+        value: segValue,
+        options: [
+          { value: "all", label: "All", count: this.items.length },
+          { value: "online", label: "Online", count: counts.online },
+          { value: "attention", label: "Attention", count: counts.attention },
+          { value: "offline", label: "Offline", count: counts.offline },
+        ],
+        onChange: (next) => {
+          this.filter = next;
+          this.renderHeader();
+          this.renderTable();
         },
-        `${this.pendingApprovalsCount} pending approvals`,
-      ),
+      }),
     );
   }
 
@@ -713,36 +728,32 @@ class FleetView {
   private renderTable(): void {
     clear(this.tableHost);
     if (this.loading && this.items.length === 0) {
-      this.tableHost.append(
-        h("div", { class: "ops-card ops-skeleton" }, h("div", { class: "ops-muted" }, "Loading fleet nodes...")),
-      );
+      this.tableHost.append(skeletonBlock(4));
       return;
     }
     if (this.forbidden) {
       this.tableHost.append(
-        h("div", { class: "ops-banner ops-banner--warn" }, "Permission required to view fleet nodes."),
+        noticeBanner({ kind: "warning", message: "Permission required to view fleet nodes." }),
       );
       return;
     }
     if (this.errorMsg && this.items.length === 0) {
       this.tableHost.append(
-        h(
-          "div",
-          { class: "ops-banner ops-banner--error" },
-          h("span", {}, this.errorMsg),
-          h("button", { type: "button", class: "btn btn-sm", onClick: () => void this.load(true) }, "Retry"),
-        ),
+        noticeBanner({
+          kind: "danger",
+          message: this.errorMsg,
+          action: h("button", { type: "button", class: "btn btn-sm", onClick: () => void this.load(true) }, "Retry"),
+        }),
       );
       return;
     }
 
     if (this.items.length === 1 && this.items[0]?.isLocal) {
       this.tableHost.append(
-        h(
-          "div",
-          { class: "ops-banner ops-banner--ok" },
-          "Your fleet currently has only the local server node. Enter a label above and click Create Enrollment Token to add another Linux server.",
-        ),
+        noticeBanner({
+          kind: "info",
+          message: "Your fleet currently has only the local server node. Click + Add Node to enroll another Linux server.",
+        }),
       );
     }
 
@@ -753,7 +764,7 @@ class FleetView {
       sortDir: this.sortDir,
     });
     if (visible.length === 0) {
-      this.tableHost.append(h("div", { class: "ops-empty" }, "No matching nodes."));
+      this.tableHost.append(emptyState({ title: "No matching nodes", detail: "Try clearing your search or status filter." }));
       return;
     }
 
@@ -873,99 +884,73 @@ class FleetView {
 
       const actionsCell = h(
         "td",
-        { class: "ops-actions" },
-        h(
-          "button",
-          {
-            type: "button",
-            class: "btn btn-sm",
-            onClick: (e: Event) => {
-              e.stopPropagation();
-              this.openApp("agent", { nodeId: n.nodeId });
+        {},
+        rowActionMenu({
+          label: `Actions for ${n.label}`,
+          items: [
+            {
+              label: "Open Node Detail",
+              onSelect: () => {
+                window.location.hash = `#/nodes/${encodeURIComponent(n.nodeId)}`;
+              },
             },
-          },
-          "Ops Agent",
-        ),
-        h(
-          "button",
-          {
-            type: "button",
-            class: "btn btn-sm",
-            onClick: (e: Event) => {
-              e.stopPropagation();
-              this.openApp("monitor", { nodeId: n.nodeId });
+            {
+              label: "Open Monitor",
+              onSelect: () => this.openApp("monitor", { nodeId: n.nodeId }),
             },
-          },
-          "Monitor",
-        ),
-        h(
-          "button",
-          {
-            type: "button",
-            class: "btn btn-sm",
-            onClick: (e: Event) => {
-              e.stopPropagation();
-              this.openApp("fleet", { tab: "updates" });
+            {
+              label: "Ask Ops Agent",
+              onSelect: () => this.openApp("agent", { nodeId: n.nodeId }),
             },
-          },
-          "Updates",
-        ),
-        h(
-          "button",
-          {
-            type: "button",
-            class: "btn btn-sm",
-            onClick: (e: Event) => {
-              e.stopPropagation();
-              void navigator.clipboard?.writeText(n.nodeId).then(
-                () => this.ctx.toast.success("Node ID copied"),
-                () => this.ctx.toast.error("Copy failed"),
-              );
+            {
+              label: "Node Updates",
+              onSelect: () => this.openApp("fleet", { tab: "updates" }),
             },
-          },
-          "Copy ID",
-        ),
-        ...(isAdmin
-          ? [
-              h(
-                "button",
-                {
-                  type: "button",
-                  class: "btn btn-sm",
-                  onClick: (e: Event) => {
-                    e.stopPropagation();
-                    this.renameNodeTarget = n;
-                    this.renderDialogs();
+            {
+              label: "Copy Node ID",
+              onSelect: () => {
+                void navigator.clipboard?.writeText(n.nodeId).then(
+                  () => this.ctx.toast.success("Node ID copied"),
+                  () => this.ctx.toast.error("Copy failed"),
+                );
+              },
+            },
+            ...(isAdmin
+              ? [
+                  {
+                    label: "Rename",
+                    onSelect: () => {
+                      this.renameNodeTarget = n;
+                      this.renderDialogs();
+                    },
                   },
-                },
-                "Rename",
-              ),
-              h(
-                "button",
-                {
-                  type: "button",
-                  class: "btn btn-sm btn-danger",
-                  onClick: (e: Event) => {
-                    e.stopPropagation();
-                    this.confirmRevokeNode = n;
-                    this.renderDialogs();
+                  {
+                    label: "Revoke",
+                    danger: true,
+                    onSelect: () => {
+                      this.confirmRevokeNode = n;
+                      this.renderDialogs();
+                    },
                   },
-                },
-                "Revoke",
-              ),
-            ]
-          : []),
+                ]
+              : []),
+          ],
+        }),
       );
 
       const tr = h(
         "tr",
         {
-          class: `ops-row ${isSelected ? "is-active" : ""} ${isDimmed ? "is-dimmed" : ""}`.trim(),
+          class: `ops-row ui-clickable-row ${isSelected ? "is-active" : ""} ${isDimmed ? "is-dimmed" : ""}`.trim(),
           tabIndex: 0,
           onClick: () => {
-            this.selectedNodeId = n.nodeId;
-            this.renderTable();
-            void this.loadNodeDetail(n.nodeId, false);
+            window.location.hash = `#/nodes/${encodeURIComponent(n.nodeId)}`;
+          },
+          onKeyDown: (e: KeyboardEvent) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              window.location.hash = `#/nodes/${encodeURIComponent(n.nodeId)}`;
+            }
           },
         },
         h(
