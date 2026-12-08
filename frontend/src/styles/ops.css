@@ -1295,3 +1295,199 @@
     font-weight: 600;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Resource Monitor radial gauges                                     */
+/* ------------------------------------------------------------------ */
+
+.mon-gauges-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+  min-width: 0;
+}
+
+.mon-gauge-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 10px;
+}
+
+.mon-gauge-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mon-gauge-status {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  line-height: 1.4;
+}
+
+.mon-gauge-status--ok {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.mon-gauge-status--warning {
+  color: var(--warning);
+  border-color: var(--warning);
+}
+
+.mon-gauge-status--critical {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.mon-gauge-status--unknown,
+.mon-gauge-status--stale,
+.mon-gauge-status--offline {
+  color: var(--text-dim);
+  border-color: var(--border);
+}
+
+.mon-gauge-dial {
+  position: relative;
+  width: 120px;
+  height: 100px;
+  flex-shrink: 0;
+}
+
+.mon-gauge-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mon-gauge-track {
+  stroke: var(--border);
+  opacity: 0.45;
+}
+
+.mon-gauge-arc {
+  stroke: var(--ok);
+  transition: stroke-dashoffset var(--motion-fast) ease, stroke var(--motion-fast) ease;
+}
+
+.mon-gauge--ok .mon-gauge-arc {
+  stroke: var(--ok);
+}
+
+.mon-gauge--warning .mon-gauge-arc {
+  stroke: var(--warning);
+}
+
+.mon-gauge--critical .mon-gauge-arc {
+  stroke: var(--danger);
+}
+
+.mon-gauge--stale .mon-gauge-arc {
+  stroke: var(--text-dim);
+  stroke-dasharray: 4 4;
+}
+
+.mon-gauge--unknown .mon-gauge-arc,
+.mon-gauge--offline .mon-gauge-arc {
+  stroke: var(--text-dim);
+}
+
+.mon-gauge--offline {
+  opacity: 0.72;
+}
+
+.mon-gauge-tick {
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+.mon-gauge-tick--warn {
+  stroke: var(--warning);
+}
+
+.mon-gauge-tick--crit {
+  stroke: var(--danger);
+}
+
+.mon-gauge-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-top: 6px;
+  pointer-events: none;
+  text-align: center;
+}
+
+.mon-gauge-val {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.mon-gauge-val.is-reason {
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  max-width: 72px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.mon-gauge-unit {
+  font-size: 0.7rem;
+  line-height: 1.1;
+}
+
+.mon-gauge-card .mon-card-sub {
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mon-gauge-age {
+  font-size: var(--font-size-xs);
+  color: var(--text-dim);
+}
+
+.mon-gauge-spark {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mon-gauge-arc {
+    transition: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .mon-gauges-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .mon-gauge-card {
+    padding: 10px 6px;
+  }
+  .mon-gauge-dial {
+    width: 104px;
+    height: 88px;
+  }
+}

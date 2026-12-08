@@ -28,12 +28,43 @@ export async function runMonitorSuite() {
     assert.ok(onlineOpt, "Taskbar scope selector must include online node");
     await page.locator("select.taskbar-scope-select").selectOption(onlineOpt);
     await waitForNamedState(
-      "resource monitor switched to node CPU view",
-      () => (document.querySelector(".monitor-app")?.textContent || "").includes("CPU"),
+      "resource monitor switched to node radial gauges",
+      () => document.querySelectorAll('.monitor-app [role="meter"]').length === 5,
       { containerSelector: ".monitor-app", timeoutMs: 5000 },
     );
+    const gaugeLabels = await page
+      .locator('.monitor-app [role="meter"]')
+      .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") || ""));
+    for (const metric of ["CPU:", "Memory:", "Swap:", "Disk:", "Load:"]) {
+      assert.ok(
+        gaugeLabels.some((lbl) => lbl.startsWith(metric)),
+        `Expected radial gauge aria-label starting with ${metric}, got ${JSON.stringify(gaugeLabels)}`,
+      );
+    }
 
-    // Switch to old-agent node and verify absent-metric message
+    // Verify zero horizontal overflow at 390px mobile width
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const overflowInfo = await page.evaluate(() => {
+      const cw = document.documentElement.clientWidth;
+      const sw = document.documentElement.scrollWidth;
+      const offenders = [];
+      for (const el of document.querySelectorAll("*")) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 && rect.right > cw + 1) {
+          offenders.push(`${el.tagName.toLowerCase()}.${el.className}:right=${Math.round(rect.right)}`);
+          if (offenders.length >= 5) break;
+        }
+      }
+      return { overflowPx: sw - cw, offenders };
+    });
+    assert.ok(
+      overflowInfo.overflowPx <= 0,
+      `Expected no horizontal overflow at 390px, got ${overflowInfo.overflowPx}px (offenders: ${overflowInfo.offenders.join(", ")})`,
+    );
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // Switch to old-agent node and verify absent-metric / offline gauge handling
     await waitForNamedState(
       "monitor scope dropdown includes node_pw_old",
       () => Boolean(document.querySelector('.monitor-app select.mon-scope-select option[value="node:node_pw_old"]')),
@@ -41,8 +72,13 @@ export async function runMonitorSuite() {
     );
     await page.locator(".monitor-app select.mon-scope-select").selectOption("node:node_pw_old");
     await waitForNamedState(
-      "resource monitor shows absent-metric notice for 0.9.0",
-      () => (document.querySelector(".monitor-app")?.textContent || "").includes("not reported by this agent version"),
+      "resource monitor shows absent-metric notice or offline gauges for 0.9.0",
+      () => {
+        const root = document.querySelector(".monitor-app");
+        const txt = root?.textContent || "";
+        const meters = root?.querySelectorAll('[role="meter"]').length ?? 0;
+        return meters === 5 && (txt.includes("not reported by this agent version") || txt.includes("Offline") || txt.includes("agent_too_old"));
+      },
       { containerSelector: ".monitor-app", timeoutMs: 5000 },
     );
     await page.locator(".monitor-app select.mon-scope-select").selectOption("fleet");

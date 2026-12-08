@@ -21,7 +21,8 @@ import {
   subscribeScope,
   type GlobalScope,
 } from "../../core/scope";
-import { fetchFleetSummaries, type FleetNodeSummary } from "../ops/api";
+import { fetchFleetSummaries, type AttentionThresholds, type FleetNodeSummary } from "../ops/api";
+import { renderRadialGauge, type GaugeStatus } from "../../ui/radial-gauge";
 import { renderUpdatesTab } from "../controlpanel/updates";
 import type {
   ComponentHealth,
@@ -85,6 +86,7 @@ class MonitorApp {
 
   private lastGood: MonitorSnapshot | null = null;
   private fleetSummaries: FleetNodeSummary[] = [];
+  private fleetThresholds: AttentionThresholds | null = null;
   private fleetFetchedAt = 0;
   private fleetError: string | null = null;
   private updatesCleanup: (() => void) | null = null;
@@ -408,6 +410,7 @@ class MonitorApp {
       const res = await fetchFleetSummaries(this.ctx.api, false);
       if (this.disposed) return;
       this.fleetSummaries = res.items ?? [];
+      if (res.thresholds) this.fleetThresholds = res.thresholds;
       this.fleetFetchedAt = Date.now();
       this.fleetError = null;
       this.renderScopeOptions();
@@ -800,45 +803,152 @@ class MonitorApp {
     const memHist = node.history.map((s) => s.memUsedPercent).filter((v): v is number => typeof v === "number");
     const loadHist = node.history.map((s) => s.load1).filter((v): v is number => typeof v === "number");
 
-    const cards = h(
+    const t = this.fleetThresholds ?? {
+      diskWarnPct: 80,
+      diskCritPct: 90,
+      diskWarnMinFreeBytes: 2 * 1024 * 1024 * 1024,
+      diskWarnMinTotalBytesForFreeFloor: 20 * 1024 * 1024 * 1024,
+      inodeWarnPct: 85,
+      inodeCritPct: 95,
+      memWarnPct: 80,
+      memCritPct: 92,
+      swapUsedWarnPct: 50,
+      swapThrashCritBps: 1024 * 1024,
+      cpuWarnPct: 80,
+      cpuCritPct: 95,
+      loadPerCoreWarn: 1.0,
+      loadPerCoreCrit: 2.0,
+      staleSecs: 60,
+      offlineSecs: 180,
+    };
+
+    const nodeStatus: "online" | "stale" | "offline" =
+      node.status === "offline" ? "offline" : node.status === "stale" ? "stale" : "online";
+    const dataAge = node.lastSeenAt && nodeStatus !== "online" ? `Updated ${relativeTime(node.lastSeenAt)}` : null;
+    const reasonFor = (key: string): string | null =>
+      nodeStatus === "offline" ? null : node.metricErrors?.[key] ?? "agent_too_old";
+
+    const swapPct =
+      node.swapUsedBytes !== null && node.swapTotalBytes !== null
+        ? node.swapTotalBytes > 0
+          ? (node.swapUsedBytes / node.swapTotalBytes) * 100
+          : 0
+        : null;
+    const swapThrash =
+      node.swapInBps !== null &&
+      node.swapInBps !== undefined &&
+      node.swapOutBps !== null &&
+      node.swapOutBps !== undefined &&
+      node.swapInBps + node.swapOutBps >= t.swapThrashCritBps;
+    const swapStatusOverride: GaugeStatus | undefined =
+      nodeStatus === "online" && swapPct !== null && swapThrash ? "critical" : undefined;
+
+    const worstMount = selectWorstMount(node);
+    const loadPerCore =
+      node.load1 !== null && node.cores !== null && node.cores > 0 ? node.load1 / node.cores : null;
+    const loadPct = loadPerCore !== null ? Math.min(100, (loadPerCore / t.loadPerCoreCrit) * 100) : null;
+    const loadStatusOverride: GaugeStatus | undefined =
+      nodeStatus === "offline"
+        ? "offline"
+        : loadPerCore === null
+          ? "unknown"
+          : nodeStatus === "stale"
+            ? "stale"
+            : loadPerCore >= t.loadPerCoreCrit
+              ? "critical"
+              : loadPerCore >= t.loadPerCoreWarn
+                ? "warning"
+                : "ok";
+
+    const gauges = h(
+      "div",
+      { class: "mon-gauges-grid" },
+      renderRadialGauge(
+        {
+          label: "CPU",
+          value: node.cpuPercent,
+          unit: "%",
+          subtitle: node.cores !== null ? `${node.cores} cores` : "cores not reported",
+          warnThreshold: t.cpuWarnPct,
+          critThreshold: t.cpuCritPct,
+          nodeStatus,
+          reasonCode: node.cpuPercent === null ? reasonFor("cpu") : null,
+          dataAge,
+        },
+        cpuHist.length >= 2 ? sparkline(cpuHist) : null,
+      ),
+      renderRadialGauge(
+        {
+          label: "Memory",
+          value: node.memUsedPercent,
+          unit: "%",
+          subtitle:
+            node.memUsedBytes !== null && node.memTotalBytes !== null
+              ? `${formatBytes(node.memUsedBytes)} / ${formatBytes(node.memTotalBytes)}`
+              : "memory not reported",
+          warnThreshold: t.memWarnPct,
+          critThreshold: t.memCritPct,
+          nodeStatus,
+          reasonCode: node.memUsedPercent === null ? reasonFor("memory") : null,
+          dataAge,
+        },
+        memHist.length >= 2 ? sparkline(memHist) : null,
+      ),
+      renderRadialGauge({
+        label: "Swap",
+        value: swapPct,
+        unit: "%",
+        subtitle:
+          node.swapTotalBytes === 0
+            ? "No swap configured"
+            : node.swapUsedBytes !== null && node.swapTotalBytes !== null
+              ? `${formatBytes(node.swapUsedBytes)} / ${formatBytes(node.swapTotalBytes)}`
+              : "swap not reported",
+        warnThreshold: t.swapUsedWarnPct,
+        critThreshold: null,
+        nodeStatus,
+        statusOverride: swapStatusOverride,
+        reasonCode: swapPct === null ? reasonFor("swap") : null,
+        dataAge,
+      }),
+      renderRadialGauge({
+        label: "Disk",
+        value: worstMount.usedPercent,
+        unit: "%",
+        subtitle:
+          worstMount.mount !== null
+            ? `${worstMount.mount}${worstMount.freeBytes !== null ? ` (${formatBytes(worstMount.freeBytes)} free)` : ""}`
+            : "storage not reported",
+        warnThreshold: t.diskWarnPct,
+        critThreshold: t.diskCritPct,
+        nodeStatus,
+        reasonCode: worstMount.usedPercent === null ? reasonFor("disk") : null,
+        dataAge,
+      }),
+      renderRadialGauge(
+        {
+          label: "Load",
+          value: loadPct,
+          displayValue: loadPerCore !== null ? `${loadPerCore.toFixed(2)}x` : undefined,
+          subtitle:
+            node.load1 !== null
+              ? `${node.load1.toFixed(2)} / ${node.load5?.toFixed(2) ?? "-"} / ${node.load15?.toFixed(2) ?? "-"}${node.cores ? ` (${node.cores}c)` : ""}`
+              : "load not reported",
+          warnThreshold: (t.loadPerCoreWarn / t.loadPerCoreCrit) * 100,
+          critThreshold: 100,
+          nodeStatus,
+          statusOverride: loadStatusOverride,
+          reasonCode: loadPct === null ? reasonFor("load") : null,
+          dataAge,
+        },
+        loadHist.length >= 2 ? sparkline(loadHist) : null,
+      ),
+    );
+    this.fleetHost.appendChild(gauges);
+
+    const uptimeRow = h(
       "div",
       { class: "mon-summary" },
-      this.staticCard(
-        "CPU",
-        formatAbsentMetric(node.cpuPercent, (v) => formatPercent(v)),
-        node.cores !== null ? `${node.cores} cores` : "not reported by this agent version",
-        cpuHist,
-      ),
-      this.staticCard(
-        "Load (1m / 5m / 15m)",
-        node.load1 !== null
-          ? `${node.load1.toFixed(2)} / ${node.load5?.toFixed(2) ?? "-"} / ${node.load15?.toFixed(2) ?? "-"}`
-          : "not reported by this agent version",
-        node.load1 !== null && node.cores !== null && node.cores > 0
-          ? `${(node.load1 / node.cores).toFixed(2)}x per core (${node.cores} cores)`
-          : "Load average",
-        loadHist,
-      ),
-      this.staticCard(
-        "Memory",
-        formatAbsentMetric(node.memUsedPercent, (v) => formatPercent(v)),
-        node.memUsedBytes !== null && node.memTotalBytes !== null
-          ? `${formatBytes(node.memUsedBytes)} / ${formatBytes(node.memTotalBytes)}`
-          : "not reported by this agent version",
-        memHist,
-      ),
-      this.staticCard(
-        "Swap",
-        node.swapUsedBytes !== null && node.swapTotalBytes !== null
-          ? `${formatBytes(node.swapUsedBytes)} / ${formatBytes(node.swapTotalBytes)}`
-          : "not reported by this agent version",
-        node.swapInBps !== null &&
-          node.swapInBps !== undefined &&
-          node.swapOutBps !== null &&
-          node.swapOutBps !== undefined
-          ? `In ${formatBytes(node.swapInBps)}/s / Out ${formatBytes(node.swapOutBps)}/s`
-          : "Swap I/O not reported",
-      ),
       this.staticCard(
         "Uptime",
         formatAbsentMetric(node.uptimeSecs, (v) => formatDuration(v)),
@@ -847,7 +957,7 @@ class MonitorApp {
           : node.arch || "Host uptime",
       ),
     );
-    this.fleetHost.appendChild(cards);
+    this.fleetHost.appendChild(uptimeRow);
 
     const mountSection = h("section", { class: "mon-section" }, h("h3", { class: "mon-section-title" }, "Storage Mounts"));
     if (!node.mounts || node.mounts.length === 0) {
@@ -1250,6 +1360,44 @@ function historyEntries(payload: unknown): unknown[] {
     }
   }
   return [];
+}
+
+function selectWorstMount(node: FleetNodeSummary): {
+  usedPercent: number | null;
+  mount: string | null;
+  freeBytes: number | null;
+} {
+  const mounts = node.mounts ?? [];
+  if (mounts.length === 0) {
+    return {
+      usedPercent: node.maxDiskPercent ?? null,
+      mount: node.worstMount ?? null,
+      freeBytes: node.worstMountFreeBytes ?? null,
+    };
+  }
+  let best = mounts[0]!;
+  let bestIsBoot = best.mount === "/boot" || best.mount === "/boot/efi";
+  for (let i = 1; i < mounts.length; i++) {
+    const m = mounts[i]!;
+    const mIsBoot = m.mount === "/boot" || m.mount === "/boot/efi";
+    const mPct = m.usedPercent ?? -1;
+    const bestPct = best.usedPercent ?? -1;
+    if (mPct > bestPct || (mPct === bestPct && bestIsBoot && !mIsBoot)) {
+      best = m;
+      bestIsBoot = mIsBoot;
+    }
+  }
+  const freeBytes =
+    best.totalBytes !== null && best.usedBytes !== null
+      ? Math.max(0, best.totalBytes - best.usedBytes)
+      : best.mount === node.worstMount
+        ? (node.worstMountFreeBytes ?? null)
+        : null;
+  return {
+    usedPercent: best.usedPercent,
+    mount: best.mount,
+    freeBytes,
+  };
 }
 
 function componentStatusClass(status: string): string {

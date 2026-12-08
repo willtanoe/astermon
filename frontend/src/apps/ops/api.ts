@@ -510,7 +510,27 @@ export interface FleetNodeSummary {
   cachedAt: number | null;
   mutateEnabled: boolean | null;
   allowedToolsCount: number | null;
+  metricErrors?: Record<string, string> | null;
   history: NodeMetricSample[];
+}
+
+export interface AttentionThresholds {
+  diskWarnPct: number;
+  diskCritPct: number;
+  diskWarnMinFreeBytes: number;
+  diskWarnMinTotalBytesForFreeFloor: number;
+  inodeWarnPct: number;
+  inodeCritPct: number;
+  memWarnPct: number;
+  memCritPct: number;
+  swapUsedWarnPct: number;
+  swapThrashCritBps: number;
+  cpuWarnPct: number;
+  cpuCritPct: number;
+  loadPerCoreWarn: number;
+  loadPerCoreCrit: number;
+  staleSecs: number;
+  offlineSecs: number;
 }
 
 export interface FleetSummariesResponse {
@@ -518,6 +538,7 @@ export interface FleetSummariesResponse {
   hubVersion: string;
   channel: string;
   latestVersion: string | null;
+  thresholds?: AttentionThresholds;
 }
 
 export async function fetchFleetSummaries(
