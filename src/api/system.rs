@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use sqlx::Row;
 
 use crate::{
+    audit::{self, AuditLog},
     auth::{self, AdminUser, AuthUser, ClientIp},
     db,
     error::AppResult,
@@ -682,11 +683,26 @@ async fn get_security(
 
 async fn put_security(
     State(state): State<AppState>,
-    AdminUser(_admin): AdminUser,
+    AdminUser(admin): AdminUser,
     ClientIp(client_ip): ClientIp,
     Json(body): Json<auth::hardening::SecuritySettings>,
 ) -> AppResult<Json<Value>> {
     let saved = auth::hardening::save(&state.db, body, Some(client_ip)).await?;
+    audit::record_with_events(
+        &state.db,
+        &state.events,
+        AuditLog::new("security.settings_update")
+            .actor(&admin)
+            .detail(format!(
+                "ipAllowlist={} loginLockoutThreshold={} maxSessionsPerUser={} sessionIdleTimeoutMins={}",
+                saved.ip_allowlist.len(),
+                saved.login_lockout_threshold,
+                saved.max_sessions_per_user,
+                saved.session_idle_timeout_mins
+            ))
+            .success(),
+    )
+    .await;
     Ok(Json(json!({ "settings": saved })))
 }
 
@@ -819,5 +835,55 @@ mod tests {
             j["nextAllowedAt"],
             t0 + 140_000 + HUB_RELEASE_BACKOFF_BASE_MS
         );
+    }
+
+    #[tokio::test]
+    async fn put_security_writes_audit_entry() {
+        use crate::auth::Role;
+        use std::net::IpAddr;
+
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(test_config(dir.path())).await.unwrap();
+        let now = crate::db::now_ms();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role, created_at, updated_at) VALUES (1, 'admin', 'x', 'admin', ?, ?)",
+        )
+        .bind(now)
+        .bind(now)
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let admin = AuthUser {
+            id: 1,
+            username: "admin".into(),
+            display_name: "admin".into(),
+            role: Role::Admin,
+            session_id: "test".into(),
+            quota_bytes: 0,
+            must_change_password: false,
+        };
+        let body = auth::hardening::SecuritySettings {
+            session_idle_timeout_mins: 30,
+            max_sessions_per_user: 2,
+            login_lockout_threshold: 6,
+            ip_allowlist: Vec::new(),
+        };
+        let ip: IpAddr = "10.0.0.5".parse().unwrap();
+        let _response = put_security(
+            State(state.clone()),
+            AdminUser(admin),
+            ClientIp(ip),
+            Json(body),
+        )
+        .await
+        .unwrap();
+
+        let action: Option<String> = sqlx::query_scalar(
+            "SELECT action FROM audit_logs WHERE action = 'security.settings_update' ORDER BY id DESC LIMIT 1",
+        )
+        .fetch_optional(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(action.as_deref(), Some("security.settings_update"));
     }
 }

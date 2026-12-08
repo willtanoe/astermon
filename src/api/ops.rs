@@ -135,6 +135,24 @@ async fn create_enrollment_token(
         });
     }
     let created = nodes::create_enrollment_token(&state.db, user.id, &req.label).await?;
+    let _ = crate::ops::audit::append_audit(
+        &state.db,
+        crate::ops::audit::NewAuditEntry {
+            user_id: Some(user.id),
+            run_id: None,
+            node_id: None,
+            tool: None,
+            action_hash: None,
+            approval_id: None,
+            event_type: "enrollment_token.created",
+            status: "ok",
+            summary: &format!(
+                "created enrollment token {} for label {}",
+                created.id, created.label
+            ),
+        },
+    )
+    .await;
     let hub_fp = astermon_proto::protocol::hub_pubkey_fingerprint(&state.hub_keys.pubkey_b64())
         .map_err(|e| AppError::Internal(format!("hub pubkey fingerprint error: {e}")))?;
     let mut val = json!(created);
@@ -1845,6 +1863,65 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(audit_err, 1);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn create_enrollment_token_writes_audit_entry() {
+        use crate::auth::Role;
+
+        let base =
+            std::env::temp_dir().join(format!("astermon-ops-etok-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+
+        let cfg = crate::config::Config::from_parts(
+            None,
+            crate::config::FileConfig {
+                data_dir: Some(base.clone()),
+                ..Default::default()
+            },
+            |_| None,
+        )
+        .unwrap();
+        let state = AppState::new(cfg).await.unwrap();
+        let now = crate::db::now_ms();
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role, created_at, updated_at) VALUES (1, 'admin', 'x', 'admin', ?, ?)",
+        )
+        .bind(now)
+        .bind(now)
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let admin = crate::auth::AuthUser {
+            id: 1,
+            username: "admin".into(),
+            display_name: "admin".into(),
+            role: Role::Admin,
+            session_id: "test".into(),
+            quota_bytes: 0,
+            must_change_password: false,
+        };
+
+        let _response = create_enrollment_token(
+            State(state.clone()),
+            admin,
+            Json(CreateEnrollmentTokenRequest {
+                label: "test-node".into(),
+            }),
+        )
+        .await
+        .unwrap();
+
+        let action: Option<String> = sqlx::query_scalar(
+            "SELECT event_type FROM ops_audit WHERE event_type = 'enrollment_token.created' ORDER BY seq DESC LIMIT 1",
+        )
+        .fetch_optional(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(action.as_deref(), Some("enrollment_token.created"));
 
         let _ = std::fs::remove_dir_all(&base);
     }

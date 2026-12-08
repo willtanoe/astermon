@@ -364,7 +364,9 @@ async fn stage_a_full_wss_dispatch_approval_revoke_and_audit_e2e() {
     .unwrap();
     assert_eq!(st, 200);
     assert_eq!(verify_res["valid"], true);
-    assert_eq!(verify_res["checkedRows"], 2);
+    // Enrollment token creation, the read-only tool run and the approval. Each
+    // of them appends exactly one chained ops_audit row.
+    assert_eq!(verify_res["checkedRows"], 3);
 
     // 8. Revoke node via HTTP API -> immediate WSS Revoke + Close.
     let (st, rev_res) = tokio::task::spawn_blocking({
@@ -402,5 +404,6 @@ async fn stage_a_full_wss_dispatch_approval_revoke_and_audit_e2e() {
     .unwrap();
     assert_eq!(st, 200);
     assert_eq!(verify_bad["valid"], false);
-    assert_eq!(verify_bad["firstBrokenSeq"], 4);
+    // Four rows precede this one: token creation, tool run, approval, revoke.
+    assert_eq!(verify_bad["firstBrokenSeq"], 5);
 }
