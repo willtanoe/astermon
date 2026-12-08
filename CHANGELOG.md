@@ -52,6 +52,60 @@ this file by `scripts/changelog-section.sh`.
 - Static musl builds are **not** planned for 0.1.x (see
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
+## [0.16.1] - 2026-12-09
+
+### Added
+
+- **Visual-sanity gate (`scripts/e2e/visual-sanity.mjs`).**
+  Audits 152 route, viewport and theme combinations (19 routes across `390`,
+  `768`, `1024`, `1440` px in light and dark) for spacing, proportion,
+  responsive overflow, overlap, contrast, `44 px` mobile tap targets and theme
+  parity. Records 0 findings on the 0.16.1 build against 9343 on 0.16.0.
+- **Security settings and enrollment-token audit events (`src/api/system.rs`,
+  `src/api/ops.rs`).**
+  Saving hardening settings writes `security.settings_update` with only the
+  allowlist count and numeric thresholds; creating an enrollment token writes
+  `enrollment_token.created` with only the token id and label. Negative tests
+  assert the CIDRs and the `enr_` bearer secret never reach the audit trail.
+- **Colour-literal ratchet (`scripts/check-colour-ratchet.mjs`,
+  `scripts/classify-literals.mjs`).**
+  CI fails if the count of component colour literals outside `tokens.css` rises
+  above 524. The 129 palette definitions in `theme.css` and `base.css` are token
+  sources and are excluded. Inventory in
+  [COLOR-LITERALS-0.16.1.md](docs/reports/ux/COLOR-LITERALS-0.16.1.md).
+- **Ops Agent capabilities summary (`frontend/src/apps/agent/index.ts`).**
+  The `#/agent` page states what the agent can and cannot do (read-only
+  inspection in scope; no mutate, no policy bypass, no self-approval) and gates
+  the composer when no model is configured.
+- **Settings security E2E (`scripts/e2e/settings-security.mjs`).**
+  Covers repeated saves in one tab and stale-CSRF refresh-and-retry after a hub
+  restart.
+
+### Changed
+
+- **Node 24 is the CI and toolchain Node.**
+  All `setup-node` pins in `ci.yml`, `screenshots.yml` and `release.yml` moved
+  from 22 to 24, with `.nvmrc` (24) and `engines.node >= 24`. `release.yml`
+  cannot be exercised before a tag, so its pin is verified only by workflow-pin
+  lint.
+- **UI shell, Monitor, Fleet, Overview, Hub, Audit and Settings rebuilt.**
+  Drawer is single-column at narrow widths with Esc close, focus restore and
+  auto-close on route change; tables scroll inside their wrap with ellipsis;
+  node detail gained a Settings (Policy) tab showing the read-only node policy.
+
+### Fixed
+
+- **Seeded E2E node now comes online (`scripts/e2e/seed-hub.mjs`).**
+  The seeder ran `astermon-node run` without `--policy`, so the CLI defaulted to
+  `/etc/astermon-node/policy.toml`, a path only the system installer creates.
+  The node exited before connecting and the seed aborted with "live node must
+  come online". The seeder now writes a fail-closed policy into the node state
+  dir and passes `--policy`, matching `install.sh`.
+- **Sandbox bind-mount dedupe (`crates/astermon-node/src/collectors.rs`).**
+  Bind mounts of the root device (systemd `PrivateTmp`, `ReadWritePaths`) are
+  dropped so the same disk is not reported several times and the worst-mount
+  choice is deterministic. Real separate filesystems are never hidden.
+
 ## [0.16.0] - 2026-12-08
 
 ### Changed
