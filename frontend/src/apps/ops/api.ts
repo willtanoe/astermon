@@ -511,7 +511,29 @@ export interface FleetNodeSummary {
   mutateEnabled: boolean | null;
   allowedToolsCount: number | null;
   metricErrors?: Record<string, string> | null;
+  metricStatuses?: NodeMetricStatuses | null;
   history: NodeMetricSample[];
+}
+
+export type MetricGaugeStatus =
+  | "ok"
+  | "warning"
+  | "critical"
+  | "unknown"
+  | "stale"
+  | "offline";
+
+export interface MetricStatusEntry {
+  status: MetricGaugeStatus;
+  reason?: string | null;
+}
+
+export interface NodeMetricStatuses {
+  cpu: MetricStatusEntry;
+  memory: MetricStatusEntry;
+  swap: MetricStatusEntry;
+  disk: MetricStatusEntry;
+  load: MetricStatusEntry;
 }
 
 export interface AttentionThresholds {

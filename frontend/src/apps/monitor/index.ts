@@ -803,30 +803,17 @@ class MonitorApp {
     const memHist = node.history.map((s) => s.memUsedPercent).filter((v): v is number => typeof v === "number");
     const loadHist = node.history.map((s) => s.load1).filter((v): v is number => typeof v === "number");
 
-    const t = this.fleetThresholds ?? {
-      diskWarnPct: 80,
-      diskCritPct: 90,
-      diskWarnMinFreeBytes: 2 * 1024 * 1024 * 1024,
-      diskWarnMinTotalBytesForFreeFloor: 20 * 1024 * 1024 * 1024,
-      inodeWarnPct: 80,
-      inodeCritPct: 90,
-      memWarnPct: 85,
-      memCritPct: 95,
-      swapUsedWarnPct: 50,
-      swapThrashCritBps: 1024 * 1024,
-      cpuWarnPct: 85,
-      cpuCritPct: 95,
-      loadPerCoreWarn: 1.0,
-      loadPerCoreCrit: 2.0,
-      staleSecs: 45,
-      offlineSecs: 90,
-    };
+    const t = this.fleetThresholds;
+    const statuses = node.metricStatuses ?? null;
 
     const nodeStatus: "online" | "stale" | "offline" =
       node.status === "offline" ? "offline" : node.status === "stale" ? "stale" : "online";
     const dataAge = node.lastSeenAt && nodeStatus !== "online" ? `Updated ${relativeTime(node.lastSeenAt)}` : null;
-    const reasonFor = (key: string): string | null =>
-      nodeStatus === "offline" ? null : node.metricErrors?.[key] ?? "agent_too_old";
+
+    const statusFor = (key: "cpu" | "memory" | "swap" | "disk" | "load"): GaugeStatus =>
+      statuses?.[key]?.status ?? (nodeStatus === "offline" ? "offline" : "unknown");
+    const reasonFor = (key: "cpu" | "memory" | "swap" | "disk" | "load"): string | null =>
+      statuses?.[key]?.reason ?? (nodeStatus === "offline" ? null : node.metricErrors?.[key] ?? "thresholds_unavailable");
 
     const swapPct =
       node.swapUsedBytes !== null && node.swapTotalBytes !== null
@@ -834,43 +821,13 @@ class MonitorApp {
           ? (node.swapUsedBytes / node.swapTotalBytes) * 100
           : 0
         : null;
-    const swapThrash =
-      node.swapInBps !== null &&
-      node.swapInBps !== undefined &&
-      node.swapOutBps !== null &&
-      node.swapOutBps !== undefined &&
-      node.swapInBps + node.swapOutBps >= t.swapThrashCritBps;
-    const swapStatusOverride: GaugeStatus | undefined =
-      nodeStatus === "online" && swapPct !== null && swapThrash ? "critical" : undefined;
 
-    const worstMount = selectWorstMount(node);
-    const diskFreeFloorWarn =
-      nodeStatus === "online" &&
-      worstMount.usedPercent !== null &&
-      worstMount.usedPercent < t.diskCritPct &&
-      worstMount.mount !== null &&
-      worstMount.mount !== "/boot" &&
-      worstMount.mount !== "/boot/efi" &&
-      worstMount.totalBytes !== null &&
-      worstMount.totalBytes >= t.diskWarnMinTotalBytesForFreeFloor &&
-      worstMount.freeBytes !== null &&
-      worstMount.freeBytes < t.diskWarnMinFreeBytes;
-    const diskStatusOverride: GaugeStatus | undefined = diskFreeFloorWarn ? "warning" : undefined;
     const loadPerCore =
       node.load1 !== null && node.cores !== null && node.cores > 0 ? node.load1 / node.cores : null;
-    const loadPct = loadPerCore !== null ? Math.min(100, (loadPerCore / t.loadPerCoreCrit) * 100) : null;
-    const loadStatusOverride: GaugeStatus | undefined =
-      nodeStatus === "offline"
-        ? "offline"
-        : loadPerCore === null
-          ? "unknown"
-          : nodeStatus === "stale"
-            ? "stale"
-            : loadPerCore >= t.loadPerCoreCrit
-              ? "critical"
-              : loadPerCore >= t.loadPerCoreWarn
-                ? "warning"
-                : "ok";
+    const loadPct =
+      loadPerCore !== null && t && t.loadPerCoreCrit > 0
+        ? Math.min(100, (loadPerCore / t.loadPerCoreCrit) * 100)
+        : null;
 
     const gauges = h(
       "div",
@@ -881,9 +838,10 @@ class MonitorApp {
           value: node.cpuPercent,
           unit: "%",
           subtitle: node.cores !== null ? `${node.cores} cores` : "cores not reported",
-          warnThreshold: t.cpuWarnPct,
-          critThreshold: t.cpuCritPct,
+          warnThreshold: t?.cpuWarnPct ?? null,
+          critThreshold: t?.cpuCritPct ?? null,
           nodeStatus,
+          statusOverride: statusFor("cpu"),
           reasonCode: node.cpuPercent === null ? reasonFor("cpu") : null,
           dataAge,
         },
@@ -898,9 +856,10 @@ class MonitorApp {
             node.memUsedBytes !== null && node.memTotalBytes !== null
               ? `${formatBytes(node.memUsedBytes)} / ${formatBytes(node.memTotalBytes)}`
               : "memory not reported",
-          warnThreshold: t.memWarnPct,
-          critThreshold: t.memCritPct,
+          warnThreshold: t?.memWarnPct ?? null,
+          critThreshold: t?.memCritPct ?? null,
           nodeStatus,
+          statusOverride: statusFor("memory"),
           reasonCode: node.memUsedPercent === null ? reasonFor("memory") : null,
           dataAge,
         },
@@ -916,26 +875,26 @@ class MonitorApp {
             : node.swapUsedBytes !== null && node.swapTotalBytes !== null
               ? `${formatBytes(node.swapUsedBytes)} / ${formatBytes(node.swapTotalBytes)}`
               : "swap not reported",
-        warnThreshold: t.swapUsedWarnPct,
+        warnThreshold: t?.swapUsedWarnPct ?? null,
         critThreshold: null,
         nodeStatus,
-        statusOverride: swapStatusOverride,
+        statusOverride: statusFor("swap"),
         reasonCode: swapPct === null ? reasonFor("swap") : null,
         dataAge,
       }),
       renderRadialGauge({
         label: "Disk",
-        value: worstMount.usedPercent,
+        value: node.maxDiskPercent ?? null,
         unit: "%",
         subtitle:
-          worstMount.mount !== null
-            ? `${worstMount.mount}${worstMount.freeBytes !== null ? ` (${formatBytes(worstMount.freeBytes)} free)` : ""}`
+          node.worstMount
+            ? `${node.worstMount}${node.worstMountFreeBytes !== null && node.worstMountFreeBytes !== undefined ? ` (${formatBytes(node.worstMountFreeBytes)} free)` : ""}`
             : "storage not reported",
-        warnThreshold: t.diskWarnPct,
-        critThreshold: t.diskCritPct,
+        warnThreshold: t?.diskWarnPct ?? null,
+        critThreshold: t?.diskCritPct ?? null,
         nodeStatus,
-        statusOverride: diskStatusOverride,
-        reasonCode: worstMount.usedPercent === null ? reasonFor("disk") : null,
+        statusOverride: statusFor("disk"),
+        reasonCode: node.maxDiskPercent === null ? reasonFor("disk") : null,
         dataAge,
       }),
       renderRadialGauge(
@@ -947,10 +906,10 @@ class MonitorApp {
             node.load1 !== null
               ? `${node.load1.toFixed(2)} / ${node.load5?.toFixed(2) ?? "-"} / ${node.load15?.toFixed(2) ?? "-"}${node.cores ? ` (${node.cores}c)` : ""}`
               : "load not reported",
-          warnThreshold: (t.loadPerCoreWarn / t.loadPerCoreCrit) * 100,
-          critThreshold: 100,
+          warnThreshold: t && t.loadPerCoreCrit > 0 ? (t.loadPerCoreWarn / t.loadPerCoreCrit) * 100 : null,
+          critThreshold: t ? 100 : null,
           nodeStatus,
-          statusOverride: loadStatusOverride,
+          statusOverride: statusFor("load"),
           reasonCode: loadPct === null ? reasonFor("load") : null,
           dataAge,
         },
@@ -1373,47 +1332,6 @@ function historyEntries(payload: unknown): unknown[] {
     }
   }
   return [];
-}
-
-function selectWorstMount(node: FleetNodeSummary): {
-  usedPercent: number | null;
-  mount: string | null;
-  freeBytes: number | null;
-  totalBytes: number | null;
-} {
-  const mounts = node.mounts ?? [];
-  if (mounts.length === 0) {
-    return {
-      usedPercent: node.maxDiskPercent ?? null,
-      mount: node.worstMount ?? null,
-      freeBytes: node.worstMountFreeBytes ?? null,
-      totalBytes: null,
-    };
-  }
-  let best = mounts[0]!;
-  let bestIsBoot = best.mount === "/boot" || best.mount === "/boot/efi";
-  for (let i = 1; i < mounts.length; i++) {
-    const m = mounts[i]!;
-    const mIsBoot = m.mount === "/boot" || m.mount === "/boot/efi";
-    const mPct = m.usedPercent ?? -1;
-    const bestPct = best.usedPercent ?? -1;
-    if (mPct > bestPct || (mPct === bestPct && bestIsBoot && !mIsBoot)) {
-      best = m;
-      bestIsBoot = mIsBoot;
-    }
-  }
-  const freeBytes =
-    best.totalBytes !== null && best.usedBytes !== null
-      ? Math.max(0, best.totalBytes - best.usedBytes)
-      : best.mount === node.worstMount
-        ? (node.worstMountFreeBytes ?? null)
-        : null;
-  return {
-    usedPercent: best.usedPercent,
-    mount: best.mount,
-    freeBytes,
-    totalBytes: best.totalBytes ?? null,
-  };
 }
 
 function componentStatusClass(status: string): string {

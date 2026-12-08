@@ -1,6 +1,6 @@
 //! Fleet Attention Engine: hard-coded Release 1 threshold table (`UX.md` Section 4f).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     auth::AuthUser,
@@ -85,6 +85,237 @@ fn is_free_floor_eligible(m: &fleet_status::MountSummary) -> bool {
     }
     m.total_bytes
         .is_some_and(|total| total >= AttentionThresholds::DISK_WARN_MIN_TOTAL_BYTES_FOR_FREE_FLOOR)
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MetricGaugeStatus {
+    Ok,
+    Warning,
+    Critical,
+    Unknown,
+    Stale,
+    Offline,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MetricStatusEntry {
+    pub status: MetricGaugeStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeMetricStatuses {
+    pub cpu: MetricStatusEntry,
+    pub memory: MetricStatusEntry,
+    pub swap: MetricStatusEntry,
+    pub disk: MetricStatusEntry,
+    pub load: MetricStatusEntry,
+}
+
+fn missing_entry(node: &FleetNodeSummary, key: &str) -> MetricStatusEntry {
+    let reason = node
+        .metric_errors
+        .as_ref()
+        .and_then(|m| m.get(key))
+        .cloned()
+        .unwrap_or_else(|| "agent_too_old".to_string());
+    MetricStatusEntry {
+        status: MetricGaugeStatus::Unknown,
+        reason: Some(reason),
+    }
+}
+
+/// Evaluate per-metric gauge statuses for a node using the single-source
+/// `AttentionThresholds` and mount eligibility rules.
+pub fn evaluate_node_metric_statuses(node: &FleetNodeSummary) -> NodeMetricStatuses {
+    if node.status == "offline" {
+        let offline = || MetricStatusEntry {
+            status: MetricGaugeStatus::Offline,
+            reason: Some("Node offline".to_string()),
+        };
+        return NodeMetricStatuses {
+            cpu: offline(),
+            memory: offline(),
+            swap: offline(),
+            disk: offline(),
+            load: offline(),
+        };
+    }
+
+    let is_stale = node.status == "stale";
+    let stale_entry = || MetricStatusEntry {
+        status: MetricGaugeStatus::Stale,
+        reason: Some("Node heartbeat stale".to_string()),
+    };
+    let ok_entry = || MetricStatusEntry {
+        status: MetricGaugeStatus::Ok,
+        reason: None,
+    };
+
+    let cpu = match node.cpu_percent {
+        None => missing_entry(node, "cpu"),
+        Some(_) if is_stale => stale_entry(),
+        Some(v) if v >= AttentionThresholds::CPU_CRIT_PCT => MetricStatusEntry {
+            status: MetricGaugeStatus::Critical,
+            reason: Some(format!("CPU >= {:.0}%", AttentionThresholds::CPU_CRIT_PCT)),
+        },
+        Some(v) if v >= AttentionThresholds::CPU_WARN_PCT => MetricStatusEntry {
+            status: MetricGaugeStatus::Warning,
+            reason: Some(format!("CPU >= {:.0}%", AttentionThresholds::CPU_WARN_PCT)),
+        },
+        Some(_) => ok_entry(),
+    };
+
+    let memory = match node.mem_used_percent {
+        None => missing_entry(node, "memory"),
+        Some(_) if is_stale => stale_entry(),
+        Some(v) if v >= AttentionThresholds::MEM_CRIT_PCT => MetricStatusEntry {
+            status: MetricGaugeStatus::Critical,
+            reason: Some(format!(
+                "Memory >= {:.0}%",
+                AttentionThresholds::MEM_CRIT_PCT
+            )),
+        },
+        Some(v) if v >= AttentionThresholds::MEM_WARN_PCT => MetricStatusEntry {
+            status: MetricGaugeStatus::Warning,
+            reason: Some(format!(
+                "Memory >= {:.0}%",
+                AttentionThresholds::MEM_WARN_PCT
+            )),
+        },
+        Some(_) => ok_entry(),
+    };
+
+    let swap = match (node.swap_used_bytes, node.swap_total_bytes) {
+        (None, _) | (_, None) => missing_entry(node, "swap"),
+        (Some(_), Some(_)) if is_stale => stale_entry(),
+        (Some(used), Some(total)) => {
+            let io_bps = (node.swap_in_bps.unwrap_or(0) + node.swap_out_bps.unwrap_or(0)) as f64;
+            if io_bps >= AttentionThresholds::SWAP_THRASH_CRIT_BPS {
+                MetricStatusEntry {
+                    status: MetricGaugeStatus::Critical,
+                    reason: Some("Swap thrashing".to_string()),
+                }
+            } else if total > 0
+                && (used as f64 / total as f64) * 100.0 >= AttentionThresholds::SWAP_USED_WARN_PCT
+            {
+                MetricStatusEntry {
+                    status: MetricGaugeStatus::Warning,
+                    reason: Some(format!(
+                        "Swap >= {:.0}%",
+                        AttentionThresholds::SWAP_USED_WARN_PCT
+                    )),
+                }
+            } else {
+                ok_entry()
+            }
+        }
+    };
+
+    let disk = if let Some(mounts) = node.mounts.as_ref().filter(|ms| !ms.is_empty()) {
+        if is_stale {
+            stale_entry()
+        } else {
+            let mut best: Option<MetricStatusEntry> = None;
+            let mut rank = 0u8;
+            for m in mounts {
+                let pct = m.used_percent.unwrap_or(0.0);
+                if pct >= AttentionThresholds::DISK_CRIT_PCT {
+                    best = Some(MetricStatusEntry {
+                        status: MetricGaugeStatus::Critical,
+                        reason: Some(format!("{} at {:.0}%", m.mount, pct)),
+                    });
+                    break;
+                }
+                if pct >= AttentionThresholds::DISK_WARN_PCT && rank < 1 {
+                    rank = 1;
+                    best = Some(MetricStatusEntry {
+                        status: MetricGaugeStatus::Warning,
+                        reason: Some(format!("{} at {:.0}%", m.mount, pct)),
+                    });
+                } else if is_free_floor_eligible(m)
+                    && m.free_bytes
+                        .is_some_and(|free| free < AttentionThresholds::DISK_WARN_MIN_FREE_BYTES)
+                    && rank < 1
+                {
+                    rank = 1;
+                    best = Some(MetricStatusEntry {
+                        status: MetricGaugeStatus::Warning,
+                        reason: Some(format!("{} low free space", m.mount)),
+                    });
+                }
+            }
+            best.unwrap_or_else(ok_entry)
+        }
+    } else if let Some(pct) = node.max_disk_percent {
+        if is_stale {
+            stale_entry()
+        } else if (pct as f64) >= AttentionThresholds::DISK_CRIT_PCT {
+            MetricStatusEntry {
+                status: MetricGaugeStatus::Critical,
+                reason: Some(format!(
+                    "Disk >= {:.0}%",
+                    AttentionThresholds::DISK_CRIT_PCT
+                )),
+            }
+        } else if (pct as f64) >= AttentionThresholds::DISK_WARN_PCT {
+            MetricStatusEntry {
+                status: MetricGaugeStatus::Warning,
+                reason: Some(format!(
+                    "Disk >= {:.0}%",
+                    AttentionThresholds::DISK_WARN_PCT
+                )),
+            }
+        } else {
+            ok_entry()
+        }
+    } else {
+        missing_entry(node, "disk")
+    };
+
+    let load = match (node.load1, node.cores) {
+        (Some(l1), Some(cores)) if cores > 0 => {
+            if is_stale {
+                stale_entry()
+            } else {
+                let per_core = l1 / cores as f64;
+                if per_core >= AttentionThresholds::LOAD_PER_CORE_CRIT {
+                    MetricStatusEntry {
+                        status: MetricGaugeStatus::Critical,
+                        reason: Some(format!(
+                            "Load {:.2}x >= {:.1}x",
+                            per_core,
+                            AttentionThresholds::LOAD_PER_CORE_CRIT
+                        )),
+                    }
+                } else if per_core >= AttentionThresholds::LOAD_PER_CORE_WARN {
+                    MetricStatusEntry {
+                        status: MetricGaugeStatus::Warning,
+                        reason: Some(format!(
+                            "Load {:.2}x >= {:.1}x",
+                            per_core,
+                            AttentionThresholds::LOAD_PER_CORE_WARN
+                        )),
+                    }
+                } else {
+                    ok_entry()
+                }
+            }
+        }
+        _ => missing_entry(node, "load"),
+    };
+
+    NodeMetricStatuses {
+        cpu,
+        memory,
+        swap,
+        disk,
+        load,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -651,6 +882,7 @@ mod tests {
             hostname: None,
             primary_ip: None,
             metric_errors: None,
+            metric_statuses: None,
             allowed_tools_count: None,
             supported_tools: Vec::new(),
             last_seen_at: Some(1_000_000),
@@ -788,5 +1020,132 @@ mod tests {
         }]);
         let items = evaluate_node_attention(&n, &avg, 1_010_000);
         assert!(!items.iter().any(|i| i.kind == "disk"));
+    }
+
+    #[test]
+    fn attention_contract_fixture_matches_backend() {
+        let gib = 1024_u64 * 1024 * 1024;
+        let avg = NodeRollingAverages::default();
+
+        let mut ok_node = base_node();
+        ok_node.cpu_percent = Some(25.0);
+        ok_node.mem_used_percent = Some(40.0);
+        ok_node.swap_used_bytes = Some(0);
+        ok_node.swap_total_bytes = Some(2 * gib);
+        ok_node.load1 = Some(1.0);
+        ok_node.cores = Some(4);
+
+        let mut boot_low_free = ok_node.clone();
+        boot_low_free.mounts = Some(vec![MountSummary {
+            mount: "/boot".into(),
+            fs_type: Some("ext4".into()),
+            used_percent: Some(36.0),
+            used_bytes: Some(360 * 1024 * 1024),
+            total_bytes: Some(gib),
+            free_bytes: Some(640 * 1024 * 1024),
+            inode_used_percent: Some(5.0),
+        }]);
+
+        let mut small_low_free = ok_node.clone();
+        small_low_free.mounts = Some(vec![MountSummary {
+            mount: "/mnt/tiny".into(),
+            fs_type: Some("ext4".into()),
+            used_percent: Some(50.0),
+            used_bytes: Some(5 * gib),
+            total_bytes: Some(10 * gib),
+            free_bytes: Some(gib),
+            inode_used_percent: Some(5.0),
+        }]);
+
+        let mut large_low_free = ok_node.clone();
+        large_low_free.mounts = Some(vec![MountSummary {
+            mount: "/".into(),
+            fs_type: Some("ext4".into()),
+            used_percent: Some(75.0),
+            used_bytes: Some(48 * gib),
+            total_bytes: Some(50 * gib),
+            free_bytes: Some(gib),
+            inode_used_percent: Some(5.0),
+        }]);
+
+        let mut stale_node = ok_node.clone();
+        stale_node.status = "stale".into();
+
+        let mut offline_node = ok_node.clone();
+        offline_node.status = "offline".into();
+
+        let mut unknown_node = ok_node.clone();
+        unknown_node.cpu_percent = None;
+        unknown_node.mem_used_percent = None;
+        unknown_node.swap_used_bytes = None;
+        unknown_node.swap_total_bytes = None;
+        unknown_node.mounts = None;
+        unknown_node.max_disk_percent = None;
+        unknown_node.load1 = None;
+        unknown_node.metric_errors = Some(std::collections::HashMap::from([
+            ("cpu".into(), "agent_too_old".into()),
+            ("memory".into(), "collect_failed".into()),
+            ("swap".into(), "not_supported".into()),
+            ("disk".into(), "pending".into()),
+            ("load".into(), "agent_too_old".into()),
+        ]));
+
+        let cases = vec![
+            serde_json::json!({
+                "name": "ok_baseline",
+                "metricStatuses": evaluate_node_metric_statuses(&ok_node),
+                "diskAttentionCount": evaluate_node_attention(&ok_node, &avg, 1_010_000).iter().filter(|i| i.kind == "disk").count(),
+            }),
+            serde_json::json!({
+                "name": "boot_mount_low_free",
+                "metricStatuses": evaluate_node_metric_statuses(&boot_low_free),
+                "diskAttentionCount": evaluate_node_attention(&boot_low_free, &avg, 1_010_000).iter().filter(|i| i.kind == "disk").count(),
+            }),
+            serde_json::json!({
+                "name": "small_partition_under_20gib_low_free",
+                "metricStatuses": evaluate_node_metric_statuses(&small_low_free),
+                "diskAttentionCount": evaluate_node_attention(&small_low_free, &avg, 1_010_000).iter().filter(|i| i.kind == "disk").count(),
+            }),
+            serde_json::json!({
+                "name": "large_partition_low_free",
+                "metricStatuses": evaluate_node_metric_statuses(&large_low_free),
+                "diskAttentionCount": evaluate_node_attention(&large_low_free, &avg, 1_010_000).iter().filter(|i| i.kind == "disk").count(),
+            }),
+            serde_json::json!({
+                "name": "stale_node",
+                "metricStatuses": evaluate_node_metric_statuses(&stale_node),
+                "diskAttentionCount": 0,
+            }),
+            serde_json::json!({
+                "name": "offline_node",
+                "metricStatuses": evaluate_node_metric_statuses(&offline_node),
+                "diskAttentionCount": 0,
+            }),
+            serde_json::json!({
+                "name": "unknown_absent_metrics",
+                "metricStatuses": evaluate_node_metric_statuses(&unknown_node),
+                "diskAttentionCount": 0,
+            }),
+        ];
+
+        let generated = serde_json::json!({
+            "thresholds": AttentionThresholds::public(),
+            "cases": cases,
+        });
+
+        let fixture_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("schemas/fixtures/attention_contract.json");
+        if std::env::var_os("ASTERMON_UPDATE_FIXTURES").is_some() {
+            let mut pretty = serde_json::to_string_pretty(&generated).unwrap();
+            pretty.push('\n');
+            std::fs::write(&fixture_path, pretty).unwrap();
+        }
+        let existing_raw = std::fs::read_to_string(&fixture_path)
+            .expect("schemas/fixtures/attention_contract.json must exist; run with ASTERMON_UPDATE_FIXTURES=1 to generate");
+        let existing: serde_json::Value = serde_json::from_str(&existing_raw).unwrap();
+        assert_eq!(
+            existing, generated,
+            "schemas/fixtures/attention_contract.json is out of sync with backend AttentionThresholds / evaluate_node_metric_statuses"
+        );
     }
 }

@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   buildRadialGaugeModel,
   clampGaugePercent,
@@ -7,26 +9,23 @@ import {
   gaugeArcGeometry,
   renderRadialGauge,
 } from "../src/ui/radial-gauge.ts";
-import type { AttentionThresholds } from "../src/apps/ops/api.ts";
+import type { AttentionThresholds, NodeMetricStatuses } from "../src/apps/ops/api.ts";
 
-const BACKEND_THRESHOLDS: AttentionThresholds = {
-  diskWarnPct: 80,
-  diskCritPct: 90,
-  diskWarnMinFreeBytes: 2 * 1024 * 1024 * 1024,
-  diskWarnMinTotalBytesForFreeFloor: 20 * 1024 * 1024 * 1024,
-  inodeWarnPct: 80,
-  inodeCritPct: 90,
-  memWarnPct: 85,
-  memCritPct: 95,
-  swapUsedWarnPct: 50,
-  swapThrashCritBps: 1024 * 1024,
-  cpuWarnPct: 85,
-  cpuCritPct: 95,
-  loadPerCoreWarn: 1.0,
-  loadPerCoreCrit: 2.0,
-  staleSecs: 45,
-  offlineSecs: 90,
-};
+interface ContractCase {
+  name: string;
+  metricStatuses: NodeMetricStatuses;
+  diskAttentionCount: number;
+}
+
+interface AttentionContractFixture {
+  thresholds: AttentionThresholds;
+  cases: ContractCase[];
+}
+
+// Load the backend-generated contract fixture directly (never hand-copy thresholds).
+const fixturePath = resolve(process.cwd(), "..", "schemas/fixtures/attention_contract.json");
+const CONTRACT: AttentionContractFixture = JSON.parse(readFileSync(fixturePath, "utf8"));
+const THRESHOLDS = CONTRACT.thresholds;
 
 describe("radial-gauge geometry and clamping", () => {
   it("clamps finite numbers to [0, 100] and returns null for non-finite inputs", () => {
@@ -60,77 +59,102 @@ describe("radial-gauge geometry and clamping", () => {
   });
 });
 
-describe("radial-gauge status and thresholds", () => {
-  it("maps values against backend AttentionThresholds", () => {
+describe("radial-gauge backend contract parity", () => {
+  it("maps values against backend AttentionThresholds loaded from schemas/fixtures/attention_contract.json", () => {
     assert.equal(
-      evaluateGaugeStatus(84.9, BACKEND_THRESHOLDS.cpuWarnPct, BACKEND_THRESHOLDS.cpuCritPct, "online"),
+      evaluateGaugeStatus(THRESHOLDS.cpuWarnPct - 0.1, THRESHOLDS.cpuWarnPct, THRESHOLDS.cpuCritPct, "online"),
       "ok",
     );
     assert.equal(
-      evaluateGaugeStatus(85, BACKEND_THRESHOLDS.cpuWarnPct, BACKEND_THRESHOLDS.cpuCritPct, "online"),
+      evaluateGaugeStatus(THRESHOLDS.cpuWarnPct, THRESHOLDS.cpuWarnPct, THRESHOLDS.cpuCritPct, "online"),
       "warning",
     );
     assert.equal(
-      evaluateGaugeStatus(95, BACKEND_THRESHOLDS.cpuWarnPct, BACKEND_THRESHOLDS.cpuCritPct, "online"),
+      evaluateGaugeStatus(THRESHOLDS.cpuCritPct, THRESHOLDS.cpuWarnPct, THRESHOLDS.cpuCritPct, "online"),
       "critical",
     );
     assert.equal(
-      evaluateGaugeStatus(91.9, BACKEND_THRESHOLDS.memWarnPct, BACKEND_THRESHOLDS.memCritPct, "online"),
+      evaluateGaugeStatus(THRESHOLDS.memWarnPct, THRESHOLDS.memWarnPct, THRESHOLDS.memCritPct, "online"),
       "warning",
     );
     assert.equal(
-      evaluateGaugeStatus(95, BACKEND_THRESHOLDS.memWarnPct, BACKEND_THRESHOLDS.memCritPct, "online"),
+      evaluateGaugeStatus(THRESHOLDS.memCritPct, THRESHOLDS.memWarnPct, THRESHOLDS.memCritPct, "online"),
       "critical",
     );
     assert.equal(
-      evaluateGaugeStatus(90, BACKEND_THRESHOLDS.diskWarnPct, BACKEND_THRESHOLDS.diskCritPct, "online"),
+      evaluateGaugeStatus(THRESHOLDS.diskCritPct, THRESHOLDS.diskWarnPct, THRESHOLDS.diskCritPct, "online"),
       "critical",
     );
   });
 
-  it("renders reason codes when metric is absent and node is online", () => {
-    for (const reason of ["agent_too_old", "not_supported", "collect_failed", "pending"]) {
-      const model = buildRadialGaugeModel({
-        label: "CPU",
-        value: null,
-        nodeStatus: "online",
-        reasonCode: reason,
-        warnThreshold: BACKEND_THRESHOLDS.cpuWarnPct,
-        critThreshold: BACKEND_THRESHOLDS.cpuCritPct,
-      });
-      assert.equal(model.status, "unknown");
-      assert.equal(model.statusWord, "Unknown");
-      assert.equal(model.centerValue, reason);
-      assert.equal(model.ariaValueNow, null);
-      assert.equal(model.ariaValueText, reason);
-    }
-  });
+  it("consumes backend metricStatuses for /boot, small partitions (< 20 GiB), large partitions, stale, offline, and unknown", () => {
+    const byName = new Map(CONTRACT.cases.map((c) => [c.name, c]));
 
-  it("handles stale and offline node states", () => {
-    const stale = buildRadialGaugeModel({
-      label: "Memory",
-      value: 45,
-      nodeStatus: "stale",
-      dataAge: "Updated 2m ago",
-      warnThreshold: BACKEND_THRESHOLDS.memWarnPct,
-      critThreshold: BACKEND_THRESHOLDS.memCritPct,
+    const boot = byName.get("boot_mount_low_free");
+    assert.ok(boot);
+    assert.equal(boot.diskAttentionCount, 0);
+    assert.equal(boot.metricStatuses.disk.status, "ok");
+
+    const small = byName.get("small_partition_under_20gib_low_free");
+    assert.ok(small);
+    assert.equal(small.diskAttentionCount, 0);
+    assert.equal(small.metricStatuses.disk.status, "ok");
+
+    const large = byName.get("large_partition_low_free");
+    assert.ok(large);
+    assert.equal(large.diskAttentionCount, 1);
+    assert.equal(large.metricStatuses.disk.status, "warning");
+    const largeGauge = buildRadialGaugeModel({
+      label: "Disk",
+      value: 75,
+      warnThreshold: THRESHOLDS.diskWarnPct,
+      critThreshold: THRESHOLDS.diskCritPct,
+      statusOverride: large.metricStatuses.disk.status,
     });
-    assert.equal(stale.status, "stale");
-    assert.equal(stale.statusWord, "Stale");
-    assert.equal(stale.centerValue, "45");
-    assert.equal(stale.ariaValueNow, "45");
+    assert.equal(largeGauge.status, "warning");
+    assert.equal(largeGauge.statusWord, "Warning");
 
-    const offline = buildRadialGaugeModel({
+    const unknown = byName.get("unknown_absent_metrics");
+    assert.ok(unknown);
+    for (const metric of ["cpu", "memory", "swap", "disk", "load"] as const) {
+      const entry = unknown.metricStatuses[metric];
+      assert.equal(entry.status, "unknown");
+      const m = buildRadialGaugeModel({
+        label: metric,
+        value: null,
+        statusOverride: entry.status,
+        reasonCode: entry.reason ?? null,
+      });
+      assert.equal(m.status, "unknown");
+      assert.equal(m.centerValue, entry.reason);
+      assert.equal(m.ariaValueNow, null);
+    }
+
+    const stale = byName.get("stale_node");
+    assert.ok(stale);
+    const staleModel = buildRadialGaugeModel({
       label: "Memory",
-      value: 45,
-      nodeStatus: "offline",
+      value: 40,
+      statusOverride: stale.metricStatuses.memory.status,
+      dataAge: "Updated 2m ago",
+      warnThreshold: THRESHOLDS.memWarnPct,
+      critThreshold: THRESHOLDS.memCritPct,
+    });
+    assert.equal(staleModel.status, "stale");
+    assert.equal(staleModel.statusWord, "Stale");
+
+    const offline = byName.get("offline_node");
+    assert.ok(offline);
+    const offlineModel = buildRadialGaugeModel({
+      label: "Memory",
+      value: 40,
+      statusOverride: offline.metricStatuses.memory.status,
       dataAge: "Updated 10m ago",
     });
-    assert.equal(offline.status, "offline");
-    assert.equal(offline.statusWord, "Offline");
-    assert.equal(offline.centerValue, "offline");
-    assert.equal(offline.ariaValueNow, null);
-    assert.equal(offline.ariaValueText, "offline");
+    assert.equal(offlineModel.status, "offline");
+    assert.equal(offlineModel.statusWord, "Offline");
+    assert.equal(offlineModel.centerValue, "offline");
+    assert.equal(offlineModel.ariaValueNow, null);
   });
 });
 
@@ -175,9 +199,9 @@ describe("radial-gauge DOM and ARIA attributes", () => {
         value: 84,
         unit: "%",
         subtitle: "/ (12 GiB free)",
-        warnThreshold: BACKEND_THRESHOLDS.diskWarnPct,
-        critThreshold: BACKEND_THRESHOLDS.diskCritPct,
-        nodeStatus: "online",
+        warnThreshold: THRESHOLDS.diskWarnPct,
+        critThreshold: THRESHOLDS.diskCritPct,
+        statusOverride: "warning",
       }) as unknown as FakeEl;
 
       assert.equal(el.attrs.role, "meter");

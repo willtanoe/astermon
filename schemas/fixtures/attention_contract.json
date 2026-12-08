@@ -1,0 +1,185 @@
+{
+  "cases": [
+    {
+      "diskAttentionCount": 0,
+      "metricStatuses": {
+        "cpu": {
+          "status": "ok"
+        },
+        "disk": {
+          "status": "ok"
+        },
+        "load": {
+          "status": "ok"
+        },
+        "memory": {
+          "status": "ok"
+        },
+        "swap": {
+          "status": "ok"
+        }
+      },
+      "name": "ok_baseline"
+    },
+    {
+      "diskAttentionCount": 0,
+      "metricStatuses": {
+        "cpu": {
+          "status": "ok"
+        },
+        "disk": {
+          "status": "ok"
+        },
+        "load": {
+          "status": "ok"
+        },
+        "memory": {
+          "status": "ok"
+        },
+        "swap": {
+          "status": "ok"
+        }
+      },
+      "name": "boot_mount_low_free"
+    },
+    {
+      "diskAttentionCount": 0,
+      "metricStatuses": {
+        "cpu": {
+          "status": "ok"
+        },
+        "disk": {
+          "status": "ok"
+        },
+        "load": {
+          "status": "ok"
+        },
+        "memory": {
+          "status": "ok"
+        },
+        "swap": {
+          "status": "ok"
+        }
+      },
+      "name": "small_partition_under_20gib_low_free"
+    },
+    {
+      "diskAttentionCount": 1,
+      "metricStatuses": {
+        "cpu": {
+          "status": "ok"
+        },
+        "disk": {
+          "reason": "/ low free space",
+          "status": "warning"
+        },
+        "load": {
+          "status": "ok"
+        },
+        "memory": {
+          "status": "ok"
+        },
+        "swap": {
+          "status": "ok"
+        }
+      },
+      "name": "large_partition_low_free"
+    },
+    {
+      "diskAttentionCount": 0,
+      "metricStatuses": {
+        "cpu": {
+          "reason": "Node heartbeat stale",
+          "status": "stale"
+        },
+        "disk": {
+          "reason": "Node heartbeat stale",
+          "status": "stale"
+        },
+        "load": {
+          "reason": "Node heartbeat stale",
+          "status": "stale"
+        },
+        "memory": {
+          "reason": "Node heartbeat stale",
+          "status": "stale"
+        },
+        "swap": {
+          "reason": "Node heartbeat stale",
+          "status": "stale"
+        }
+      },
+      "name": "stale_node"
+    },
+    {
+      "diskAttentionCount": 0,
+      "metricStatuses": {
+        "cpu": {
+          "reason": "Node offline",
+          "status": "offline"
+        },
+        "disk": {
+          "reason": "Node offline",
+          "status": "offline"
+        },
+        "load": {
+          "reason": "Node offline",
+          "status": "offline"
+        },
+        "memory": {
+          "reason": "Node offline",
+          "status": "offline"
+        },
+        "swap": {
+          "reason": "Node offline",
+          "status": "offline"
+        }
+      },
+      "name": "offline_node"
+    },
+    {
+      "diskAttentionCount": 0,
+      "metricStatuses": {
+        "cpu": {
+          "reason": "agent_too_old",
+          "status": "unknown"
+        },
+        "disk": {
+          "reason": "pending",
+          "status": "unknown"
+        },
+        "load": {
+          "reason": "agent_too_old",
+          "status": "unknown"
+        },
+        "memory": {
+          "reason": "collect_failed",
+          "status": "unknown"
+        },
+        "swap": {
+          "reason": "not_supported",
+          "status": "unknown"
+        }
+      },
+      "name": "unknown_absent_metrics"
+    }
+  ],
+  "thresholds": {
+    "cpuCritPct": 95.0,
+    "cpuWarnPct": 85.0,
+    "diskCritPct": 90.0,
+    "diskWarnMinFreeBytes": 2147483648,
+    "diskWarnMinTotalBytesForFreeFloor": 21474836480,
+    "diskWarnPct": 80.0,
+    "inodeCritPct": 90.0,
+    "inodeWarnPct": 80.0,
+    "loadPerCoreCrit": 2.0,
+    "loadPerCoreWarn": 1.0,
+    "memCritPct": 95.0,
+    "memWarnPct": 85.0,
+    "offlineSecs": 90,
+    "staleSecs": 45,
+    "swapThrashCritBps": 1048576.0,
+    "swapUsedWarnPct": 50.0
+  }
+}

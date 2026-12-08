@@ -169,6 +169,8 @@ pub struct FleetNodeSummary {
     pub primary_ip: Option<String>,
     #[serde(default)]
     pub metric_errors: Option<HashMap<String, String>>,
+    #[serde(default)]
+    pub metric_statuses: Option<crate::ops::attention::NodeMetricStatuses>,
     pub history: Vec<NodeMetricSample>,
 }
 
@@ -1100,7 +1102,7 @@ pub fn node_summary_from_parts(
     let self_update_helper_ready = ov
         .and_then(|v| v.get("selfUpdateHelperReady"))
         .and_then(Value::as_bool);
-    FleetNodeSummary {
+    let mut summary = FleetNodeSummary {
         node_id: node.id.clone(),
         label: node.label.clone(),
         status,
@@ -1202,8 +1204,13 @@ pub fn node_summary_from_parts(
         metric_errors: ov
             .and_then(|v| v.get("metricErrors"))
             .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        metric_statuses: None,
         history,
-    }
+    };
+    summary.metric_statuses = Some(crate::ops::attention::evaluate_node_metric_statuses(
+        &summary,
+    ));
+    summary
 }
 
 #[cfg(test)]
