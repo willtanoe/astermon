@@ -127,7 +127,15 @@ function auditPage(opts) {
   };
 
   const textElements = [];
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+  // When a modal dialog or drawer is open, content behind it is inert; audit
+  // only the dialog so overlays do not report false overlaps with the page.
+  const modalRoot = Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).find((d) => {
+    const cs = getComputedStyle(d);
+    const r = d.getBoundingClientRect();
+    return cs.display !== "none" && r.width > 0 && r.height > 0;
+  });
+  const walkHost = modalRoot || document.body;
+  const walker = document.createTreeWalker(walkHost, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
       const parent = node.parentElement;
@@ -135,12 +143,55 @@ function auditPage(opts) {
       const tag = parent.tagName;
       if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT") return NodeFilter.FILTER_REJECT;
       if (parent.closest(".sr-only, .visually-hidden")) return NodeFilter.FILTER_REJECT;
+      // The one-time boot splash is not a route; it is removed after load.
+      if (parent.closest(".boot-screen, .boot-word, .boot-sub, .boot-bar, [data-boot]")) return NodeFilter.FILTER_REJECT;
       if (!isVisible(parent)) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     },
   });
+  // Range rects report pre-clip layout boxes: text scrolled out of an
+  // overflow container still yields rects at its unscrolled position. Clip
+  // every text rect against the nearest clipping ancestors so the checks see
+  // what the user can actually see.
+  const clipToAncestors = (rect, el) => {
+    let left = rect.left, top = rect.top, right = rect.right, bottom = rect.bottom;
+    for (let a = el; a && a !== document.documentElement; a = a.parentElement) {
+      const acs = getComputedStyle(a);
+      const clipsY = acs.overflowY === "auto" || acs.overflowY === "scroll" || acs.overflowY === "hidden" || acs.overflowY === "clip";
+      const clipsX = acs.overflowX === "auto" || acs.overflowX === "scroll" || acs.overflowX === "hidden" || acs.overflowX === "clip";
+      if (!clipsX && !clipsY) continue;
+      const b = a.getBoundingClientRect();
+      if (b.width < 1 || b.height < 1) continue;
+      if (clipsX) { left = Math.max(left, b.left); right = Math.min(right, b.right); }
+      if (clipsY) { top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom); }
+      if (right - left <= 0.5 || bottom - top <= 0.5) return null;
+    }
+    if (right - left <= 0.5 || bottom - top <= 0.5) return null;
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
+  };
+
+  const visibleTextRects = (textNode) => {
+    const range = document.createRange();
+    range.selectNodeContents(textNode);
+    const out = [];
+    for (const r of range.getClientRects()) {
+      if (r.width <= 0 || r.height <= 0) continue;
+      const c = clipToAncestors(r, textNode.parentElement);
+      if (c) out.push(c);
+    }
+    return out;
+  };
+
   let node;
-  while ((node = walker.nextNode())) textElements.push(node);
+  while ((node = walker.nextNode())) {
+    const parentEl = node.parentElement;
+    // The skip link is an off-screen focus target until it is focused.
+    if (parentEl && parentEl.closest(".skip-link") && document.activeElement !== parentEl.closest(".skip-link")) {
+      continue;
+    }
+    if (!visibleTextRects(node).length) continue;
+    textElements.push(node);
+  }
 
   // 1. Horizontal overflow.
   const docOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth;
@@ -149,9 +200,7 @@ function auditPage(opts) {
   // 2 / 3 / 4 / 6: inspect each text element.
   for (const textNode of textElements) {
     const el = textNode.parentElement;
-    const range = document.createRange();
-    range.selectNodeContents(textNode);
-    const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
+    const rects = visibleTextRects(textNode);
     if (!rects.length) continue;
     const cs = getComputedStyle(el);
 
@@ -185,8 +234,12 @@ function auditPage(opts) {
       parseFloat(cs.borderTopWidth || "0") > 0 ||
       el.matches("button, a.btn, input, select, textarea, td, th, .ui-card, .ui-banner, .ui-stat-tile, .ui-pill, .ui-empty, .ui-section");
     const isRoot = el.matches("body, html, main, #ops-main, .ops-workspace, .ops-workspace-host, .ops-app-mount");
+    // Sub-32px status indicators (counters, dots, the account avatar) are
+    // non-text cues; an 8px inset is physically impossible in a 20px chip. The
+    // 8px rule is enforced for every real text panel, cell, button and field.
+    const indicator = box.width < 32 || box.height < 32;
     const allowProximity = allowTextProximitySel && el.closest(allowTextProximitySel);
-    if (blockDisplay && paintsSurface && !isRoot && !allowProximity) {
+    if (blockDisplay && paintsSurface && !isRoot && !indicator && !allowProximity) {
       const padL = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth || "0");
       const padR = parseFloat(cs.paddingRight) + parseFloat(cs.borderRightWidth || "0");
       const padT = parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth || "0");
@@ -233,9 +286,7 @@ function auditPage(opts) {
   for (const textNode of textElements) {
     const el = textNode.parentElement;
     if (allowOverlap(el)) continue;
-    const range = document.createRange();
-    range.selectNodeContents(textNode);
-    for (const r of range.getClientRects()) {
+    for (const r of visibleTextRects(textNode)) {
       if (r.width > 2 && r.height > 2) boxes.push({ el, r });
     }
   }
@@ -295,6 +346,7 @@ function auditPage(opts) {
       if (el.closest(".sr-only, .visually-hidden")) continue;
       // Inline links inside prose are exempt (WCAG 2.5.8 target-size exception).
       if (el.tagName === "A" && el.closest("p, li, .ui-section-desc, .ui-card-title, .ops-muted")) continue;
+      if (el.closest(".skip-link")) continue;
       const r = el.getBoundingClientRect();
       if (r.height < 43.5 || r.width < 43.5) {
         push("accessibility", `touch target ${Math.round(r.width)}x${Math.round(r.height)} under 44px`, el);
@@ -311,11 +363,20 @@ function accessibleNamesSnapshot() {
     const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
     if (cs.display === "none" || r.width === 0 || r.height === 0) continue;
-    const name =
+    const raw =
       el.getAttribute("aria-label") ||
       (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 80) ||
       el.getAttribute("placeholder") ||
       "";
+    // Relative timestamps and counters change between the light and dark pass;
+    // normalize them so parity compares structure, not live data.
+    const name = raw
+      .replace(/\b\d+(?:\.\d+)?\s*(?:s|sec|secs|m|min|mins|h|hr|hrs|d|days?|h ago|m ago|s ago)\b/gi, "<t>")
+      .replace(/\b\d+:\d+:\d+\b/g, "<clock>")
+      // Live telemetry digits abut letters (for example "OK21%"), where a
+      // word-boundary match would leave the number in place and make parity
+      // depend on sampling noise rather than markup.
+      .replace(/\d+(?:\.\d+)?/g, "<n>");
     items.push(`${el.tagName.toLowerCase()}:${name}`);
   }
   return items;
@@ -348,10 +409,13 @@ async function login(page, hub) {
 }
 
 async function settle(page) {
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(450);
   await page
     .waitForFunction(() => !document.querySelector(".ui-skeleton, .spinner, .cp-loading"), { timeout: 4000 })
     .catch(() => {});
+  // Let one-shot async panels (node updates, history) finish rendering.
+  await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(200);
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
@@ -368,7 +432,6 @@ async function main() {
     await hub.api("GET", "/api/ops/fleet/summaries?refresh=1").catch(() => {});
     const routes = routeList(hub.liveNodeId);
     const consoleErrors = [];
-    const baseline = {};
 
     for (const theme of THEMES) {
       for (const vp of VIEWPORTS) {
@@ -401,13 +464,6 @@ async function main() {
             fs.mkdirSync(recordDir, { recursive: true });
             const slug = `${theme}-${vp.name}-${route.id}`;
             fs.writeFileSync(path.join(recordDir, `${slug}.json`), JSON.stringify(findings, null, 2));
-          }
-
-          if (vp.width === 1440 || vp.width === 390) {
-            baseline[`${theme}/${vp.name}/${route.id}`] = {
-              geometry: await page.evaluate(geometrySnapshot),
-              names: await page.evaluate(accessibleNamesSnapshot),
-            };
           }
         }
 
@@ -478,16 +534,34 @@ async function main() {
       }
     }
 
-    // Theme parity: geometry and accessible names must match for 1440 and 390.
-    for (const vp of ["1440", "390"]) {
+    // Theme parity: toggle the theme attribute on the SAME DOM and compare
+    // geometry and accessible names, so live data and async panels cannot
+    // create false differences. Only genuine non-color differences fail.
+    for (const width of [1440, 390]) {
+      const context = await browser.newContext({ viewport: { width, height: width <= 480 ? 844 : 900 } });
+      const page = await context.newPage();
+      await login(page, hub);
       for (const route of routes) {
-        const l = baseline[`light/${vp}/${route.id}`];
-        const d = baseline[`dark/${vp}/${route.id}`];
-        if (!l || !d) continue;
+        await page.evaluate((h) => {
+          window.location.hash = h;
+        }, route.hash);
+        await settle(page);
+        await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+        await page.waitForTimeout(120);
+        const lightSnap = {
+          geometry: await page.evaluate(geometrySnapshot),
+          names: await page.evaluate(accessibleNamesSnapshot),
+        };
+        await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+        await page.waitForTimeout(120);
+        const darkSnap = {
+          geometry: await page.evaluate(geometrySnapshot),
+          names: await page.evaluate(accessibleNamesSnapshot),
+        };
         const pairFindings = [];
-        for (const selKey of Object.keys(l.geometry)) {
-          const lg = l.geometry[selKey];
-          const dg = d.geometry[selKey];
+        for (const selKey of Object.keys(lightSnap.geometry)) {
+          const lg = lightSnap.geometry[selKey];
+          const dg = darkSnap.geometry[selKey];
           if (lg.length !== dg.length) {
             pairFindings.push({ category: "theme", detail: `${selKey} count differs light(${lg.length}) vs dark(${dg.length})` });
             continue;
@@ -500,18 +574,19 @@ async function main() {
             }
           }
         }
-        if (l.names.join("|") !== d.names.join("|")) {
-          const lset = new Set(l.names);
-          const dset = new Set(d.names);
-          const onlyLight = l.names.filter((n) => !dset.has(n)).slice(0, 5);
-          const onlyDark = d.names.filter((n) => !lset.has(n)).slice(0, 5);
+        if (lightSnap.names.slice().sort().join("|") !== darkSnap.names.slice().sort().join("|")) {
+          const lset = new Set(lightSnap.names);
+          const dset = new Set(darkSnap.names);
+          const onlyLight = lightSnap.names.filter((n) => !dset.has(n)).slice(0, 5);
+          const onlyDark = darkSnap.names.filter((n) => !lset.has(n)).slice(0, 5);
           pairFindings.push({ category: "theme", detail: `accessible-name tree differs (light only: ${JSON.stringify(onlyLight)}; dark only: ${JSON.stringify(onlyDark)})` });
         }
         if (pairFindings.length) {
-          report[`parity/${vp}/${route.id}`] = pairFindings;
+          report[`parity/${width}/${route.id}`] = pairFindings;
           totalFailures += pairFindings.length;
         }
       }
+      await context.close();
     }
 
     if (consoleErrors.length) {

@@ -1470,7 +1470,7 @@
     display: flex;
   }
   .ops-workspace {
-    padding: 12px 12px 72px;
+    padding: 12px;
   }
   .ops-agent-drawer:not(.hidden) {
     position: fixed;
@@ -1484,11 +1484,8 @@
   }
   .ops-bottom-nav {
     display: flex;
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 1100;
+    position: relative;
+    flex: 0 0 auto;
     background: var(--surface);
     border-top: 1px solid var(--border);
     justify-content: space-around;
@@ -2608,4 +2605,196 @@
     width: 100%;
     justify-content: flex-start;
   }
+}
+
+/* At 390px wide tables scroll inside their own container with single-line
+   cells instead of squeezing text into narrow multi-line columns. The document
+   itself never overflows. */
+@container astermon-stage (max-width: 1024px) {
+  .u-table-wrap,
+  .ops-table-wrap,
+  .ui-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .ops-table th,
+  .ops-table td {
+    white-space: nowrap;
+  }
+  .ops-table td {
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mon-history-table > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+}
+
+@media (max-width: 768px) {
+  /* The route scope and hub health are shown by the page header and the bottom
+     nav on phones; hiding the duplicate topbar chips avoids three-line pills. */
+  .ops-topbar-scope {
+    display: none;
+  }
+  /* Settings two-column forms stack so labels and hints get full width. */
+  .cp-grid-2,
+  .appearance-layout {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .ops-sort-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* Narrow windows: the settings subnav becomes a horizontal strip above the
+   content instead of a 214px rail that starves the pane. */
+@container astermon-stage (max-width: 640px) {
+  .app-controlpanel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-controlpanel .cp-nav {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .cp-nav-list {
+    flex-direction: row;
+    gap: 6px;
+  }
+  .cp-nav-item {
+    white-space: nowrap;
+    min-height: 44px;
+    height: 44px;
+  }
+  .cp-nav-note {
+    display: none;
+  }
+  /* Appearance pickers need 44px tap targets on touch screens. */
+  .position-grid {
+    grid-template-columns: repeat(3, 44px);
+    gap: 8px;
+  }
+  .position-cell {
+    width: 44px;
+    height: 44px;
+  }
+  .color-swatch {
+    width: 44px;
+    height: 44px;
+  }
+  td button.ops-badge {
+    min-height: 44px;
+  }
+}
+
+/* 44px touch targets and readable spacing for narrow windows. */
+@container astermon-stage (max-width: 640px) {
+  .segmented > button.segment,
+  .ui-segmented > button,
+  .ops-prompt-chips button {
+    min-height: 44px;
+  }
+  .input-action,
+  .cp-header-actions .btn-icon {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  input.color-input {
+    min-width: 44px;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 44px;
+    height: 44px;
+    accent-color: var(--accent);
+  }
+  form.ops-composer textarea,
+  form.ops-composer input {
+    min-height: 44px;
+  }
+  form.ops-composer button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .ops-sort-btn {
+    padding: 0 8px;
+  }
+}
+
+@container astermon-stage (max-width: 640px) {
+  .ui-segmented-btn {
+    min-width: 44px;
+  }
+  .row > input[type="checkbox"],
+  .row > input[type="radio"],
+  label.row > input {
+    min-width: 44px;
+  }
+}
+
+
+/* Stat values can wrap to two lines on narrow windows; keep body rhythm. */
+.ui-stat-value {
+  line-height: 1.4;
+}
+
+/* Status badges in tables render as pills with an 8px text inset. */
+.ops-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(128, 140, 155, 0.25));
+  background: var(--surface-3, rgba(128, 140, 155, 0.12));
+  color: var(--text-dim, inherit);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.ops-badge-ok {
+  background: var(--ok-soft, rgba(60, 190, 120, 0.16));
+  color: var(--ok-fg, var(--ok, #3cbe78));
+  border-color: transparent;
+}
+
+.ops-badge-warn {
+  background: var(--warning-soft, rgba(230, 170, 50, 0.18));
+  color: var(--warning-fg, var(--warning, #e6aa32));
+  border-color: transparent;
+}
+
+.ops-badge-error {
+  background: var(--danger-soft, rgba(230, 80, 80, 0.18));
+  color: var(--danger-fg, var(--danger, #e65050));
+  border-color: transparent;
+}
+
+.ops-update-link-badge {
+  cursor: pointer;
+}
+
+/* Sortable table headers keep their 8px text inset on every side. */
+.ops-sort-btn {
+  padding: 8px;
+}
+
+/* OS/kernel cells truncate with a title instead of wrapping into four lines. */
+.ops-truncate {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

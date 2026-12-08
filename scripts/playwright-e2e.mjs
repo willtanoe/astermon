@@ -10,6 +10,7 @@ import { runLayoutA11ySuite } from "./e2e/layout-a11y.mjs";
 import { runMonitorSuite } from "./e2e/monitor.mjs";
 import { runOpsAgentSuite } from "./e2e/ops-agent.mjs";
 import { runScopeSuite } from "./e2e/scope.mjs";
+import { runSettingsSecuritySuite } from "./e2e/settings-security.mjs";
 import { runTokensSuite } from "./e2e/tokens.mjs";
 
 const SUITES = [
@@ -21,6 +22,7 @@ const SUITES = [
   ["audit", runAuditSuite],
   ["scope", runScopeSuite],
   ["control-panel-updates", runControlPanelUpdatesSuite],
+  ["settings-security", runSettingsSecuritySuite],
   ["layout-a11y", runLayoutA11ySuite],
 ];
 

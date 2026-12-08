@@ -37,13 +37,13 @@ export async function runScopeSuite() {
 
     await openApp("monitor");
     await waitForNamedState(
-      "resource monitor table rendered in fleet scope",
-      () => Boolean(document.querySelector(".monitor-app table")),
+      "resource monitor node cards rendered in fleet scope",
+      () => Boolean(document.querySelector(".monitor-app .mon-node-card")),
       { containerSelector: ".monitor-app" },
     );
 
-    // Click node row in Monitor -> switches to node view & updates route-derived topbar scope badge
-    await page.locator(".monitor-app table tbody tr").first().click();
+    // Click a node card in Monitor -> switches to node view & updates route-derived topbar scope badge
+    await page.locator(".monitor-app .mon-node-card").first().click();
     await waitForNamedState(
       "resource monitor switches to node view on row click",
       () => document.querySelectorAll('.monitor-app [role="meter"]').length === 5,

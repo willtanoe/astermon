@@ -15,18 +15,24 @@ export async function runMonitorSuite() {
 
     await openApp("monitor");
     await waitForNamedState(
-      "resource monitor fleet table rendered",
-      () => Boolean(document.querySelector(".monitor-app table")),
+      "resource monitor node cards rendered",
+      () => Boolean(document.querySelector(".monitor-app .mon-node-card")),
       { containerSelector: ".monitor-app" },
     );
 
-    // Switch to online node via Monitor scope selector
-    const onlineOpt = await page.locator(".monitor-app select.mon-scope-select").evaluate((el) => {
-      const opts = Array.from(el.options).map((o) => o.value);
-      return opts.find((v) => v.startsWith("node:") && !v.includes("old")) || "";
-    });
-    assert.ok(onlineOpt, "Monitor scope selector must include online node");
-    await page.locator(".monitor-app select.mon-scope-select").selectOption(onlineOpt);
+    // Open the online node's monitor via the route (scope is route-derived).
+    const cardTitles = await page
+      .locator(".monitor-app .mon-node-card .mon-node-card-title")
+      .allTextContents();
+    assert.ok(
+      cardTitles.includes("web-01"),
+      `Monitor node cards must include web-01, got ${JSON.stringify(cardTitles)}`,
+    );
+    await page
+      .locator(".monitor-app .mon-node-card")
+      .filter({ hasText: "web-01" })
+      .first()
+      .click();
     await waitForNamedState(
       "resource monitor switched to node radial gauges",
       () => document.querySelectorAll('.monitor-app [role="meter"]').length === 5,
@@ -64,13 +70,10 @@ export async function runMonitorSuite() {
     );
     await page.setViewportSize({ width: 1280, height: 800 });
 
-    // Switch to old-agent node and verify absent-metric / offline gauge handling
-    await waitForNamedState(
-      "monitor scope dropdown includes node_pw_old",
-      () => Boolean(document.querySelector('.monitor-app select.mon-scope-select option[value="node:node_pw_old"]')),
-      { containerSelector: ".monitor-app", timeoutMs: 5000 },
-    );
-    await page.locator(".monitor-app select.mon-scope-select").selectOption("node:node_pw_old");
+    // Switch to the old-agent node and verify absent-metric / offline gauge handling
+    await page.evaluate(() => {
+      window.location.hash = "#/nodes/node_pw_old/monitor";
+    });
     await waitForNamedState(
       "resource monitor shows absent-metric notice or offline gauges for 0.9.0",
       () => {
@@ -81,7 +84,9 @@ export async function runMonitorSuite() {
       },
       { containerSelector: ".monitor-app", timeoutMs: 5000 },
     );
-    await page.locator(".monitor-app select.mon-scope-select").selectOption("fleet");
+    await page.evaluate(() => {
+      window.location.hash = "#/monitor";
+    });
 
     // Navigate away from Monitor and verify polling stops completely
     await openApp("overview");

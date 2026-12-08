@@ -40,3 +40,7 @@ oauth.env
 *.oauth.env
 *.credentials
 *.credentials.json
+
+# visual-sanity per-route captures (regenerated on every run; report.json is tracked)
+/docs/reports/ux/visual-sanity/*.json
+!/docs/reports/ux/visual-sanity/report.json

@@ -23,7 +23,7 @@
   font: inherit;
   font-size: var(--font-size-sm);
   font-weight: 560;
-  line-height: 1;
+  line-height: 1.4;
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
@@ -274,7 +274,7 @@
   color: var(--text-dim);
   font-size: var(--font-size-sm);
   font-weight: 550;
-  line-height: 1;
+  line-height: 1.4;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;

@@ -14,10 +14,8 @@ import {
 import { iconSvg } from "../../core/icons";
 import {
   aggregateFleetSummaries,
-  encodeScopeValue,
   formatAbsentMetric,
   getScope,
-  parseScopeValue,
   subscribeScope,
   type GlobalScope,
 } from "../../core/scope";
@@ -211,7 +209,6 @@ class MonitorApp {
   private nodeAudit: OpsAuditRecord[] = [];
   private nodeTabLoadedFor: string | null = null;
   private localScopeOverride = false;
-  private readonly scopeSelect: HTMLSelectElement;
   private readonly fleetHost: HTMLElement;
   private latestReceivedAt = 0;
   private unavailableReasonText = "";
@@ -246,10 +243,6 @@ class MonitorApp {
     this.ticker = h("span", { class: "mon-ticker small muted", role: "status", ariaLive: "polite" }, "");
     this.staleBadge = h("span", { class: "badge mon-stale hidden" }, "stale");
 
-    this.scopeSelect = h("select", {
-      class: "ops-select mon-scope-select",
-      ariaLabel: "Resource Monitor scope",
-    }) as HTMLSelectElement;
     const pInit = ctx.params as Record<string, unknown> | undefined;
     if (typeof pInit?.nodeId === "string" && pInit.nodeId) {
       this.scope = { kind: "node", nodeId: pInit.nodeId };
@@ -266,19 +259,6 @@ class MonitorApp {
     ) {
       this.nodeTab = initTab;
     }
-    this.scopeSelect.addEventListener("change", () => {
-      const next = parseScopeValue(this.scopeSelect.value);
-      this.scope = next.kind === "hub" ? { kind: "fleet" } : next;
-      this.localScopeOverride = true;
-      const targetHash =
-        this.scope.kind === "node"
-          ? `#/nodes/${encodeURIComponent(this.scope.nodeId)}/monitor`
-          : "#/monitor";
-      if (window.location.hash !== targetHash) {
-        window.location.hash = targetHash;
-      }
-      this.onScopeChanged();
-    });
 
     this.headerHost = h("div", { class: "mon-header-host" });
     this.toolbarHost = h("div", { class: "mon-toolbar-host" });
@@ -334,7 +314,6 @@ class MonitorApp {
       subscribeScope((next) => {
         if (this.localScopeOverride) return;
         this.scope = next;
-        this.renderScopeOptions();
         this.onScopeChanged();
       }),
     );
@@ -355,7 +334,6 @@ class MonitorApp {
       if (pNode) {
         this.scope = { kind: "node", nodeId: pNode };
         this.localScopeOverride = true;
-        this.renderScopeOptions();
         this.onScopeChanged();
       } else {
         this.renderFleetOrNode();
@@ -456,7 +434,6 @@ class MonitorApp {
       return;
     }
     this.buildLayout();
-    this.renderScopeOptions();
     this.subscribe();
     this.lc.setInterval(() => this.tick(), 1000);
     const onShellRefresh = () => {
@@ -511,18 +488,6 @@ class MonitorApp {
     );
   }
 
-  private renderScopeOptions(): void {
-    const cur = encodeScopeValue(this.scope.kind === "hub" ? { kind: "fleet" } : this.scope);
-    this.scopeSelect.replaceChildren(
-      h("option", { value: "fleet" }, "Fleet (All nodes)"),
-      ...this.fleetSummaries.map((n) =>
-        h("option", { value: `node:${n.nodeId}` }, `${n.status === "online" ? "●" : n.status === "stale" ? "◐" : "○"} ${n.label}`),
-      ),
-    );
-    const hasCur = Array.from(this.scopeSelect.options).some((o) => o.value === cur);
-    this.scopeSelect.value = hasCur ? cur : "fleet";
-  }
-
   private onScopeChanged(): void {
     if (this.disposed) return;
     if (this.scope.kind === "hub") {
@@ -547,7 +512,6 @@ class MonitorApp {
       if (res.thresholds) this.fleetThresholds = res.thresholds;
       this.fleetFetchedAt = Date.now();
       this.fleetError = null;
-      this.renderScopeOptions();
       if (this.scope.kind !== "hub") {
         this.renderFleetOrNode();
       }
