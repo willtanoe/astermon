@@ -1015,9 +1015,14 @@ pub fn node_summary_from_parts(
             if cmp != std::cmp::Ordering::Equal {
                 return cmp;
             }
-            let a_boot = a.mount == "/boot" || a.mount == "/boot/efi";
-            let b_boot = b.mount == "/boot" || b.mount == "/boot/efi";
-            (!a_boot).cmp(&(!b_boot))
+            // Deterministic tie-break independent of report order: prefer the
+            // root mount, then any non-boot mount, then the lexical path.
+            let rank = |m: &MountSummary| {
+                let root_first = if m.mount == "/" { 2 } else { 0 };
+                let a_boot = m.mount == "/boot" || m.mount == "/boot/efi";
+                root_first + i32::from(!a_boot)
+            };
+            rank(a).cmp(&rank(b)).then_with(|| b.mount.cmp(&a.mount))
         })
     });
     let worst_mount = worst.map(|m| m.mount.clone());

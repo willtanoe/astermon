@@ -299,8 +299,15 @@ impl CollectorState {
             };
 
         // /proc/mounts -> filtered real mounts with inode%
+        let mount_skip = std::fs::read_to_string(self.proc_root.join("self/mountinfo"))
+            .map(|raw| parse_mountinfo_duplicates(&raw))
+            .unwrap_or_default();
         let mounts = match std::fs::read_to_string(self.proc_root.join("mounts")) {
-            Ok(raw) => Some(parse_real_mounts(&raw, self.statvfs_fn)),
+            Ok(raw) => Some(parse_real_mounts_skipping(
+                &raw,
+                self.statvfs_fn,
+                &mount_skip,
+            )),
             Err(e) => {
                 errors.insert("mounts".into(), format!("collect_failed: {e}"));
                 None
@@ -608,6 +615,57 @@ pub fn is_pseudo_fs(fs_type: &str) -> bool {
     PSEUDO_FS_TYPES.contains(&lower.as_str()) || lower.starts_with("cgroup")
 }
 
+/// Mount points that duplicate a real device already mounted at its root.
+///
+/// systemd sandboxing (PrivateTmp, ReadWritePaths, ProtectHome) bind-mounts the
+/// same major:minor at paths such as `/tmp` or `/var/lib/astermon-node` with a
+/// non-"/" root inside the device. `/proc/mounts` shows these as separate
+/// filesystems, so without this filter the same 25 GiB disk is reported four
+/// times and the "worst" mount differs from screen to screen.
+///
+/// The rule is deliberately narrow so a genuinely separate filesystem is never
+/// hidden: a mount is dropped only when its major:minor is also mounted
+/// somewhere with root "/", and this particular mount's root is not "/".
+/// Placeholder redirects under `/systemd/` are dropped even when no real mount
+/// shares the device, because they never contain data.
+pub fn parse_mountinfo_duplicates(mountinfo: &str) -> HashSet<String> {
+    struct Entry {
+        major_minor: String,
+        root: String,
+        mount: String,
+    }
+    let mut entries = Vec::new();
+    for line in mountinfo.lines() {
+        // Format: id parent major:minor root mountpoint options ... - fs source superopts
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 5 {
+            continue;
+        }
+        entries.push(Entry {
+            major_minor: fields[2].to_string(),
+            root: unescape_mount_path(fields[3]),
+            mount: unescape_mount_path(fields[4]),
+        });
+    }
+
+    let mut root_devices: HashSet<&str> = HashSet::new();
+    for entry in &entries {
+        if entry.root == "/" {
+            root_devices.insert(entry.major_minor.as_str());
+        }
+    }
+
+    let mut drop = HashSet::new();
+    for entry in &entries {
+        let placeholder = entry.root.starts_with("/systemd/");
+        let bind_of_root = entry.root != "/" && root_devices.contains(entry.major_minor.as_str());
+        if placeholder || bind_of_root {
+            drop.insert(entry.mount.clone());
+        }
+    }
+    drop
+}
+
 fn unescape_mount_path(raw: &str) -> String {
     raw.replace("\\040", " ")
         .replace("\\011", "\t")
@@ -618,6 +676,14 @@ fn unescape_mount_path(raw: &str) -> String {
 pub fn parse_real_mounts(
     proc_mounts: &str,
     statvfs_fn: fn(&str) -> Option<StatVfsInfo>,
+) -> Vec<MountMetric> {
+    parse_real_mounts_skipping(proc_mounts, statvfs_fn, &HashSet::new())
+}
+
+pub fn parse_real_mounts_skipping(
+    proc_mounts: &str,
+    statvfs_fn: fn(&str) -> Option<StatVfsInfo>,
+    skip: &HashSet<String>,
 ) -> Vec<MountMetric> {
     let mut seen_mounts = HashSet::new();
     let mut out = Vec::new();
@@ -639,6 +705,9 @@ pub fn parse_real_mounts(
             continue;
         }
         let mount = unescape_mount_path(mount_raw);
+        if skip.contains(&mount) {
+            continue;
+        }
         if !seen_mounts.insert(mount.clone()) {
             continue;
         }
@@ -1071,5 +1140,74 @@ mod tests {
         assert_eq!(units.len(), 2);
         assert_eq!(units[0].name, "nginx.service");
         assert_eq!(units[1].name, "postfix.service");
+    }
+
+    // systemd `PrivateTmp=true`: the node unit sees /tmp bind-mounted from a
+    // private directory on the root device (253:0) while "/" is also 253:0.
+    const MOUNTINFO_PRIVATE_TMP: &str = "\
+36 25 253:0 / / rw,relatime - xfs /dev/mapper/root rw
+37 25 253:0 /tmp/systemd-private-abc-astermon-node.service-P0EXgK/tmp /tmp rw,relatime - xfs /dev/mapper/root rw
+38 25 253:0 /var/lib/astermon-node /var/lib/astermon-node rw,relatime - xfs /dev/mapper/root rw
+39 25 253:0 /var/tmp/systemd-private-abc-astermon-node.service-gol7Dq/tmp /var/tmp rw,relatime - xfs /dev/mapper/root rw
+40 25 0:28 /systemd/inaccessible/dir /home ro - tmpfs tmpfs ro
+41 25 8:2 / /boot ro,relatime - xfs /dev/sda2 ro
+";
+
+    #[test]
+    fn mountinfo_duplicates_drop_sandbox_binds_of_the_root_device() {
+        let skip = parse_mountinfo_duplicates(MOUNTINFO_PRIVATE_TMP);
+        assert!(skip.contains("/tmp"));
+        assert!(skip.contains("/var/lib/astermon-node"));
+        assert!(skip.contains("/var/tmp"));
+        // The root device itself and real separate filesystems are kept.
+        assert!(!skip.contains("/"));
+        assert!(!skip.contains("/boot"));
+    }
+
+    #[test]
+    fn mountinfo_duplicates_tolerate_missing_mountinfo() {
+        // Old agents or restricted containers may not expose mountinfo; the
+        // filter must then hide nothing.
+        let skip = parse_mountinfo_duplicates("");
+        assert!(skip.is_empty());
+    }
+
+    // The ReadWritePaths layout mounts a data directory from its own device
+    // (8:33) while "/" is 253:0. That data directory is a real filesystem and
+    // must never be hidden.
+    const MOUNTINFO_READWRITE_PATHS: &str = "\
+36 25 253:0 / / rw,relatime - xfs /dev/mapper/root rw
+37 25 8:33 / /srv/astermon-data rw,relatime - xfs /dev/sdb1 rw
+";
+
+    #[test]
+    fn mountinfo_duplicates_keep_real_separate_filesystems() {
+        let skip = parse_mountinfo_duplicates(MOUNTINFO_READWRITE_PATHS);
+        assert!(skip.is_empty());
+    }
+
+    fn mock_statvfs_shared(_mount: &str) -> Option<StatVfsInfo> {
+        Some(StatVfsInfo {
+            total_bytes: 44_700_000_000,
+            used_bytes: 25_500_000_000,
+            free_bytes: 19_200_000_000,
+            total_inodes: 10_000_000,
+            free_inodes: 9_000_000,
+        })
+    }
+
+    #[test]
+    fn parse_real_mounts_skipping_dedupes_sandbox_binds() {
+        let mounts = "\
+/dev/mapper/root / xfs rw 0 0
+/dev/mapper/root /tmp xfs rw 0 0
+/dev/mapper/root /var/lib/astermon-node xfs rw 0 0
+/dev/mapper/root /var/tmp xfs rw 0 0
+/dev/sda2 /boot xfs ro 0 0
+";
+        let skip = parse_mountinfo_duplicates(MOUNTINFO_PRIVATE_TMP);
+        let parsed = parse_real_mounts_skipping(mounts, mock_statvfs_shared, &skip);
+        let labels: Vec<&str> = parsed.iter().map(|m| m.mount.as_str()).collect();
+        assert_eq!(labels, vec!["/", "/boot"]);
     }
 }
