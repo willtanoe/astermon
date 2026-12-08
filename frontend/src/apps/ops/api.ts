@@ -458,9 +458,12 @@ export async function disableLocalNode(api: ApiClient): Promise<void> {
 
 export interface MountSummary {
   mount: string;
+  fsType?: string | null;
   usedBytes: number | null;
   totalBytes: number | null;
+  freeBytes?: number | null;
   usedPercent: number | null;
+  inodeUsedPercent?: number | null;
 }
 
 export interface NodeMetricSample {

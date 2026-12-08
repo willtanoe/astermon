@@ -9,7 +9,6 @@ import { errorMessage } from "../../core/ui";
 import type { TabRenderer } from "./common";
 import { renderAlertsTab } from "./alerts";
 import { renderAppearanceTab } from "./appearance";
-import { renderComponentsTab } from "./components";
 import { renderProfileTab } from "./profile";
 import { renderSecurityTab } from "./security";
 import { renderSettingsTab } from "./settings";
@@ -29,10 +28,9 @@ const TABS: TabDefinition[] = [
   { id: "profile", label: "Profile", icon: "user", adminOnly: false, render: renderProfileTab },
   { id: "appearance", label: "Appearance", icon: "wallpaper", adminOnly: false, render: renderAppearanceTab },
   { id: "users", label: "Users & Groups", userLabel: "My Groups", icon: "users", adminOnly: false, render: renderUsersTab },
-  { id: "components", label: "Components", icon: "activity", adminOnly: false, render: renderComponentsTab },
   { id: "alerts", label: "Alerts", icon: "bell", adminOnly: true, render: renderAlertsTab },
   { id: "security", label: "Security", icon: "lock", adminOnly: true, render: renderSecurityTab },
-  { id: "settings", label: "Settings", icon: "settings", adminOnly: true, render: renderSettingsTab },
+  { id: "settings", label: "Server", icon: "settings", adminOnly: true, render: renderSettingsTab },
   {
     id: "logs",
     label: "Hub Logs",
@@ -130,7 +128,7 @@ async function mountControlPanel(ctx: AppContext): Promise<void> {
   const setHeader = (title: string, detail: string): void => {
     headerTitle.textContent = title;
     headerDetail.textContent = detail;
-    ctx.setTitle(`Control Panel — ${title}`);
+    ctx.setTitle(`Settings - ${title}`);
   };
 
   async function selectTab(tabId: string): Promise<void> {
@@ -139,6 +137,12 @@ async function mountControlPanel(ctx: AppContext): Promise<void> {
     const label = !isAdmin && tab.userLabel ? tab.userLabel : tab.label;
     active = tab.id;
     ctx.saveState({ tab: tab.id });
+    // Keep the URL hash in sync with the panel that is actually shown so a
+    // reload or shared link opens the same section.
+    const desired = `#/settings/${tab.id}`;
+    if (window.location.hash !== desired) {
+      window.history.replaceState(null, "", desired);
+    }
     renderNav();
     setHeader(label, tabDescription(tab.id, isAdmin));
     headerActions.replaceChildren();
@@ -196,15 +200,11 @@ function tabDescription(tabId: string, isAdmin: boolean): string {
     case "profile":
       return "Your account, password, appearance and active sessions";
     case "appearance":
-      return "Theme, wallpaper, desktop layout and pinned apps";
+      return "Theme and accent colour for your account";
     case "users":
       return isAdmin
         ? "Accounts, groups, quotas, sign-in activity and access rules"
         : "Your group memberships and effective application access (read-only)";
-    case "components":
-      return isAdmin
-        ? "System health, host resources and database"
-        : "System status and basic server information (read-only)";
     case "logs":
       return "Hub service logs and diagnostics";
     case "settings":

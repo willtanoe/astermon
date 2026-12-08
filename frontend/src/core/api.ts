@@ -78,6 +78,9 @@ export function apiErrorMessage(error: unknown): string {
         return `${error.message} (try again in ${mins > 1 ? `${mins} minutes` : `${secs}s`})`;
       }
     }
+    if (error.status === 403 && /csrf/i.test(error.message)) {
+      return "Your session expired, sign in again.";
+    }
     return error.message;
   }
   if (error instanceof Error) return error.message;
@@ -115,6 +118,7 @@ function parseRetryAfter(header: string | null): number | null {
 export class ApiClient {
   private csrfToken = "";
   private readonly listeners = new Set<(event: "unauthorized") => void>();
+  private refreshingCsrf: Promise<void> | null = null;
 
   setCsrfToken(token: string): void {
     this.csrfToken = token;
@@ -122,6 +126,25 @@ export class ApiClient {
 
   getCsrfToken(): string {
     return this.csrfToken;
+  }
+
+  /**
+   * Re-read the CSRF token from /api/auth/me and store it. Coalesces concurrent
+   * callers so a burst of failed saves only refreshes once.
+   */
+  async refreshCsrfToken(): Promise<void> {
+    if (this.refreshingCsrf) return this.refreshingCsrf;
+    this.refreshingCsrf = (async () => {
+      try {
+        const me = await this.request<{ csrfToken?: string }>("GET", "/api/auth/me", undefined, {
+          allowUnauthorized: true,
+        });
+        if (me && typeof me.csrfToken === "string") this.csrfToken = me.csrfToken;
+      } finally {
+        this.refreshingCsrf = null;
+      }
+    })();
+    return this.refreshingCsrf;
   }
 
   onSessionLost(listener: (event: "unauthorized") => void): () => void {
@@ -145,9 +168,23 @@ export class ApiClient {
     body?: unknown,
     options: RequestOptions = {},
   ): Promise<T> {
+    return this.requestInner<T>(method, path, body, options, true);
+  }
+
+  private async requestInner<T>(
+    method: string,
+    path: string,
+    body: unknown,
+    options: RequestOptions,
+    allowCsrfRetry: boolean,
+  ): Promise<T> {
     const headers: Record<string, string> = { ...options.headers, Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    if (method !== "GET" && method !== "HEAD") headers["X-CSRF-Token"] = this.csrfToken;
+    // A GET used to fetch a fresh token must not recurse into the retry path.
+    const isFetchingCsrf = path === "/api/auth/me";
+    if (method !== "GET" && method !== "HEAD" && !isFetchingCsrf) {
+      headers["X-CSRF-Token"] = this.csrfToken;
+    }
 
     let response: Response;
     try {
@@ -175,10 +212,25 @@ export class ApiClient {
 
     if (!response.ok) {
       const err = (payload as { error?: { code?: string; message?: string } } | null)?.error;
+      const message = err?.message ?? `Request failed (${response.status})`;
+      // A CSRF failure usually means the in-memory token is stale (for example
+      // after the hub restarted or the tab slept). Fetch a fresh token and retry
+      // once; a second failure is surfaced to the user.
+      const isCsrf =
+        response.status === 403 &&
+        /csrf/i.test(`${err?.code ?? ""} ${message}`);
+      if (isCsrf && allowCsrfRetry && method !== "GET" && method !== "HEAD") {
+        try {
+          await this.refreshCsrfToken();
+          return await this.requestInner<T>(method, path, body, options, false);
+        } catch {
+          // fall through to the original error
+        }
+      }
       throw new ApiError(
         response.status,
         err?.code ?? "http_error",
-        err?.message ?? `Request failed (${response.status})`,
+        message,
         parseRetryAfter(response.headers.get("retry-after")),
       );
     }

@@ -96,7 +96,7 @@ test("aggregateFleetSummaries handles offline nodes and absent telemetry without
   assert.equal(agg.failedServiceNodesCount, 1);
   assert.equal(agg.avgCpuPercent, 40);
   assert.equal(agg.maxDiskPercent, 70);
-  assert.equal(formatAbsentMetric(n2.cpuPercent, (v) => `${v}%`), "not reported by this agent version");
+  assert.equal(formatAbsentMetric(n2.cpuPercent, (v) => `${v}%`), "Not reported");
 });
 
 test("fleet filtering, sorting, counts, and fullestMountLabel work accurately", () => {
@@ -183,9 +183,9 @@ test("0.10.1 agent payload without arch or swap formats absent fields uniformly"
     cpuPercent: 18,
     memUsedPercent: 42,
   });
-  assert.equal(formatAbsentMetric(n0101.arch, (v) => v), "not reported by this agent version");
-  assert.equal(formatAbsentMetric(n0101.swapTotalBytes, (v) => `${v} B`), "not reported by this agent version");
-  assert.equal(formatAbsentMetric(n0101.swapUsedBytes, (v) => `${v} B`), "not reported by this agent version");
+  assert.equal(formatAbsentMetric(n0101.arch, (v) => v), "Not reported");
+  assert.equal(formatAbsentMetric(n0101.swapTotalBytes, (v) => `${v} B`), "Not reported");
+  assert.equal(formatAbsentMetric(n0101.swapUsedBytes, (v) => `${v} B`), "Not reported");
   assert.equal(formatAbsentMetric(n0101.cpuPercent, (v) => `${v}%`), "18%");
 });
 

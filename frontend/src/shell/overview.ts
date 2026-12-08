@@ -22,6 +22,7 @@ import {
   statTile,
   statusPill,
 } from "../ui/primitives";
+import { renderRadialGauge, type GaugeStatus } from "../ui/radial-gauge";
 
 export interface AttentionItem {
   id: string;
@@ -60,6 +61,75 @@ const SEVERITY_ORDER: Record<AttentionItem["severity"], number> = {
   action: 2,
   info: 3,
 };
+
+// Mini gauge row for one node in the Overview resources strip. Every status is
+// read from the backend metricStatuses; the frontend does not re-evaluate
+// thresholds.
+function overviewNodeGauges(node: FleetNodeSummary): HTMLElement {
+  const ms = node.metricStatuses;
+  const fallback: GaugeStatus =
+    node.status === "offline" ? "offline" : node.status === "stale" ? "stale" : "unknown";
+  const statusFor = (key: "cpu" | "memory" | "disk"): GaugeStatus => {
+    const entry = ms?.[key];
+    if (entry?.status === "ok") return "ok";
+    if (entry?.status === "warning") return "warning";
+    if (entry?.status === "critical") return "critical";
+    if (entry?.status === "stale") return "stale";
+    return fallback;
+  };
+  const gauges = h("div", { class: "overview-node-gauges" });
+  const diskValue = node.maxDiskPercent;
+  const specs: Array<{ label: string; value: number | null; unit: string; key: "cpu" | "memory" | "disk"; subtitle?: string }> = [
+    { label: "CPU", value: node.cpuPercent ?? null, unit: "%", key: "cpu" },
+    {
+      label: "Memory",
+      value: node.memUsedPercent ?? null,
+      unit: "%",
+      key: "memory",
+    },
+    {
+      label: "Disk",
+      value: diskValue ?? null,
+      unit: "%",
+      key: "disk",
+      subtitle: node.worstMount ?? undefined,
+    },
+  ];
+  for (const spec of specs) {
+    gauges.append(
+      renderRadialGauge({
+        label: spec.label,
+        value: spec.value,
+        unit: spec.unit,
+        subtitle: spec.subtitle ?? (spec.value === null ? "No data" : undefined),
+        statusOverride: statusFor(spec.key),
+        nodeStatus: node.status === "offline" || node.status === "stale" ? node.status : undefined,
+      }),
+    );
+  }
+  return h(
+    "div",
+    { class: "overview-node-card" },
+    h(
+      "button",
+      {
+        type: "button",
+        class: "overview-node-title",
+        onClick: () => optsOnNode(node.nodeId),
+      },
+      h("span", { class: "overview-node-label" }, node.label),
+      statusPill({
+        status: node.status === "online" ? "online" : node.status === "stale" ? "stale" : "offline",
+        label: node.status,
+      }),
+    ),
+    gauges,
+  );
+}
+
+function optsOnNode(nodeId: string): void {
+  window.location.hash = `#/nodes/${encodeURIComponent(nodeId)}/monitor`;
+}
 
 export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHandle {
   const el = h("section", {
@@ -166,8 +236,24 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
       }),
     );
 
-    const attnBody: HTMLElement[] = [];
-    if (sortedItems.length === 0) {
+    const resourcesSection = sectionBlock({
+      title: "Fleet resources",
+      description: "CPU, memory and worst-mount disk per node. Status comes from the hub attention engine.",
+      body: [
+        summaries.length === 0
+          ? emptyState({
+              title: "No nodes enrolled",
+              detail: "Enroll a node from Fleet to see live resource gauges.",
+            })
+          : h(
+              "div",
+              { class: "overview-resource-strip" },
+              ...summaries.map((node) => overviewNodeGauges(node)),
+            ),
+      ],
+    });
+
+    const attnBody: HTMLElement[] = [];    if (sortedItems.length === 0) {
       attnBody.push(
         emptyState({
           title: "All clear",
@@ -270,7 +356,7 @@ export function createFleetOverview(opts: FleetOverviewOptions): FleetOverviewHa
       ],
     });
 
-    el.append(header, kpiStrip, attnSection, recentSection);
+    el.append(header, kpiStrip, resourcesSection, attnSection, recentSection);
   };
 
   const refresh = async (): Promise<void> => {

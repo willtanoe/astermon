@@ -117,19 +117,23 @@ export function startOpsShell(
     },
     "Hub: ok",
   );
-
   const jumpBtn = h(
     "button",
     {
       type: "button",
-      class: "btn btn-sm ops-jump-btn",
-      ariaLabel: "Quick jump (Ctrl+K or /)",
+      class: "btn btn-sm btn-icon ops-jump-btn",
+      ariaLabel: "Quick jump to a view or node",
+      title: "Jump to a view or node (Ctrl+K or /)",
       onClick: () => openQuickJump(),
     },
-    "/ Jump",
+    iconSvg("search", 16),
   );
 
-  const sseStatusEl = h("span", { class: "ops-sse-status muted small" }, "Connecting...");
+  const sseStatusEl = h(
+    "span",
+    { class: "ops-live-chip muted small", dataset: { testid: "live-indicator" } },
+    "Connecting...",
+  );
   const refreshBtn = h(
     "button",
     {
@@ -138,7 +142,8 @@ export function startOpsShell(
       ariaLabel: "Refresh telemetry",
       onClick: () => void refreshShellData(),
     },
-    "Refresh",
+    iconSvg("refresh", 15),
+    h("span", { class: "ops-btn-label" }, "Refresh"),
   );
 
   const agentDrawerBtn = h(
@@ -147,35 +152,113 @@ export function startOpsShell(
       type: "button",
       class: "btn btn-sm ops-drawer-toggle",
       ariaExpanded: false,
+      ariaLabel: "Open Ops Agent drawer",
       onClick: () => toggleAgentDrawer(),
     },
-    "Ops Agent Drawer",
+    iconSvg("bot", 15),
+    h("span", { class: "ops-btn-label" }, "Ops Agent"),
   );
 
-  const passwordBtn = h(
+  // Account menu: one control that holds Profile and Sign out, plus the role.
+  const accountName = h("span", { class: "ops-account-name" }, me.user.username);
+  const accountRole = h(
+    "span",
+    { class: "ops-account-role" },
+    me.user.role === "admin" ? "admin" : me.user.role,
+  );
+  const accountMenu = h("div", { class: "ops-account-menu hidden", role: "menu" });
+  const profileItem = h(
     "button",
     {
       type: "button",
-      class: "btn btn-sm",
-      onClick: () => navigate("#/settings/profile"),
+      class: "ops-account-item",
+      role: "menuitem",
+      onClick: () => {
+        closeAccountMenu();
+        navigate("#/settings/profile");
+      },
     },
+    iconSvg("user", 15),
     "Profile",
   );
-
-  const signOutBtn = h(
+  const signOutItem = h(
     "button",
     {
       type: "button",
-      class: "btn btn-sm",
-      onClick: () => void handleSignOut(),
+      class: "ops-account-item",
+      role: "menuitem",
+      onClick: () => {
+        closeAccountMenu();
+        void handleSignOut();
+      },
     },
+    iconSvg("logout", 15),
     "Sign out",
   );
+  accountMenu.append(
+    h(
+      "div",
+      { class: "ops-account-head" },
+      h("strong", {}, me.user.username),
+      accountRole,
+    ),
+    profileItem,
+    signOutItem,
+  );
+  const accountBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "btn btn-sm ops-account-trigger",
+      ariaExpanded: false,
+      ariaLabel: "Account menu",
+      onClick: (e: MouseEvent) => {
+        e.stopPropagation();
+        setAccountOpen(accountMenu.classList.contains("hidden"));
+      },
+    },
+    h("span", { class: "ops-account-avatar", ariaHidden: true }, iconSvg("user", 14)),
+    accountName,
+    iconSvg("chevronDown", 14),
+  );
+  const accountWrap = h("div", { class: "ops-account" }, accountBtn, accountMenu);
+  accountBtn.setAttribute("aria-haspopup", "menu");
+
+  function setAccountOpen(open: boolean): void {
+    accountMenu.classList.toggle("hidden", !open);
+    accountBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      document.addEventListener("click", onAccountDocClick);
+      document.addEventListener("keydown", onAccountKey);
+      (profileItem as HTMLButtonElement).focus();
+    } else {
+      document.removeEventListener("click", onAccountDocClick);
+      document.removeEventListener("keydown", onAccountKey);
+    }
+  }
+  function closeAccountMenu(): void {
+    setAccountOpen(false);
+  }
+  function onAccountDocClick(e: MouseEvent): void {
+    if (!accountWrap.contains(e.target as Node)) closeAccountMenu();
+  }
+  function onAccountKey(e: KeyboardEvent): void {
+    if (e.key === "Escape") {
+      closeAccountMenu();
+      accountBtn.focus();
+    }
+  }
 
   const topbar = h(
     "header",
     { class: "ops-topbar", role: "banner" },
-    h("div", { class: "ops-topbar-left" }, menuBtn, brandLink, scopeBadge, hubPill),
+    h(
+      "div",
+      { class: "ops-topbar-left" },
+      menuBtn,
+      brandLink,
+      h("div", { class: "ops-topbar-scope" }, scopeBadge, hubPill),
+    ),
     h(
       "div",
       { class: "ops-topbar-right" },
@@ -183,9 +266,7 @@ export function startOpsShell(
       sseStatusEl,
       refreshBtn,
       agentDrawerBtn,
-      h("span", { class: "ops-user-name small muted" }, me.user.username),
-      passwordBtn,
-      signOutBtn,
+      accountWrap,
     ),
   );
 
@@ -424,6 +505,10 @@ export function startOpsShell(
       window.history.replaceState(null, "", route.canonicalHash);
     }
 
+    // The Ops Agent drawer is closed by default and closes on any route change.
+    closeAgentDrawer();
+    agentDrawerBtn.classList.toggle("hidden", route.appId === "agent");
+
     if (route.appId === "hub") {
       setScope({ kind: "hub" });
     } else if (route.nodeId) {
@@ -473,25 +558,83 @@ export function startOpsShell(
   }
 
   function toggleAgentDrawer(force?: boolean): void {
-    agentDrawerOpen = force ?? !agentDrawerOpen;
-    agentDrawer.classList.toggle("hidden", !agentDrawerOpen);
-    agentDrawerBtn.setAttribute("aria-expanded", String(agentDrawerOpen));
-    if (agentDrawerOpen && !agentDrawerInstance) {
+    const route = parseHash(window.location.hash || "#/overview");
+    // The drawer is not available on the full Ops Agent page itself.
+    if (route.appId === "agent") return;
+    const next = force ?? !agentDrawerOpen;
+    if (next) openAgentDrawer();
+    else closeAgentDrawer();
+  }
+
+  let drawerPreviousFocus: HTMLElement | null = null;
+
+  function openAgentDrawer(): void {
+    if (agentDrawerOpen) return;
+    agentDrawerOpen = true;
+    drawerPreviousFocus = document.activeElement as HTMLElement | null;
+    agentDrawer.classList.remove("hidden");
+    agentDrawer.setAttribute("role", "dialog");
+    agentDrawer.setAttribute("aria-modal", "true");
+    agentDrawerBtn.setAttribute("aria-expanded", "true");
+    if (!agentDrawerInstance) {
       const def = findApp("agent");
       if (!def) return;
       clear(agentDrawerBody);
       const reopenRef = { cb: null as ((p: unknown) => void) | null };
       const cleanups: Array<() => void> = [];
-      const ctx = makeAppContext(agentDrawerBody, {}, reopenRef, cleanups);
+      const ctx = makeAppContext(agentDrawerBody, { compact: true }, reopenRef, cleanups);
       void Promise.resolve(def.mount(ctx)).then((inst) => {
         if (inst && typeof inst.destroy === "function") {
           agentDrawerInstance = inst;
         }
       });
-    } else if (!agentDrawerOpen && agentDrawerInstance) {
-      agentDrawerInstance.destroy?.();
-      agentDrawerInstance = null;
-      clear(agentDrawerBody);
+    }
+    document.addEventListener("keydown", onDrawerKeyDown, true);
+    window.setTimeout(() => {
+      const focusable = agentDrawer.querySelector<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+      );
+      focusable?.focus();
+    }, 30);
+  }
+
+  function closeAgentDrawer(): void {
+    if (!agentDrawerOpen) return;
+    agentDrawerOpen = false;
+    agentDrawer.classList.add("hidden");
+    agentDrawerBtn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("keydown", onDrawerKeyDown, true);
+    agentDrawerInstance?.destroy?.();
+    agentDrawerInstance = null;
+    clear(agentDrawerBody);
+    drawerPreviousFocus?.focus?.();
+    drawerPreviousFocus = null;
+  }
+
+  function onDrawerKeyDown(e: KeyboardEvent): void {
+    if (!agentDrawerOpen) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeAgentDrawer();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    const focusables = Array.from(
+      agentDrawer.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => el.offsetParent !== null);
+    if (focusables.length === 0) return;
+    const first = focusables[0]!;
+    const last = focusables[focusables.length - 1]!;
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || !agentDrawer.contains(active))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
     }
   }
 
@@ -653,8 +796,11 @@ export function startOpsShell(
   function updateSseLabel(): void {
     const st = events.status;
     const secs = Math.max(0, Math.floor((Date.now() - lastDataAt) / 1000));
-    const age = secs < 60 ? `Updated ${secs}s ago` : `Updated ${relativeTime(lastDataAt)}`;
-    sseStatusEl.textContent = st === "connected" ? `Live (SSE) | ${age}` : `${st} | ${age}`;
+    const age = secs < 60 ? `${secs}s` : relativeTime(lastDataAt);
+    const live = st === "connected";
+    sseStatusEl.textContent = live ? `Live | updated ${age} ago` : `Reconnecting | updated ${age} ago`;
+    sseStatusEl.classList.toggle("is-live", live);
+    sseStatusEl.classList.toggle("is-offline", !live);
   }
 
   const onHashChange = () => void mountFromHash();

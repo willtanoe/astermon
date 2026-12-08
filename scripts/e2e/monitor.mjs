@@ -77,7 +77,7 @@ export async function runMonitorSuite() {
         const root = document.querySelector(".monitor-app");
         const txt = root?.textContent || "";
         const meters = root?.querySelectorAll('[role="meter"]').length ?? 0;
-        return meters === 5 && (txt.includes("not reported by this agent version") || txt.includes("Offline") || txt.includes("agent_too_old"));
+        return meters === 5 && (txt.includes("Not reported") || txt.includes("Offline") || txt.includes("agent_too_old"));
       },
       { containerSelector: ".monitor-app", timeoutMs: 5000 },
     );

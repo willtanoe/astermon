@@ -136,7 +136,10 @@ export class OpsAgentView {
   private streamPane!: HTMLElement;
   private statusBanner!: HTMLElement;
   private usagePill!: HTMLElement;
+  private compactConvSelect: HTMLSelectElement | null = null;
+  private compactHistoryHost: HTMLElement | null = null;
   private usageReport: OpsUsageReport | null = null;
+  private llmConfigured: boolean | null = null;
 
   private readonly onWindowFocus = () => {
     void this.refreshUsage();
@@ -268,8 +271,36 @@ export class OpsAgentView {
 
     mainPane.append(header, this.statusBanner, this.streamPane, composer);
 
-    const split = h("div", { class: "ops-split ops-agent-split" }, sidebar, mainPane);
-    root.append(topHeader, split);
+    const compact = Boolean((this.ctx.params as Record<string, unknown> | undefined)?.compact);
+    root.classList.toggle("is-compact", compact);
+    if (compact) {
+      this.usagePill.classList.add("ops-usage-meter--compact");
+      // Drawer layout: single column with the conversation history behind a
+      // select. The full page keeps the two-column split.
+      const convSelect = h("select", {
+        class: "ops-select ops-agent-conv-select",
+        ariaLabel: "Conversation history",
+      }) as HTMLSelectElement;
+      convSelect.addEventListener("change", () => {
+        if (convSelect.value) void this.selectConversation(convSelect.value);
+      });
+      this.compactConvSelect = convSelect;
+      this.compactHistoryHost = h(
+        "div",
+        { class: "ops-agent-compact-history" },
+        h(
+          "div",
+          { class: "ops-agent-compact-actions" },
+          newChatBtn,
+          convSelect,
+        ),
+      );
+      root.append(this.compactHistoryHost, topHeader, mainPane);
+      this.renderCompactConversations();
+    } else {
+      const split = h("div", { class: "ops-split ops-agent-split" }, sidebar, mainPane);
+      root.append(topHeader, split);
+    }
 
     this.countdownTimer = window.setInterval(() => {
       this.refreshCountdowns();
@@ -556,17 +587,42 @@ export class OpsAgentView {
     });
   }
 
-  private async loadInitial(): Promise<void> {
-    this.loading = true;
+  // Gate the composer on the LLM state reported by /api/hub/health. When no
+  // model is configured, Send is disabled and the reason is visible.
+  private applyLlmGate(): void {
+    if (this.llmConfigured === null) return;
+    if (this.llmConfigured) {
+      this.statusBanner.classList.add("hidden");
+      this.submitBtn.disabled = false;
+      this.submitBtn.removeAttribute("title");
+      return;
+    }
+    this.statusBanner.classList.remove("hidden");
+    this.statusBanner.className = "ops-banner ops-banner--warn ops-llm-not-configured";
+    this.statusBanner.replaceChildren(
+      h("strong", {}, "LLM not configured"),
+      h("span", {}, " An administrator must set a model in Settings before the Ops Agent can run."),
+      h("a", { class: "btn btn-sm", href: "#/settings/settings" }, "Open Settings"),
+    );
+    this.submitBtn.disabled = true;
+    this.submitBtn.title = "Disabled: the Ops Agent LLM is not configured";
+  }
+
+  private async loadInitial(): Promise<void> {    this.loading = true;
     this.errorMsg = null;
     this.forbidden = false;
     this.render();
     try {
-      const [nodes, convs] = await Promise.all([
+      const [nodes, convs, health] = await Promise.all([
         listOpsNodes(this.ctx.api),
         listConversations(this.ctx.api),
+        this.ctx.api
+          .get<{ sidecar?: { configured?: boolean; reachable?: boolean; model?: string } }>("/api/hub/health")
+          .catch(() => null),
       ]);
       if (this.destroyed) return;
+      this.llmConfigured = Boolean(health?.sidecar?.configured);
+      this.applyLlmGate();
       this.nodes = nodes.filter((n) => n.status !== "revoked");
       this.conversations = convs;
       void this.refreshUsage();
@@ -989,6 +1045,7 @@ export class OpsAgentView {
     clear(this.convList);
     if (this.conversations.length === 0) {
       this.convList.append(h("div", { class: "ops-empty ops-conv-empty" }, "No chats yet"));
+      this.renderCompactConversations();
       return;
     }
     for (const conv of this.conversations) {
@@ -1031,6 +1088,22 @@ export class OpsAgentView {
 
       row.append(selectBtn, h("div", { class: "ops-conv-actions" }, renameBtn, delBtn));
       this.convList.append(row);
+    }
+    this.renderCompactConversations();
+  }
+
+  private renderCompactConversations(): void {
+    const select = this.compactConvSelect;
+    if (!select) return;
+    select.replaceChildren();
+    if (this.conversations.length === 0) {
+      select.append(h("option", { value: "" }, "No chats yet"));
+      return;
+    }
+    for (const conv of this.conversations) {
+      const option = h("option", { value: conv.id }, this.displayConvTitle(conv)) as HTMLOptionElement;
+      if (this.activeConv?.id === conv.id) option.selected = true;
+      select.append(option);
     }
   }
 
@@ -1297,12 +1370,26 @@ export class OpsAgentView {
       this.usageReport = await fetchOpsUsage(this.ctx.api);
       if (this.destroyed || !this.usageReport) return;
       const formatted = formatUsageMeter(this.usageReport);
-      this.usagePill.textContent = formatted.text;
+      const compact = this.usagePill.classList.contains("ops-usage-meter--compact");
+      this.usagePill.textContent = compact ? formatUsageChip(this.usageReport) : formatted.text;
       this.usagePill.title = formatted.title;
     } catch {
       // keep existing badge on transient errors
     }
   }
+}
+
+/** Short token/cost chip for the drawer, where horizontal room is tight. */
+export function formatUsageChip(report: OpsUsageReport): string {
+  const { today, budgets } = report;
+  const tokCap = budgets.perDayTokens > 0 ? `/${compactNumber(budgets.perDayTokens)}` : "";
+  return `${compactNumber(today.totalTokens)}${tokCap} tok · $${today.costUsd.toFixed(2)}`;
+}
+
+function compactNumber(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(n % 1_000 === 0 ? 0 : 1)}k`;
+  return String(n);
 }
 
 export const agentApp: AppDefinition = {

@@ -282,13 +282,39 @@ class OpsAuditView {
       return;
     }
     if (res.valid) {
+      if (res.checkedRows === 0) {
+        this.verifyBanner.append(
+          noticeBanner({
+            kind: "info",
+            message: "No audit entries yet, nothing to verify.",
+          }),
+        );
+        return;
+      }
       const age = this.scheduledStatus
         ? ` | last verified ${formatDateTime(this.scheduledStatus.lastVerifiedAt)}${this.scheduledStatus.anchorStale ? " (anchor stale)" : ""}`
         : "";
+      const headText = res.latestHash ? shortHash(res.latestHash, 16) : "none";
+      const copyBtn = h(
+        "button",
+        {
+          type: "button",
+          class: "btn btn-sm",
+          ariaLabel: "Copy head hash",
+          onClick: () => {
+            void navigator.clipboard?.writeText(res.latestHash ?? "").then(
+              () => this.ctx.toast.success("Head hash copied"),
+              () => this.ctx.toast.error("Copy failed"),
+            );
+          },
+        },
+        "Copy",
+      );
       this.verifyBanner.append(
         noticeBanner({
           kind: this.scheduledStatus?.anchorStale ? "warning" : "ok",
-          message: `Hash-chain verified: ${res.checkedRows} row(s), head ${shortHash(res.latestHash, 16)}${age}.`,
+          message: `Hash-chain verified: ${res.checkedRows} row(s), head ${headText}${age}.`,
+          action: res.latestHash ? copyBtn : null,
         }),
       );
     } else {

@@ -80,7 +80,7 @@ export function formatAbsentMetric<T>(
   format: (v: T) => string,
 ): string {
   if (value === null || value === undefined) {
-    return "not reported by this agent version";
+    return "Not reported";
   }
   return format(value);
 }

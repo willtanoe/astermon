@@ -36,6 +36,8 @@ import {
   emptyState,
   noticeBanner,
   pageHeader,
+  segmentedControl,
+  skeletonBlock,
   statTile,
   statusPill,
   tabsControl,
@@ -50,11 +52,107 @@ import type {
 import { sparkline } from "../../core/ui";
 import { debounceTask, getRealtime, type RealtimeStore } from "../../core/realtime";
 import { AppLifecycle, isAbortError } from "../../components/lifecycle";
-import { createLiveIndicator, type LiveIndicator } from "../../components/live";
 import { banner, renderLoadFailure } from "../../components/states";
 
 const SERIES_POINTS = 60;
 const MIN_RENDER_GAP_MS = 1000;
+
+// History ranges are UI-only view windows over backend rollups; the thresholds
+// and status values themselves come from the API.
+const HISTORY_RANGES = ["15m", "1h", "6h", "24h", "7d"] as const;
+type HistoryRange = (typeof HISTORY_RANGES)[number];
+interface HistoryPoint {
+  ts: number;
+  cpuPercent?: number | null;
+  memUsedPercent?: number | null;
+  load1?: number | null;
+}
+
+function kv(label: string, value: string): HTMLElement {
+  return h(
+    "div",
+    { class: "mon-kv-row" },
+    h("dt", { class: "mon-kv-label" }, label),
+    h("dd", { class: "mon-kv-value" }, value),
+  );
+}
+
+function historyChart(points: HistoryPoint[]): SVGElement {
+  const valid = points.filter((p) => typeof p.cpuPercent === "number") as Array<HistoryPoint & { cpuPercent: number }>;
+  const width = 640;
+  const height = 160;
+  const padL = 36;
+  const padR = 12;
+  const padT = 12;
+  const padB = 24;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("class", "mon-history-chart");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `CPU history, ${valid.length} points`);
+  const t0 = points[0]?.ts ?? 0;
+  const t1 = points[points.length - 1]?.ts ?? t0 + 1;
+  const x = (ts: number) => padL + ((ts - t0) / Math.max(1, t1 - t0)) * (width - padL - padR);
+  const y = (v: number) => padT + (1 - Math.min(100, Math.max(0, v)) / 100) * (height - padT - padB);
+  for (const grid of [0, 25, 50, 75, 100]) {
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("x1", String(padL));
+    line.setAttribute("x2", String(width - padR));
+    line.setAttribute("y1", String(y(grid)));
+    line.setAttribute("y2", String(y(grid)));
+    line.setAttribute("class", "mon-history-axis");
+    svg.append(line);
+    const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    label.setAttribute("x", String(padL - 6));
+    label.setAttribute("y", String(y(grid) + 3));
+    label.setAttribute("text-anchor", "end");
+    label.setAttribute("class", "mon-history-axis-label");
+    label.textContent = `${grid}`;
+    svg.append(label);
+  }
+  if (valid.length > 1) {
+    const path = valid.map((p, i) => `${i === 0 ? "M" : "L"}${x(p.ts).toFixed(1)},${y(p.cpuPercent).toFixed(1)}`).join(" ");
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    line.setAttribute("d", path);
+    line.setAttribute("class", "mon-history-line");
+    svg.append(line);
+    for (const p of valid) {
+      const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      dot.setAttribute("cx", x(p.ts).toFixed(1));
+      dot.setAttribute("cy", y(p.cpuPercent).toFixed(1));
+      dot.setAttribute("r", "2");
+      dot.setAttribute("class", "mon-history-dot");
+      const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      title.textContent = `${new Date(p.ts).toLocaleTimeString()} CPU ${p.cpuPercent.toFixed(1)}%`;
+      dot.append(title);
+      svg.append(dot);
+    }
+  }
+  return svg;
+}
+
+function buildHistoryTable(points: HistoryPoint[]): HTMLElement {
+  const table = h("table", { class: "ui-table" });
+  table.append(
+    h("thead", {}, h("tr", {}, h("th", {}, "Time"), h("th", { class: "num" }, "CPU %"), h("th", { class: "num" }, "Memory %"), h("th", { class: "num" }, "Load 1m"))),
+  );
+  const tbody = h("tbody", {});
+  for (const p of points.slice(-60)) {
+    tbody.append(
+      h(
+        "tr",
+        {},
+        h("td", {}, new Date(p.ts).toLocaleTimeString()),
+        h("td", { class: "num" }, p.cpuPercent !== null && p.cpuPercent !== undefined ? p.cpuPercent.toFixed(1) : "-"),
+        h("td", { class: "num" }, p.memUsedPercent !== null && p.memUsedPercent !== undefined ? p.memUsedPercent.toFixed(1) : "-"),
+        h("td", { class: "num" }, p.load1 !== null && p.load1 !== undefined ? p.load1.toFixed(2) : "-"),
+      ),
+    );
+  }
+  table.append(tbody);
+  return h("div", { class: "ui-table-wrap" }, table);
+}
+
 
 /** `docker.changed` payload (docs/REALTIME.md). */
 interface DockerChangedEvent {
@@ -91,9 +189,9 @@ class MonitorApp {
   private readonly componentsHost: HTMLElement;
   private readonly ticker: HTMLElement;
   private readonly staleBadge: HTMLElement;
-  private readonly pauseButton: HTMLButtonElement;
   private readonly realtime: RealtimeStore;
-  private readonly liveIndicator: LiveIndicator;
+  private readonly headerHost: HTMLElement;
+  private readonly toolbarHost: HTMLElement;
   private readonly syncSnapshot: { run: () => void; cancel: () => void };
   private readonly accessCheck: { run: () => void; cancel: () => void };
   private localPermissions: Permissions | null = null;
@@ -140,14 +238,13 @@ class MonitorApp {
     this.ctx = ctx;
     this.lc = new AppLifecycle(ctx);
     this.realtime = getRealtime(ctx.events);
-    this.liveIndicator = createLiveIndicator(this.realtime, this.lc);
     this.syncSnapshot = debounceTask(() => void this.refreshSnapshot(), 250);
     this.lc.add(() => this.syncSnapshot.cancel());
 
-    this.ticker = h("span", { class: "mon-ticker small muted", role: "status", ariaLive: "polite" }, "Waiting for first sample…");
+    // Single global Live indicator and Refresh live in the shell topbar; the
+    // per-page Pause/Live controls and the duplicate "stale" badge were removed.
+    this.ticker = h("span", { class: "mon-ticker small muted", role: "status", ariaLive: "polite" }, "");
     this.staleBadge = h("span", { class: "badge mon-stale hidden" }, "stale");
-    this.pauseButton = h("button", { class: "btn btn-ghost btn-sm", type: "button" }, iconSvg("stop", 13), document.createTextNode("Pause"));
-    this.pauseButton.addEventListener("click", () => this.togglePause());
 
     this.scopeSelect = h("select", {
       class: "ops-select mon-scope-select",
@@ -183,16 +280,8 @@ class MonitorApp {
       this.onScopeChanged();
     });
 
-    const toolbar = h(
-      "div",
-      { class: "app-toolbar mon-toolbar", role: "toolbar", ariaLabel: "Monitor controls" },
-      this.scopeSelect,
-      this.pauseButton,
-      this.liveIndicator.el,
-      h("div", { class: "app-toolbar-spacer" }),
-      this.staleBadge,
-      this.ticker,
-    );
+    this.headerHost = h("div", { class: "mon-header-host" });
+    this.toolbarHost = h("div", { class: "mon-toolbar-host" });
 
     this.bannerHost = h("div", { class: "mon-banners" });
     this.fleetHost = h("div", { class: "mon-fleet-host" });
@@ -202,6 +291,8 @@ class MonitorApp {
     this.contentHost = h(
       "div",
       { class: "app-content mon-content" },
+      this.headerHost,
+      this.toolbarHost,
       this.bannerHost,
       this.fleetHost,
       this.summaryHost,
@@ -210,7 +301,7 @@ class MonitorApp {
     );
 
     ctx.root.classList.add("monitor-app");
-    ctx.root.append(toolbar, this.contentHost);
+    ctx.root.append(this.contentHost);
 
     this.lc.add(() => {
       this.disposed = true;
@@ -569,25 +660,6 @@ class MonitorApp {
     return Date.now() - this.latestReceivedAt > staleAfter;
   }
 
-  private togglePause(): void {
-    this.paused = !this.paused;
-    clear(this.pauseButton);
-    this.pauseButton.appendChild(iconSvg(this.paused ? "play" : "stop", 13));
-    this.pauseButton.appendChild(document.createTextNode(this.paused ? "Resume" : "Pause"));
-    this.staleBadge.classList.add("hidden");
-    if (this.paused) {
-      this.ticker.textContent = "Updates paused";
-    } else {
-      if (this.scope.kind === "hub") {
-        void this.refreshSnapshot();
-      } else {
-        void this.refreshFleet();
-      }
-      this.scheduleRender();
-    }
-    this.renderBanners();
-  }
-
   // ------------------------------------------------------------- rendering
 
   private scheduleRender(): void {
@@ -707,8 +779,91 @@ class MonitorApp {
     return { el, value, sub, spark, fill: isBar ? fill : undefined };
   }
 
+  private nodeGaugeStatus(n: FleetNodeSummary, key: "cpu" | "memory" | "disk"): GaugeStatus {
+    const entry = n.metricStatuses?.[key];
+    if (entry?.status === "ok") return "ok";
+    if (entry?.status === "warning") return "warning";
+    if (entry?.status === "critical") return "critical";
+    if (entry?.status === "stale") return "stale";
+    if (n.status === "offline") return "offline";
+    if (n.status === "stale") return "stale";
+    return "unknown";
+  }
+
+  private renderNodeCard(n: FleetNodeSummary): HTMLElement {
+    const gauges = h("div", { class: "mon-node-gauges" });
+    gauges.append(
+      renderRadialGauge({
+        label: "CPU",
+        value: n.cpuPercent ?? null,
+        unit: "%",
+        statusOverride: this.nodeGaugeStatus(n, "cpu"),
+        nodeStatus: n.status === "offline" || n.status === "stale" ? n.status : undefined,
+      }),
+      renderRadialGauge({
+        label: "Memory",
+        value: n.memUsedPercent ?? null,
+        unit: "%",
+        statusOverride: this.nodeGaugeStatus(n, "memory"),
+        nodeStatus: n.status === "offline" || n.status === "stale" ? n.status : undefined,
+      }),
+      renderRadialGauge({
+        label: "Disk",
+        value: n.maxDiskPercent ?? null,
+        unit: "%",
+        subtitle: n.worstMount ?? undefined,
+        statusOverride: this.nodeGaugeStatus(n, "disk"),
+        nodeStatus: n.status === "offline" || n.status === "stale" ? n.status : undefined,
+      }),
+    );
+    return h(
+      "button",
+      {
+        type: "button",
+        class: "mon-node-card",
+        onClick: () => {
+          window.location.hash = `#/nodes/${encodeURIComponent(n.nodeId)}/monitor`;
+        },
+      },
+      h(
+        "div",
+        { class: "mon-node-card-head" },
+        h("span", { class: "mon-node-card-title" }, n.label),
+        statusPill({ status: n.status === "online" ? "online" : n.status === "stale" ? "stale" : "offline", label: n.status }),
+      ),
+      gauges,
+    );
+  }
+
+  private renderHeader(): void {    clear(this.headerHost);
+    const isFleet = this.scope.kind === "fleet";
+    const scopedNodeId = this.scope.kind === "node" ? this.scope.nodeId : null;
+    const node = scopedNodeId ? this.fleetSummaries.find((n) => n.nodeId === scopedNodeId) : null;
+    const headerTitle = isFleet ? "Monitor" : node?.label ?? "Node monitor";
+    const pillLabel = isFleet ? "Fleet" : "Node";
+    this.headerHost.append(
+      pageHeader({
+        title: headerTitle,
+        badge: statusPill({ status: "neutral", label: pillLabel }),
+        subtitle: isFleet
+          ? "Live resource usage for every node, grouped by node."
+          : "Live gauges and history for this node.",
+        actions: isFleet
+          ? []
+          : [
+              h(
+                "a",
+                { class: "btn btn-sm", href: "#/monitor" },
+                "All nodes",
+              ),
+            ],
+      }),
+    );
+  }
+
   private renderFleetOrNode(): void {
     if (this.disposed || this.scope.kind === "hub") return;
+    this.renderHeader();
     this.summaryHost.classList.add("hidden");
     this.disksHost.classList.add("hidden");
     this.componentsHost.classList.add("hidden");
@@ -728,87 +883,57 @@ class MonitorApp {
 
     if (this.scope.kind === "fleet") {
       const agg = aggregateFleetSummaries(this.fleetSummaries);
-      const grid = h(
+      const summary = h(
         "div",
-        { class: "mon-summary" },
-        this.staticCard("Nodes", `${agg.onlineCount} online / ${agg.offlineCount} offline / ${agg.staleCount} stale`, `${agg.totalNodes} enrolled`),
-        this.staticCard("Avg CPU", formatAbsentMetric(agg.avgCpuPercent, (v) => formatPercent(v)), "Across reporting nodes"),
-        this.staticCard(
-          "Fleet Memory",
-          formatAbsentMetric(agg.memUsedPercent, (v) => formatPercent(v)),
-          agg.memUsedBytes !== null && agg.memTotalBytes !== null
-            ? `${formatBytes(agg.memUsedBytes)} / ${formatBytes(agg.memTotalBytes)}`
-            : "not reported by this agent version",
-        ),
-        this.staticCard("Peak Disk", formatAbsentMetric(agg.maxDiskPercent, (v) => `${v}%`), `${agg.failedServiceNodesCount} node(s) with failed services`),
+        { class: "ui-stat-grid mon-stat-cards" },
+        statTile({
+          label: "Nodes",
+          value: `${agg.onlineCount}/${agg.totalNodes}`,
+          detail: `${agg.onlineCount} online, ${agg.offlineCount} offline, ${agg.staleCount} stale`,
+          tone: agg.offlineCount > 0 ? "warning" : "ok",
+        }),
+        statTile({
+          label: "Average CPU",
+          value: formatAbsentMetric(agg.avgCpuPercent, (v) => formatPercent(v)),
+          detail: "Across reporting nodes",
+        }),
+        statTile({
+          label: "Fleet memory",
+          value: formatAbsentMetric(agg.memUsedPercent, (v) => formatPercent(v)),
+          detail:
+            agg.memUsedBytes !== null && agg.memTotalBytes !== null
+              ? `${formatBytes(agg.memUsedBytes)} of ${formatBytes(agg.memTotalBytes)}`
+              : "Not reported",
+        }),
+        statTile({
+          label: "Peak disk",
+          value: formatAbsentMetric(agg.maxDiskPercent, (v) => `${v}%`),
+          detail: `${agg.failedServiceNodesCount} node(s) with failed services`,
+          tone: agg.failedServiceNodesCount > 0 ? "warning" : "neutral",
+        }),
       );
-      this.fleetHost.appendChild(grid);
+      this.fleetHost.appendChild(summary);
 
-      const rankSection = h(
+      const gridSection = h(
         "section",
-        { class: "mon-section" },
-        h("h3", { class: "mon-section-title" }, "Nodes Ranked by CPU, Memory & Disk"),
+        { class: "mon-section mon-node-grid-section" },
+        h("h3", { class: "mon-section-title" }, "Nodes"),
       );
       if (this.fleetSummaries.length === 0) {
-        rankSection.appendChild(h("p", { class: "muted small" }, "No enrolled nodes yet."));
-      } else {
-        const table = h("table", { class: "ops-table" });
-        table.appendChild(
-          h(
-            "thead",
-            {},
-            h(
-              "tr",
-              {},
-              h("th", {}, "Node"),
-              h("th", {}, "Status"),
-              h("th", {}, "CPU"),
-              h("th", {}, "Memory"),
-              h("th", {}, "Max Disk"),
-              h("th", {}, "Load (1m)"),
-              h("th", {}, "Failed"),
-            ),
-          ),
+        gridSection.appendChild(
+          emptyState({
+            title: "No enrolled nodes",
+            detail: "Enroll a node from Fleet to see its gauges here.",
+          }),
         );
-        const tbody = h("tbody", {});
-        for (const n of agg.rankedByCpu) {
-          const staleNote =
-            n.status !== "online" && n.lastSeenAt
-              ? `${n.status} (stale: ${relativeTime(n.lastSeenAt)})`
-              : n.status;
-          const row = h(
-            "tr",
-            {
-              class: `ops-row ${n.status !== "online" ? "is-dimmed" : ""}`.trim(),
-              style: "cursor:pointer",
-              onClick: () => {
-                this.scope = { kind: "node", nodeId: n.nodeId };
-                this.localScopeOverride = true;
-                window.location.hash = `#/nodes/${encodeURIComponent(n.nodeId)}/monitor`;
-                this.renderScopeOptions();
-                this.renderFleetOrNode();
-              },
-            },
-            h("td", {}, n.label),
-            h("td", {}, staleNote),
-            h("td", {}, formatAbsentMetric(n.cpuPercent, (v) => formatPercent(v))),
-            h("td", {}, formatAbsentMetric(n.memUsedPercent, (v) => formatPercent(v))),
-            h(
-              "td",
-              {},
-              formatAbsentMetric(n.maxDiskPercent, (v) =>
-                n.worstMount ? `${n.worstMount} ${v}%` : `${v}%`,
-              ),
-            ),
-            h("td", {}, formatAbsentMetric(n.load1, (v) => v.toFixed(2))),
-            h("td", {}, formatAbsentMetric(n.failedServiceCount, (v) => String(v))),
-          );
-          tbody.appendChild(row);
+      } else {
+        const cards = h("div", { class: "mon-node-grid" });
+        for (const n of this.fleetSummaries) {
+          cards.appendChild(this.renderNodeCard(n));
         }
-        table.appendChild(tbody);
-        rankSection.appendChild(h("div", { class: "ops-table-wrap" }, table));
+        gridSection.appendChild(cards);
       }
-      this.fleetHost.appendChild(rankSection);
+      this.fleetHost.appendChild(gridSection);
       return;
     }
 
@@ -916,15 +1041,9 @@ class MonitorApp {
           "div",
           { class: "ui-stat-grid" },
           statTile({
-            label: "Status",
-            value: node.status,
-            detail: node.lastSeenAt ? `Last seen ${relativeTime(node.lastSeenAt)}` : "Never seen",
-            tone: node.status === "online" ? "ok" : node.status === "stale" ? "warning" : "critical",
-          }),
-          statTile({
             label: "Uptime",
             value: formatAbsentMetric(node.uptimeSecs, (v) => formatDuration(v)),
-            detail: node.kernelShort ?? "Kernel unknown",
+            detail: node.lastSeenAt ? `Last seen ${relativeTime(node.lastSeenAt)}` : "Never seen",
           }),
           statTile({
             label: "Failed Services",
@@ -1057,26 +1176,41 @@ class MonitorApp {
 
     if (this.nodeTab === "settings") {
       this.fleetHost.appendChild(
-        h(
-          "div",
-          { class: "ui-stat-grid" },
-          statTile({
-            label: "Self-Update",
-            value: node.allowSelfUpdate === null ? "n/a" : node.allowSelfUpdate ? "Enabled" : "Disabled",
-            detail: "Node policy allow_self_update",
-          }),
-          statTile({
-            label: "Mutating Tools",
-            value: node.mutateEnabled === null ? "n/a" : node.mutateEnabled ? "Enabled" : "Read-only",
-            detail: `${node.allowedToolsCount ?? 0} allowed tools`,
-          }),
-        ),
+        card({
+          title: "Node policy",
+          actions: [
+            h(
+              "a",
+              { class: "btn btn-sm", href: "#/settings/security", title: "Hub-wide security settings" },
+              "Hub security",
+            ),
+          ],
+          body: [
+            h(
+              "p",
+              { class: "ui-card-desc" },
+              "Read-only view of the policy the node reports. Change policy on the node host; the hub never edits it remotely.",
+            ),
+            h(
+              "div",
+              { class: "ui-stat-grid" },
+              statTile({
+                label: "Self-update",
+                value: node.allowSelfUpdate === null ? "Not reported" : node.allowSelfUpdate ? "Allowed" : "Blocked",
+                detail: "allow_self_update",
+              }),
+              statTile({
+                label: "Mutating tools",
+                value: node.mutateEnabled === null ? "Not reported" : node.mutateEnabled ? "Enabled" : "Read-only",
+                detail: `${node.allowedToolsCount ?? 0} allowed tools`,
+              }),
+            ),
+          ],
+        }),
       );
-      const updSection = h("section", { class: "mon-section" }, h("h3", { class: "mon-section-title" }, "Node Updates"));
-      const updHost = h("div", {});
-      this.updatesCleanup = renderUpdatesTab({ ctx: this.ctx, host: updHost, actions: h("div", {}) });
-      updSection.appendChild(updHost);
-      this.fleetHost.appendChild(updSection);
+      const updSection = h("div", {});
+      this.updatesCleanup = renderUpdatesTab({ ctx: this.ctx, host: updSection, actions: h("div", {}) });
+      this.fleetHost.appendChild(card({ title: "Node updates", body: [updSection] }));
       return;
     }
 
@@ -1199,105 +1333,222 @@ class MonitorApp {
     );
     this.fleetHost.appendChild(gauges);
 
-    const uptimeRow = h(
-      "div",
-      { class: "mon-summary" },
-      this.staticCard(
-        "Uptime",
-        formatAbsentMetric(node.uptimeSecs, (v) => formatDuration(v)),
-        node.osShort
-          ? `${node.osShort}${node.arch ? ` (${node.arch})` : ""}`
-          : node.arch || "Host uptime",
-      ),
-    );
-    this.fleetHost.appendChild(uptimeRow);
-
-    const mountSection = h("section", { class: "mon-section" }, h("h3", { class: "mon-section-title" }, "Storage Mounts"));
-    if (!node.mounts || node.mounts.length === 0) {
-      mountSection.appendChild(h("p", { class: "muted small" }, "not reported by this agent version"));
-    } else {
-      const mList = h("div", { class: "mon-disks" });
-      for (const m of node.mounts) {
-        const pctText = m.usedPercent !== null ? `${m.usedPercent.toFixed(0)}%` : "not reported";
-        const capText =
-          m.usedBytes !== null && m.totalBytes !== null
-            ? `${formatBytes(m.usedBytes)} / ${formatBytes(m.totalBytes)}`
-            : pctText;
-        mList.appendChild(
+    // Host summary as a real card.
+    this.fleetHost.appendChild(
+      card({
+        title: "Host summary",
+        body: [
           h(
-            "div",
-            { class: "mon-disk-row" },
-            h("span", { class: "mon-disk-mount" }, m.mount),
-            h("span", { class: "mon-disk-meta muted small" }, capText),
+            "dl",
+            { class: "mon-kv" },
+            kv("Uptime", formatAbsentMetric(node.uptimeSecs, (v) => formatDuration(v))),
+            kv("OS", node.osShort || "Not reported"),
+            kv("Kernel", node.kernelShort || "Not reported"),
+            kv("Cores", node.cores ? String(node.cores) : "Not reported"),
+            kv("Agent version", node.agentVersion || "Not reported"),
+          ),
+        ],
+      }),
+    );
+
+    // Storage as a table with real column spacing.
+    const storageBody: HTMLElement[] = [];
+    if (!node.mounts || node.mounts.length === 0) {
+      storageBody.push(emptyState({ title: "Storage not reported", detail: "This agent version does not report mounts." }));
+    } else {
+      const table = h("table", { class: "ui-table mon-storage-table" });
+      table.append(
+        h(
+          "thead",
+          {},
+          h(
+            "tr",
+            {},
+            h("th", {}, "Mount"),
+            h("th", {}, "Filesystem"),
+            h("th", { class: "num" }, "Used"),
+            h("th", { class: "num" }, "Total"),
+            h("th", { class: "num" }, "Free"),
+            h("th", {}, "Usage"),
+            h("th", {}, "Status"),
+          ),
+        ),
+      );
+      const tbody = h("tbody", {});
+      const diskStatus = this.nodeGaugeStatus(node, "disk");
+      for (const m of node.mounts) {
+        const pct = m.usedPercent;
+        const barPct = pct !== null ? Math.min(100, Math.max(0, pct)) : 0;
+        tbody.append(
+          h(
+            "tr",
+            {},
+            h("td", { class: "mon-storage-mount", title: m.mount }, m.mount),
+            h("td", { class: "mon-storage-fs", title: m.fsType ?? "" }, m.fsType || "unknown"),
+            h("td", { class: "num" }, m.usedBytes !== null ? formatBytes(m.usedBytes) : "Not reported"),
+            h("td", { class: "num" }, m.totalBytes !== null ? formatBytes(m.totalBytes) : "Not reported"),
+            h("td", { class: "num" }, m.freeBytes !== null ? formatBytes(m.freeBytes) : "Not reported"),
+            h(
+              "td",
+              { class: "mon-storage-usage" },
+              h(
+                "div",
+                { class: "mon-usage" },
+                h("span", { class: "mon-usage-value" }, pct !== null ? `${pct.toFixed(0)}%` : "Not reported"),
+                h(
+                  "div",
+                  { class: "ui-progress", role: "progressbar", ariaValueNow: String(Math.round(barPct)), ariaValueMin: "0", ariaValueMax: "100" },
+                  h("div", { class: `ui-progress-fill is-${diskStatus}`, style: `width:${barPct}%` }),
+                ),
+              ),
+            ),
+            h("td", {}, statusPill({ status: diskStatus === "ok" ? "ok" : diskStatus === "warning" ? "warning" : diskStatus === "critical" ? "critical" : "neutral", label: diskStatus })),
           ),
         );
       }
-      mountSection.appendChild(mList);
+      table.append(tbody);
+      storageBody.push(h("div", { class: "ui-table-wrap" }, table));
     }
-    this.fleetHost.appendChild(mountSection);
+    this.fleetHost.appendChild(card({ title: "Storage", body: storageBody }));
 
-    const failSection = h("section", { class: "mon-section" }, h("h3", { class: "mon-section-title" }, "Failed Services"));
+    // Failed services with an honest empty state.
+    let failedBody: HTMLElement[];
     if (node.failedServiceCount === null) {
-      failSection.appendChild(h("p", { class: "muted small" }, "not reported by this agent version"));
+      failedBody = [emptyState({ title: "Not reported", detail: "This agent version does not report failed services." })];
     } else if (node.failedServiceCount === 0) {
-      failSection.appendChild(h("p", { class: "muted small" }, "No failed systemd services."));
+      failedBody = [emptyState({ title: "No failed services", detail: "All systemd units are healthy on this node." })];
     } else {
       const names = node.failedServiceNames ?? [];
-      failSection.appendChild(
-        h("p", { class: "small" }, `${node.failedServiceCount} failed: ${names.slice(0, 10).join(", ") || "see Fleet"}`),
-      );
+      failedBody = [
+        h(
+          "ul",
+          { class: "mon-failed-list" },
+          ...names.slice(0, 20).map((name) => h("li", {}, name)),
+        ),
+      ];
     }
-    this.fleetHost.appendChild(failSection);
+    this.fleetHost.appendChild(card({ title: "Failed services", body: failedBody }));
 
-    // History range selector (15m / 1h / 6h / 24h / 7d)
-    const histSection = h("section", { class: "mon-section" }, h("h3", { class: "mon-section-title" }, "Telemetry History"));
-    const rangeBar = h("div", { class: "ops-toolbar" });
-    const histOutput = h("div", { class: "muted small" }, "Select a range to inspect 1-minute SQLite rollups.");
-    for (const r of ["15m", "1h", "6h", "24h", "7d"]) {
-      const btn = h("button", { type: "button", class: "btn btn-sm" }, r);
-      btn.addEventListener("click", () => {
-        histOutput.textContent = `Loading ${r} history...`;
-        void this.ctx.api
-          .get<{ points: Array<{ ts: number; cpuPercent?: number | null; memUsedPercent?: number | null; load1?: number | null }> }>(
-            `/api/ops/nodes/${encodeURIComponent(node.nodeId)}/history?range=${r}`,
-          )
-          .then((res) => {
-            const pts = res.points ?? [];
-            if (pts.length === 0) {
-              histOutput.textContent = `No rollup points in ${r} window yet.`;
-              return;
-            }
-            const cpus = pts.map((p) => p.cpuPercent).filter((v): v is number => typeof v === "number");
-            const mems = pts.map((p) => p.memUsedPercent).filter((v): v is number => typeof v === "number");
-            const avgCpu = cpus.length ? (cpus.reduce((a, b) => a + b, 0) / cpus.length).toFixed(1) : "n/a";
-            const maxMem = mems.length ? Math.max(...mems).toFixed(1) : "n/a";
-            histOutput.replaceChildren(
-              h("div", { class: "small" }, `${r}: ${pts.length} point(s) | Avg CPU: ${avgCpu}% | Peak Mem: ${maxMem}%`),
-              ...(cpus.length > 1 ? [sparkline(cpus, { width: 280, height: 42 })] : []),
-            );
-          })
-          .catch((e) => {
-            histOutput.textContent = `History error: ${e instanceof Error ? e.message : String(e)}`;
-          });
+    // Telemetry history: load 1h immediately with a segmented range control,
+    // axes, tooltip and an accessible table fallback.
+    const histState: { range: HistoryRange; points: HistoryPoint[]; loading: boolean; error: string | null } = {
+      range: "1h",
+      points: [],
+      loading: true,
+      error: null,
+    };
+    const histHost = h("div", { class: "mon-history-host" });
+    const renderHistory = () => {
+      clear(histHost);
+      const rangeBar = segmentedControl<HistoryRange>({
+        label: "History range",
+        value: histState.range,
+        options: HISTORY_RANGES.map((r) => ({ value: r, label: r })),
+        onChange: (r) => {
+          histState.range = r;
+          void loadHistory();
+          renderHistory();
+        },
       });
-      rangeBar.appendChild(btn);
+      const head = h("div", { class: "mon-history-bar" }, rangeBar);
+      histHost.append(head);
+      if (histState.loading) {
+        histHost.append(skeletonBlock(2));
+        return;
+      }
+      if (histState.error) {
+        histHost.append(
+          noticeBanner({
+            kind: "danger",
+            message: histState.error,
+            action: h("button", { type: "button", class: "btn btn-sm", onClick: () => void loadHistory() }, "Retry"),
+          }),
+        );
+        return;
+      }
+      if (histState.points.length < 2) {
+        histHost.append(emptyState({ title: "No history yet", detail: `No 1-minute rollup points in the ${histState.range} window.` }));
+        return;
+      }
+      const pts = histState.points;
+      const cpuValues = pts.map((p) => p.cpuPercent).filter((v): v is number => typeof v === "number");
+      const svg = historyChart(pts);
+      histHost.append(
+        h(
+          "figure",
+          { class: "mon-history-figure" },
+          svg,
+          h(
+            "figcaption",
+            { class: "muted small" },
+            `${histState.range} window, ${pts.length} points. Average CPU ${cpuValues.length ? (cpuValues.reduce((a, b) => a + b, 0) / cpuValues.length).toFixed(1) : "n/a"}%.`,
+          ),
+        ),
+        // Accessible table fallback for the same data.
+        h(
+          "details",
+          { class: "mon-history-table" },
+          h("summary", { class: "small" }, "View history as a table"),
+          buildHistoryTable(pts),
+        ),
+      );
+    };
+    async function loadHistoryTo(target: typeof histState, nodeId: string, api: AppContext["api"]): Promise<void> {
+      target.loading = true;
+      target.error = null;
+      try {
+        const res = await api.get<{ points: HistoryPoint[] }>(
+          `/api/ops/nodes/${encodeURIComponent(nodeId)}/history?range=${target.range}`,
+        );
+        target.points = res.points ?? [];
+      } catch (e) {
+        target.error = e instanceof Error ? e.message : String(e);
+      } finally {
+        target.loading = false;
+      }
     }
-    histSection.append(rangeBar, histOutput);
-    this.fleetHost.appendChild(histSection);
+    const loadHistory = async () => {
+      await loadHistoryTo(histState, node.nodeId, this.ctx.api);
+      if (!this.disposed) renderHistory();
+    };
+    renderHistory();
+    void loadHistory();
+    this.fleetHost.appendChild(card({ title: "Telemetry history", body: [histHost] }));
 
-    // Deep Inspection panel (on-demand, audited, distinguishes not_supported vs not_allowed_by_policy)
-    const deepSection = h("section", { class: "mon-section" }, h("h3", { class: "mon-section-title" }, "Deep Inspection (Audited)"));
-    const deepBar = h("div", { class: "ops-toolbar" });
-    const deepOut = h("div", { class: "muted small" }, "Run an on-demand signed read tool on this node.");
-    for (const tool of ["top_processes", "listening_ports", "journal_read", "service_status", "pm2_status"]) {
-      const btn = h("button", { type: "button", class: "btn btn-sm" }, tool);
+    // Deep inspection with human labels; pm2_status hidden when PM2 is absent.
+    const deepBody: HTMLElement[] = [];
+    deepBody.push(
+      h(
+        "p",
+        { class: "ui-card-desc" },
+        "Each run is a signed, read-only tool call and is recorded in the audit log.",
+      ),
+    );
+    const deepBar = h("div", { class: "mon-deep-grid" });
+    const deepOut = h("div", { class: "mon-deep-output muted small" }, "Pick a check to run it on this node.");
+    const pm2Present = ((node as unknown as { supportedTools?: string[] }).supportedTools ?? []).includes("pm2_status");
+    const deepTools: Array<{ id: string; label: string; description: string; args?: Record<string, unknown> }> = [
+      { id: "top_processes", label: "Top processes", description: "Highest CPU and memory processes." },
+      { id: "listening_ports", label: "Listening ports", description: "Ports open on this node." },
+      { id: "service_status", label: "Node service", description: "Status of astermon-node.service.", args: { unit: "astermon-node.service" } },
+      { id: "journal_read", label: "Journal tail", description: "Recent lines from the system journal.", args: { lines: 40 } },
+    ];
+    if (pm2Present) {
+      deepTools.push({ id: "pm2_status", label: "PM2 processes", description: "Managed PM2 process list." });
+    }
+    for (const tool of deepTools) {
+      const btn = h(
+        "button",
+        { type: "button", class: "mon-deep-tool", title: tool.description },
+        h("span", { class: "mon-deep-label" }, tool.label),
+        h("span", { class: "mon-deep-desc muted small" }, tool.description),
+      );
       btn.addEventListener("click", () => {
-        deepOut.textContent = `Running ${tool}...`;
-        const args = tool === "journal_read" ? { lines: 40 } : tool === "service_status" ? { unit: "astermon-node.service" } : {};
+        deepOut.textContent = `Running ${tool.label}...`;
         void this.ctx.api
           .post<{ state: string; message?: string; result?: { stdout?: string; stderr?: string; error?: string; data?: unknown } }>(
             `/api/ops/nodes/${encodeURIComponent(node.nodeId)}/deep-tool`,
-            { tool, args },
+            { tool: tool.id, args: tool.args ?? {} },
           )
           .then((res) => {
             if (res.state === "not_supported" || res.state === "not_allowed_by_policy") {
@@ -1318,30 +1569,13 @@ class MonitorApp {
       });
       deepBar.appendChild(btn);
     }
-    deepSection.append(deepBar, deepOut);
-    this.fleetHost.appendChild(deepSection);
+    deepBody.push(deepBar, deepOut);
+    this.fleetHost.appendChild(card({ title: "Deep inspection", body: deepBody }));
 
-    // Node Updates section
-    const updSection = h("section", { class: "mon-section" }, h("h3", { class: "mon-section-title" }, "Node Updates"));
-    const updHost = h("div", {});
-    this.updatesCleanup = renderUpdatesTab({ ctx: this.ctx, host: updHost, actions: h("div", {}) });
-    updSection.appendChild(updHost);
-    this.fleetHost.appendChild(updSection);
+    // Node updates live on the Settings tab in 0.16.1; keep the section only
+    // when explicitly requested by an older link.
   }
 
-  private staticCard(title: string, value: string, sub: string, history?: number[]): HTMLElement {
-    const el = h(
-      "div",
-      { class: "mon-card" },
-      h("div", { class: "mon-card-title muted small" }, title),
-      h("div", { class: "mon-card-value" }, value),
-      h("div", { class: "mon-card-sub muted small" }, sub),
-    );
-    if (history && history.length > 1) {
-      el.appendChild(sparkline(history, { width: 160, height: 28 }));
-    }
-    return el;
-  }
 
   private renderBanners(): void {
     clear(this.bannerHost);

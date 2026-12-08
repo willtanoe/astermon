@@ -4,33 +4,27 @@
 import { ApiError } from "../../core/api";
 import type { AppContext, AppDefinition } from "../../core/app";
 import { clear, h } from "../../core/dom";
-import { formatBytes, formatDateTime, formatDuration, formatPercent, relativeTime } from "../../core/format";
+import { formatDuration, formatPercent, relativeTime } from "../../core/format";
 import { formatAbsentMetric, getScope, subscribeScope } from "../../core/scope";
 import {
   createEnrollmentToken,
   fetchFleetSummaries,
-  fetchNodeStatus,
   formatCountdown,
   listApprovals,
-  listOpsAudit,
   listPendingEnrollmentTokens,
   renameOpsNode,
   revokeOpsNode,
   revokePendingEnrollmentToken,
   type CreatedEnrollmentToken,
   type FleetNodeSummary,
-  type NodeStatusReport,
-  type OpsAuditRecord,
   type PendingEnrollmentToken,
 } from "../ops/api";
 import {
   computeFleetCounts,
   filterAndSortFleet,
-  fullestMountLabel,
   type FleetFilter,
   type FleetSortField,
 } from "./logic";
-import { renderNodeStatusPanel } from "./status";
 import {
   emptyState,
   noticeBanner,
@@ -39,7 +33,7 @@ import {
   rowActionMenu,
   segmentedControl,
   skeletonBlock,
-  statusPill,
+  tabsControl,
 } from "../../ui/primitives";
 import { renderUpdatesTab } from "../controlpanel/updates";
 
@@ -82,7 +76,6 @@ export function buildNodeInstallCommand(opts: {
 import { isSemverNewer } from "../../core/scope";
 export { isSemverNewer };
 
-type DetailTab = "overview" | "resources" | "services" | "activity" | "policy";
 
 class FleetView {
   private items: FleetNodeSummary[] = [];
@@ -90,12 +83,8 @@ class FleetView {
   private pendingApprovalsCount = 0;
   private pendingTokens: PendingEnrollmentToken[] = [];
   private selectedNodeId: string | null = null;
-  private selectedReport: NodeStatusReport | null = null;
-  private selectedAudit: OpsAuditRecord[] = [];
-  private detailTab: DetailTab = "overview";
   private fleetTab: "nodes" | "updates" = "nodes";
   private updatesCleanup: (() => void) | null = null;
-  private statusLoading = false;
   private addDrawerForm!: HTMLFormElement;
   private drawerHandle: { close: () => void } | null = null;
   private createdToken: CreatedEnrollmentToken | null = null;
@@ -121,12 +110,13 @@ class FleetView {
   private pendingTokensHost!: HTMLElement;
   private headerHost!: HTMLElement;
   private tableHost!: HTMLElement;
-  private detailHost!: HTMLElement;
   private dialogHost!: HTMLElement;
   private nodesPane!: HTMLElement;
   private updatesPane!: HTMLElement;
   private fleetTabsBar!: HTMLElement;
-  private hubBannerHost!: HTMLElement;
+  private infoBannerHost!: HTMLElement;
+  private infoBannerDismissed = false;
+  private thresholds: { staleSecs: number; offlineSecs: number } | null = null;
 
   constructor(private readonly ctx: AppContext) {}
 
@@ -167,15 +157,12 @@ class FleetView {
 
     const headerEl = pageHeader({
       title: "Fleet",
-      badge: statusPill({ status: "neutral", label: "Nodes Only" }),
       subtitle: "Managed Linux servers enrolled with the Hub.",
       actions: [addNodeBtn],
     });
 
-    const infoBanner = noticeBanner({
-      kind: "info",
-      message: "Nodes run astermon-node and send signed heartbeats every 15s (stale >45s, offline >90s). Click any row to open Node Detail.",
-    });
+    this.infoBannerHost = h("div", { class: "ops-fleet-info-banner" });
+    const infoBanner = this.renderInfoBanner();
 
     const form = h("form", { class: "ops-toolbar" });
     this.labelInput = h("input", {
@@ -222,9 +209,7 @@ class FleetView {
     this.pendingTokensHost = h("div", { class: "ops-fleet-pending-tokens" });
     this.dialogHost = h("div", { class: "ops-fleet-dialogs" });
     this.tableHost = h("div", { class: "ops-fleet-table-host" });
-    this.detailHost = h("div", { class: "ops-fleet-status" });
-    this.hubBannerHost = h("div", {});
-    this.fleetTabsBar = h("div", { class: "ops-tabs", role: "tablist" });
+    this.fleetTabsBar = h("div", { class: "ops-fleet-tabs" });
     this.nodesPane = h(
       "div",
       {},
@@ -233,11 +218,10 @@ class FleetView {
       this.headerHost,
       filterBar,
       this.tableHost,
-      this.detailHost,
     );
     this.updatesPane = h("div", { class: "ops-fleet-updates-pane hidden" });
 
-    root.append(headerEl, this.hubBannerHost, this.fleetTabsBar, this.nodesPane, this.updatesPane);
+    root.append(headerEl, this.fleetTabsBar, this.nodesPane, this.updatesPane);
     this.renderFleetTabs();
     this.renderHubBanner();
 
@@ -255,7 +239,6 @@ class FleetView {
         if (gs.kind === "node") {
           this.selectedNodeId = gs.nodeId;
           this.renderTable();
-          void this.loadNodeDetail(gs.nodeId, false);
         }
       }),
     );
@@ -275,7 +258,6 @@ class FleetView {
       }
       if (typeof p?.nodeId === "string" && p.nodeId) {
         this.selectedNodeId = p.nodeId;
-        void this.loadNodeDetail(p.nodeId, false);
       }
       this.renderHeader();
       this.renderTable();
@@ -302,42 +284,61 @@ class FleetView {
   }
 
   private renderHubBanner(): void {
-    clear(this.hubBannerHost);
-    if (getScope().kind === "hub") {
-      this.hubBannerHost.append(
-        h(
-          "div",
-          { class: "ops-banner ops-banner--info" },
-          h("span", {}, "Fleet scope is for managed nodes only. Hub health and Hub updates live in #/hub."),
-          h(
-            "button",
-            {
-              type: "button",
-              class: "btn btn-sm",
-              onClick: () => this.ctx.openApp("hub"),
-            },
-            "Open Hub",
-          ),
-        ),
-      );
-    }
+    // The Hub scope note is merged into the single info banner; the stacked
+    // second banner has been removed.
+  }
+
+  private renderInfoBanner(): HTMLElement {
+    clear(this.infoBannerHost);
+    if (this.infoBannerDismissed) return this.infoBannerHost;
+    // Threshold numbers come from the Attention API, never hardcoded here.
+    const stale = this.thresholds?.staleSecs;
+    const offline = this.thresholds?.offlineSecs;
+    const timing =
+      stale !== undefined && offline !== undefined
+        ? ` Stale after ${stale}s, offline after ${offline}s.`
+        : "";
+    const banner = noticeBanner({
+      kind: "info",
+      message: `Nodes run astermon-node and send signed heartbeats.${timing} Select a row to open the node.`,
+      action: h(
+        "button",
+        {
+          type: "button",
+          class: "btn btn-sm",
+          ariaLabel: "Dismiss fleet info banner",
+          onClick: () => {
+            this.infoBannerDismissed = true;
+            this.renderInfoBanner();
+          },
+        },
+        "Dismiss",
+      ),
+    });
+    this.infoBannerHost.append(banner);
+    return this.infoBannerHost;
   }
 
   private renderFleetTabs(): void {
     clear(this.fleetTabsBar);
-    const makeTab = (id: "nodes" | "updates", label: string) =>
+    this.fleetTabsBar.append(
+      tabsControl({
+        label: "Fleet sections",
+        activeId: this.fleetTab,
+        tabs: [
+          { id: "nodes", label: "Nodes" },
+          { id: "updates", label: "Node Updates" },
+        ],
+        onChange: (id) => this.switchFleetTab(id as "nodes" | "updates"),
+      }),
       h(
-        "button",
-        {
-          type: "button",
-          role: "tab",
-          ariaSelected: this.fleetTab === id,
-          class: `ops-tab${this.fleetTab === id ? " is-active" : ""}`,
-          onClick: () => this.switchFleetTab(id),
-        },
-        label,
-      );
-    this.fleetTabsBar.append(makeTab("nodes", "Nodes"), makeTab("updates", "Node Updates"));
+        "p",
+        { class: "ops-fleet-tab-desc muted small" },
+        this.fleetTab === "updates"
+          ? "Node Updates shows hub releases and the self-update roll-out status for enrolled nodes."
+          : "",
+      ),
+    );
   }
 
   private switchFleetTab(tab: "nodes" | "updates"): void {
@@ -379,16 +380,25 @@ class FleetView {
     this.forbidden = false;
     this.errorMsg = null;
     try {
-      const [sumRes, aprRes, tokRes] = await Promise.all([
+      const [sumRes, aprRes, tokRes, attnRes] = await Promise.all([
         fetchFleetSummaries(this.ctx.api, forceRefresh),
         listApprovals(this.ctx.api).catch(() => []),
         this.ctx.store.isAdmin() ? listPendingEnrollmentTokens(this.ctx.api).catch(() => []) : Promise.resolve([]),
+        this.ctx.api
+          .get<{ thresholds?: { staleSecs?: number; offlineSecs?: number } }>("/api/ops/attention")
+          .catch(() => null),
       ]);
       if (this.destroyed) return;
       this.items = sumRes.items ?? [];
       this.latestVersion = sumRes.latestVersion ?? null;
       this.pendingApprovalsCount = aprRes.filter((a) => a.status === "pending").length;
       this.pendingTokens = tokRes;
+      if (attnRes?.thresholds?.staleSecs !== undefined && attnRes.thresholds.offlineSecs !== undefined) {
+        this.thresholds = {
+          staleSecs: attnRes.thresholds.staleSecs,
+          offlineSecs: attnRes.thresholds.offlineSecs,
+        };
+      }
 
       if (this.waitingForLabel) {
         const matched = this.items.find((n) => n.label === this.waitingForLabel && n.online);
@@ -396,22 +406,15 @@ class FleetView {
           this.connectedNodeName = matched.label;
           this.waitingForLabel = null;
           this.createdToken = null;
-          this.selectedNodeId = matched.nodeId;
           this.renderTokenBox();
         }
       }
 
-      if (!this.selectedNodeId || !this.items.some((n) => n.nodeId === this.selectedNodeId)) {
-        const firstOnline = this.items.find((n) => n.online) ?? this.items[0];
-        if (firstOnline) this.selectedNodeId = firstOnline.nodeId;
-      }
       this.loading = false;
+      this.renderInfoBanner();
       this.renderHeader();
       this.renderPendingTokens();
       this.renderTable();
-      if (this.selectedNodeId && (forceRefresh || this.selectedReport?.nodeId !== this.selectedNodeId)) {
-        void this.loadNodeDetail(this.selectedNodeId, false);
-      }
     } catch (err) {
       if (this.destroyed) return;
       this.loading = false;
@@ -422,26 +425,6 @@ class FleetView {
       }
       this.renderHeader();
       this.renderTable();
-    }
-  }
-
-  private async loadNodeDetail(nodeId: string, refresh: boolean): Promise<void> {
-    this.statusLoading = true;
-    this.renderDetail();
-    try {
-      const [rep, aud] = await Promise.all([
-        fetchNodeStatus(this.ctx.api, nodeId, refresh).catch(() => null),
-        listOpsAudit(this.ctx.api, { nodeId }).catch(() => [] as OpsAuditRecord[]),
-      ]);
-      if (this.destroyed || this.selectedNodeId !== nodeId) return;
-      this.selectedReport = rep;
-      this.selectedAudit = aud.slice(0, 20);
-      this.statusLoading = false;
-      this.renderDetail();
-    } catch {
-      if (this.destroyed || this.selectedNodeId !== nodeId) return;
-      this.statusLoading = false;
-      this.renderDetail();
     }
   }
 
@@ -851,22 +834,24 @@ class FleetView {
               h("span", {}, formatPercent(memPct)),
               h("div", { class: "ops-bar" }, h("div", { class: "ops-bar-fill", style: `width:${Math.min(100, memPct)}%` })),
             )
-          : h("span", { class: "ops-muted" }, "not reported by this agent version"),
+          : h("span", { class: "ops-muted", title: "No telemetry from this agent version" }, "Not reported"),
       );
 
-      const diskText = fullestMountLabel(n);
+      // Worst mount comes from the hub (single source of truth); fleet only
+      // renders it.
       const diskPct = n.maxDiskPercent;
+      const diskLabel = diskPct !== null ? `${diskPct}%${n.worstMount ? ` (${n.worstMount})` : ""}` : "";
       const diskCell = h(
         "td",
-        {},
+        { title: n.worstMount ? `Worst mount: ${n.worstMount}` : undefined },
         diskPct !== null
           ? h(
               "div",
               { class: "ops-bar-wrap" },
-              h("span", {}, diskText),
+              h("span", {}, diskLabel),
               h("div", { class: "ops-bar" }, h("div", { class: "ops-bar-fill", style: `width:${Math.min(100, diskPct)}%` })),
             )
-          : h("span", { class: "ops-muted" }, "not reported by this agent version"),
+          : h("span", { class: "ops-muted", title: "No telemetry from this agent version" }, "Not reported"),
       );
 
       const failCount = n.failedServiceCount;
@@ -938,6 +923,14 @@ class FleetView {
         }),
       );
 
+      const osText = [n.osShort, n.kernelShort].filter(Boolean).join(" / ");
+      const osCell = h(
+        "td",
+        { class: "ops-truncate", title: osText || "Not reported" },
+        osText || "Not reported",
+      );
+      void versionCell;
+
       const tr = h(
         "tr",
         {
@@ -961,7 +954,7 @@ class FleetView {
         ),
         h("td", {}, h("strong", {}, n.label), n.isLocal ? h("span", { class: "ops-pill" }, " local") : ""),
         versionCell,
-        h("td", {}, [n.osShort, n.kernelShort].filter(Boolean).join(" / ") || "not reported by this agent version"),
+        osCell,
         h("td", {}, formatAbsentMetric(n.cpuPercent, (v) => formatPercent(v))),
         memCell,
         diskCell,
@@ -975,148 +968,6 @@ class FleetView {
 
     table.append(tbody);
     this.tableHost.append(h("div", { class: "ops-table-wrap", tabIndex: -1 }, table));
-  }
-
-  private renderDetail(): void {
-    clear(this.detailHost);
-    const node = this.items.find((n) => n.nodeId === this.selectedNodeId);
-    if (!node) return;
-
-    const tabs: Array<[DetailTab, string]> = [
-      ["overview", "Overview"],
-      ["resources", "Resources"],
-      ["services", "Services"],
-      ["activity", "Activity"],
-      ["policy", "Policy"],
-    ];
-    const tabBar = h(
-      "div",
-      { class: "ops-tabs", role: "tablist" },
-      ...tabs.map(([id, label]) =>
-        h(
-          "button",
-          {
-            type: "button",
-            role: "tab",
-            class: `btn btn-sm${this.detailTab === id ? " btn-primary" : ""}`,
-            onClick: () => {
-              this.detailTab = id;
-              this.renderDetail();
-            },
-          },
-          label,
-        ),
-      ),
-    );
-    this.detailHost.append(
-      h(
-        "div",
-        { class: "ops-run-header" },
-        h("strong", {}, `${node.label} (${node.nodeId})`),
-        tabBar,
-      ),
-    );
-
-    if (node.status !== "online") {
-      const age = node.lastSeenAt ? relativeTime(node.lastSeenAt) : "unknown age";
-      this.detailHost.append(
-        h("div", { class: "ops-banner ops-banner--warn" }, `Node is ${node.status}. Last known values shown (stale: ${age}).`),
-      );
-    }
-
-    if (this.detailTab === "overview") {
-      this.detailHost.append(
-        h(
-          "div",
-          { class: "ops-cards" },
-          h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "OS & Kernel"), h("strong", {}, [node.osShort, node.kernelShort].filter(Boolean).join(" | ") || "not reported by this agent version")),
-          h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Architecture & Cores"), h("strong", {}, `${node.arch || "not reported by this agent version"} | ${node.cores !== null ? `${node.cores} cores` : "not reported by this agent version"}`)),
-          h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Agent Version"), h("strong", {}, node.agentVersion || "not reported by this agent version")),
-          h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Uptime"), h("strong", {}, formatAbsentMetric(node.uptimeSecs, (v) => formatDuration(v)))),
-          h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Enrolled / Last Seen"), h("strong", {}, `${formatDateTime(node.enrolledAt)} | ${node.lastSeenAt ? relativeTime(node.lastSeenAt) : "never"}`)),
-          h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Pinned Hub Key Fingerprint"), h("code", { class: "ops-code" }, node.hubFingerprint || "not reported")),
-        ),
-      );
-      return;
-    }
-
-    if (this.detailTab === "resources") {
-      const cards = h(
-        "div",
-        { class: "ops-cards" },
-        h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "CPU"), h("strong", {}, formatAbsentMetric(node.cpuPercent, (v) => formatPercent(v)))),
-        h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Load (1m / 5m / 15m)"), h("strong", {}, node.load1 !== null ? `${node.load1.toFixed(2)} / ${node.load5?.toFixed(2) ?? "-"} / ${node.load15?.toFixed(2) ?? "-"}` : "not reported by this agent version")),
-        h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Memory"), h("strong", {}, node.memUsedBytes !== null && node.memTotalBytes !== null ? `${formatBytes(node.memUsedBytes)} / ${formatBytes(node.memTotalBytes)} (${formatPercent(node.memUsedPercent ?? 0)})` : "not reported by this agent version")),
-        h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Swap"), h("strong", {}, node.swapUsedBytes !== null && node.swapTotalBytes !== null ? `${formatBytes(node.swapUsedBytes)} / ${formatBytes(node.swapTotalBytes)}` : "not reported by this agent version")),
-      );
-      this.detailHost.append(cards);
-      if (!node.mounts || node.mounts.length === 0) {
-        this.detailHost.append(h("div", { class: "ops-empty" }, "Mounts: not reported by this agent version"));
-      } else {
-        const mWrap = h("div", { class: "ops-card" }, h("div", { class: "ops-section-title" }, "Mounts"));
-        for (const m of node.mounts) {
-          const pct = m.usedPercent ?? 0;
-          mWrap.append(
-            h(
-              "div",
-              { class: "ops-bar-wrap" },
-              h("span", {}, `${m.mount}: ${m.usedPercent !== null ? `${pct.toFixed(0)}%` : "not reported"}`),
-              h("div", { class: "ops-bar" }, h("div", { class: "ops-bar-fill", style: `width:${Math.min(100, pct)}%` })),
-            ),
-          );
-        }
-        this.detailHost.append(mWrap);
-      }
-      return;
-    }
-
-    if (this.detailTab === "services") {
-      if (this.statusLoading && !this.selectedReport) {
-        this.detailHost.append(h("div", { class: "ops-empty" }, "Loading services..."));
-        return;
-      }
-      if (this.selectedReport) {
-        this.detailHost.append(
-          renderNodeStatusPanel(this.selectedReport, () => {
-            if (this.selectedNodeId) void this.loadNodeDetail(this.selectedNodeId, true);
-          }),
-        );
-      } else {
-        this.detailHost.append(h("div", { class: "ops-empty" }, "Services: not reported by this agent version"));
-      }
-      return;
-    }
-
-    if (this.detailTab === "activity") {
-      if (this.selectedAudit.length === 0) {
-        this.detailHost.append(h("div", { class: "ops-empty" }, "No recent activity for this node."));
-        return;
-      }
-      const list = h("div", { class: "ops-cards" });
-      for (const a of this.selectedAudit) {
-        list.append(
-          h(
-            "div",
-            { class: "ops-card" },
-            h("div", { class: "ops-item-top" }, h("strong", {}, a.eventType), h("span", { class: "ops-pill" }, a.status), h("span", { class: "ops-muted", style: "margin-left:auto" }, relativeTime(a.ts))),
-            h("div", { class: "ops-muted" }, a.summary),
-          ),
-        );
-      }
-      this.detailHost.append(list);
-      return;
-    }
-
-    // policy tab
-    this.detailHost.append(
-      h(
-        "div",
-        { class: "ops-cards" },
-        h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Self-update (allow_self_update)"), h("strong", {}, node.allowSelfUpdate === null ? "not reported by this agent version" : node.allowSelfUpdate ? "enabled" : "disabled")),
-        h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Mutating tools"), h("strong", {}, node.mutateEnabled === null ? "not reported by this agent version" : node.mutateEnabled ? "enabled" : "read-only")),
-        h("div", { class: "ops-card" }, h("div", { class: "ops-meta" }, "Allowed tools count"), h("strong", {}, formatAbsentMetric(node.allowedToolsCount, (v) => String(v)))),
-      ),
-    );
   }
 }
 

@@ -291,7 +291,7 @@ pre {
 }
 
 .auth-logo-sub {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-dim);
   letter-spacing: 0.02em;
 }
@@ -319,7 +319,7 @@ pre {
 
 .auth-footer {
   margin-top: 22px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-faint);
   display: flex;
   justify-content: space-between;
@@ -379,7 +379,7 @@ pre {
   color: var(--text);
   cursor: pointer;
   text-align: center;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.25;
   transition: background 0.14s ease, border-color 0.14s ease;
 }
@@ -731,7 +731,7 @@ pre {
 }
 
 .tray-clock-date {
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--text-dim);
 }
 
@@ -776,8 +776,9 @@ pre {
   place-items: center;
   font-size: 12px;
   font-weight: 700;
-  color: #fff;
-  background: linear-gradient(145deg, var(--accent), var(--accent-2));
+  color: var(--accent-fg, #ffffff);
+  background-color: var(--accent);
+  background-image: linear-gradient(145deg, var(--accent), var(--accent-2));
   flex: 0 0 auto;
 }
 
@@ -791,7 +792,7 @@ pre {
 }
 
 .user-chip-role {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--text-dim);
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -853,7 +854,7 @@ pre {
   background: transparent;
   color: var(--text);
   cursor: pointer;
-  font-size: 11.5px;
+  font-size: 12px;
   text-align: center;
 }
 
@@ -873,7 +874,7 @@ pre {
 }
 
 .menu-section-title {
-  font-size: 10.5px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--text-faint);
@@ -1151,6 +1152,7 @@ pre {
   background: var(--surface-2);
   color: var(--text);
   font-size: 12.5px;
+  line-height: 1.15;
   font-weight: 560;
   cursor: pointer;
   white-space: nowrap;
@@ -1193,8 +1195,8 @@ pre {
 }
 
 .btn-sm {
-  height: 28px;
-  padding: 0 9px;
+  height: 36px;
+  padding: 0 var(--space-3);
   font-size: 12px;
 }
 
@@ -1250,7 +1252,7 @@ pre {
 }
 
 .field-hint {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-faint);
 }
 
@@ -1281,7 +1283,7 @@ pre {
   top: 0;
   z-index: 1;
   text-align: left;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -1330,7 +1332,7 @@ pre {
   height: 20px;
   padding: 0 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
   background: var(--surface-3);
@@ -1556,7 +1558,7 @@ pre {
 }
 
 .stat-label {
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--text-faint);
@@ -1573,7 +1575,7 @@ pre {
 }
 
 .stat-sub {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-dim);
 }
 
@@ -1669,7 +1671,7 @@ pre.code {
   }
 
   .desktop-icon {
-    font-size: 10.5px;
+    font-size: 12px;
   }
 
   .window {
@@ -1829,7 +1831,7 @@ pre.code {
 }
 
 .field-error {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--danger);
   margin-top: 1px;
 }
@@ -1844,7 +1846,7 @@ pre.code {
   background: var(--surface-3);
   border-radius: 4px;
   padding: 1px 5px;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .input-with-action {
@@ -1867,7 +1869,7 @@ pre.code {
   border-radius: 6px;
   background: transparent;
   color: var(--text-dim);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -1939,7 +1941,7 @@ pre.code {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-faint);
 }
 
@@ -2034,7 +2036,7 @@ pre.code {
 }
 
 .switch-hint {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-faint);
 }
 
@@ -2199,7 +2201,7 @@ pre.code {
 }
 
 .card-subtitle {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-faint);
   margin-top: 3px;
   word-break: break-word;
@@ -2235,7 +2237,7 @@ pre.code {
 .badge-you {
   height: 16px;
   padding: 0 5px;
-  font-size: 9.5px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   background: var(--surface-3);
@@ -2271,7 +2273,7 @@ pre.code {
   border-radius: 999px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-dim);
   max-width: 220px;
   overflow: hidden;
@@ -2294,7 +2296,7 @@ pre.code {
 }
 
 .code-value code {
-  font-size: 11.5px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2544,7 +2546,7 @@ pre.code {
 
 kbd {
   font-family: var(--font-sans);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   background: var(--surface-3);
   border: 1px solid var(--border-strong);
@@ -2907,7 +2909,7 @@ kbd {
 .avatar-sm {
   width: 26px;
   height: 26px;
-  font-size: 11px;
+  font-size: 12px;
   border-radius: 8px;
 }
 
@@ -2942,6 +2944,9 @@ kbd {
 }
 
 .quota-cell-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3048,7 +3053,7 @@ kbd {
 
 .share-card .card-subtitle {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .share-members {
@@ -3065,7 +3070,7 @@ kbd {
   border-radius: 999px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  font-size: 11.5px;
+  font-size: 12px;
   max-width: 100%;
 }
 
@@ -3814,7 +3819,7 @@ kbd {
 .chip-sm {
   height: 20px;
   padding: 0 7px;
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .group-glyph {
@@ -3893,7 +3898,7 @@ kbd {
 }
 
 .access-subsection-title {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 650;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -3944,7 +3949,7 @@ kbd {
   border-radius: 999px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  font-size: 10.5px;
+  font-size: 12px;
   max-width: 100%;
 }
 
@@ -3960,7 +3965,7 @@ kbd {
   font-weight: 650;
   color: var(--text);
   text-transform: uppercase;
-  font-size: 9.5px;
+  font-size: 12px;
   letter-spacing: 0.04em;
 }
 
@@ -3972,7 +3977,7 @@ kbd {
 .conflict-note {
   margin-top: 4px;
   color: var(--warning-strong);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.35;
 }
 

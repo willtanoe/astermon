@@ -400,7 +400,13 @@ export function promptDialog(options: {
 }
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
+  if (error instanceof Error) {
+    // CSRF failures get a human sentence rather than the raw middleware text.
+    if ("status" in error && (error as { status?: unknown }).status === 403 && /csrf/i.test(error.message)) {
+      return "Your session expired, sign in again.";
+    }
+    return error.message;
+  }
   return String(error);
 }
 

@@ -67,6 +67,11 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
 
   const openDesktop = (me: MeResponse): void => {
+    // The initial GET /api/auth/me is the only place an already-signed-in
+    // session receives its CSRF token after a page load. Without this call the
+    // client kept an empty token and every first save failed with
+    // "invalid or missing CSRF token".
+    api.setCsrfToken(me.csrfToken);
     desktop = startOpsShell(deps, me, {
       restore: pendingRestore,
       solo: soloApp(me),

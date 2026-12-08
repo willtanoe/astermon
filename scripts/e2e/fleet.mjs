@@ -225,7 +225,7 @@ export async function runFleetSuite() {
       await page.click(`.monitor-app [role="tab"]:has-text("${tabLabel}")`);
     }
     await page.click('.monitor-app [role="tab"]:has-text("Monitor")');
-    assert.ok((await page.locator(".monitor-app").innerText()).includes("not reported by this agent version"));
+    assert.ok((await page.locator(".monitor-app").innerText()).includes("Not reported"));
   });
 }
 

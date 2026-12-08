@@ -10,6 +10,11 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
+  /* Default accent (Ocean Blue) so components never fall back to a raw
+     literal when no data-accent is present (first sign-in, seeded hub). */
+  --accent: #2563eb;
+  --accent-fg: #ffffff;
+
   /* Surfaces */
   --surface: #ffffff;
   --surface-2: #f3f5f7;
@@ -67,9 +72,9 @@
   --radius: 7px;
   --radius-lg: 10px;
   --radius-xl: 12px;
-  --control-h: 32px;
-  --control-h-sm: 27px;
-  --control-h-lg: 38px;
+  --control-h: 36px;
+  --control-h-sm: 36px;
+  --control-h-lg: 40px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -83,9 +88,9 @@
   --gap-lg: 18px;
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --font-size: 13px;
-  --font-size-sm: 12px;
-  --font-size-xs: 11px;
+  --font-size: 14px;
+  --font-size-sm: 13px;
+  --font-size-xs: 12px;
   --motion-fast: 120ms ease-out;
   --motion-normal: 180ms ease-out;
 
@@ -105,6 +110,8 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --accent: #7cb3f4;
+  --accent-fg: #0f1a26;
 
   --surface: #20262e;
   --surface-2: #29323d;

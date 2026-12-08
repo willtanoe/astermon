@@ -293,26 +293,35 @@ export const hubApp: AppDefinition = {
           ],
         }),
         card({
-          title: "LLM Sidecar & SSE",
+          title: "Ops Agent LLM",
           badge: statusPill({
-            status: health.sidecar?.configured
-              ? health.sidecar.reachable
-                ? "ok"
-                : "warning"
-              : "neutral",
-            label: health.sidecar?.configured
-              ? health.sidecar.reachable
-                ? "Reachable"
-                : "Unavailable"
-              : "Not configured",
+            status: health.sidecar?.configured ? (health.sidecar.reachable ? "ok" : "warning") : "neutral",
+            label: health.sidecar?.configured ? (health.sidecar.reachable ? "Reachable" : "Unavailable") : "Not configured",
           }),
+          actions: [
+            h("a", { class: "btn btn-sm", href: "#/settings/settings" }, "Configure"),
+          ],
           body: [
-            h("div", { class: "ui-stat-value" }, `${health.sseClientCount} SSE`),
+            h(
+              "div",
+              { class: "ui-stat-value" },
+              health.sidecar?.configured ? health.sidecar.model || "Configured" : "Not configured",
+            ),
             h(
               "div",
               { class: "ui-stat-detail" },
-              `Model: ${health.sidecar?.model || "none"} | Today: ${usage?.todayCostUsd !== undefined ? `$${usage.todayCostUsd.toFixed(4)}` : "n/a"}`,
+              health.sidecar?.configured
+                ? `Today: ${usage?.todayCostUsd !== undefined ? `$${usage.todayCostUsd.toFixed(4)}` : "n/a"}`
+                : "Set a model in Settings to enable the Ops Agent.",
             ),
+          ],
+        }),
+        card({
+          title: "Live updates",
+          badge: statusPill({ status: health.sseClientCount > 0 ? "ok" : "neutral", label: `${health.sseClientCount} connected` }),
+          body: [
+            h("div", { class: "ui-stat-value" }, `${health.sseClientCount}`),
+            h("div", { class: "ui-stat-detail" }, "Open server-sent event streams."),
           ],
         }),
         card({
