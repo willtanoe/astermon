@@ -20,6 +20,31 @@ this file by `scripts/changelog-section.sh`.
 - Static musl builds are **not** planned for 0.1.x (see
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
+## [0.15.1] - 2026-12-08
+
+### Fixed
+
+- **Hub release check rate-limit and honest status (`src/update.rs`, `src/api/system.rs`, `frontend/src/apps/hub/index.ts`).**
+  Replaced the rate-limited GitHub REST API call with a non-redirecting `HEAD`
+  request to `https://github.com/willtanoe/astermon/releases/latest` reading
+  the `Location` header. Added SQLite-persisted caching with a 6-hour TTL,
+  exponential failure backoff (5 minutes up to 6 hours), a 60-second
+  server-side cooldown on manual refresh (`429 Retry-After`), and explicit UI
+  states (`up_to_date`, `update_available`, `check_failed` with plain-language
+  reason and last successful check time, and `never_checked`).
+- **Single-source thresholds and gauge status parity (`src/ops/attention.rs`, `src/ops/fleet_status.rs`, `frontend/src/apps/monitor/index.ts`).**
+  Removed all frontend fallback threshold constants and `/boot` or free-space
+  floor logic from Resource Monitor. The backend attention engine now emits
+  `metricStatuses` (`cpu`, `memory`, `swap`, `disk`, `load`) per node, verified
+  against a generated contract fixture (`schemas/fixtures/attention_contract.json`)
+  shared by Rust and frontend tests.
+- **Upgrade instructions and full binary path (`installer/install.sh`, `docs/OPERATIONS.md`, `docs/DEPLOY-HUB.md`).**
+  Updated printed `sudo` commands and docs to use `/usr/local/bin/astermon-hub`
+  (avoiding AlmaLinux `sudo` `secure_path` misses), documented the checksum-verified
+  `--dry-run` upgrade flow on the Hub screen and docs, and added a scratch
+  installer test verifying existing `bind`, `public_url`, and `data_dir`
+  configuration is preserved on upgrade.
+
 ## [0.15.0] - 2026-12-08
 
 ### Added
