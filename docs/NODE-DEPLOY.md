@@ -6,10 +6,10 @@ This guide covers installing, enrolling, configuring, and revoking the static `a
 
 | Placeholder | What it is | Where to get it | Example |
 | --- | --- | --- | --- |
-| `<VERSION>` | Release version without `v` | [GitHub Releases](https://github.com/willtanoe/astermon/releases) | `0.15.0` |
+| `<VERSION>` | Release version without `v` | [GitHub Releases](https://github.com/willtanoe/astermon/releases) | `0.15.1` |
 | `<ARCH>` | Node CPU architecture (`x86_64` or `aarch64`) | Output of `uname -m` on the target node | `x86_64` |
 | `<HUB_URL>` | Reachable URL of the Astermon hub | Your hub reverse-proxy URL or `http://192.0.2.10:8270` | `https://hub.example.com` |
-| `<NODE_TARBALL>` | Downloaded static node tarball filename | GitHub Release assets | `astermon-node-0.15.0-linux-x86_64.tar.gz` |
+| `<NODE_TARBALL>` | Downloaded static node tarball filename | GitHub Release assets | `astermon-node-0.15.1-linux-x86_64.tar.gz` |
 | `<TARBALL_SHA256>` | Expected SHA-256 hex digest of `<NODE_TARBALL>` | `SHA256SUMS` on GitHub Release | `e8753abf...` |
 | `<NODE_LABEL>` | Display name for the node in Fleet | Chosen by the operator | `node-01.example.com` |
 | `<ENROLL_TOKEN>` | Single-use enrollment token (`enr_...`, 15-min TTL) | **Fleet > Create Token** in the hub UI | `enr_...` |
@@ -69,7 +69,7 @@ printf '%s\n' "$tok" | run_as_root bash install-node.sh --hub-url "<HUB_URL>" --
 Example output:
 
 ```text
-Verified SHA-256 checksum for astermon-node-0.15.0-linux-x86_64.tar.gz
+Verified SHA-256 checksum for astermon-node-0.15.1-linux-x86_64.tar.gz
 enrolled node_id=node_0123456789ab label=node-01.example.com
 astermon-node installed successfully
 ```
