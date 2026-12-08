@@ -8,7 +8,7 @@ import { clear, h } from "../core/dom";
 import { relativeTime } from "../core/format";
 import { iconSvg } from "../core/icons";
 import { appIdToHash, parseHash, type ParsedRoute } from "../core/router";
-import { encodeScopeValue, getScope, parseScopeValue, setScope, subscribeScope } from "../core/scope";
+import { setScope } from "../core/scope";
 import { ToastCenter, type ToastKind } from "../core/toast";
 import type { MeResponse } from "../core/types";
 import { confirmDialog, modal, promptDialog } from "../core/ui";
@@ -37,7 +37,7 @@ const PRIMARY_NAV: NavEntry[] = [
   { id: "approvals", label: "Approvals", hash: "#/approvals", icon: "check" },
   { id: "audit", label: "Audit", hash: "#/audit", icon: "shield" },
   { id: "hub", label: "Hub", hash: "#/hub", icon: "cpu" },
-  { id: "controlpanel", label: "Control Panel", hash: "#/settings/profile", icon: "control" },
+  { id: "controlpanel", label: "Settings", hash: "#/settings/profile", icon: "control" },
 ];
 
 export function startOpsShell(
@@ -101,25 +101,11 @@ export function startOpsShell(
     h("strong", {}, store.get().siteName || "Astermon"),
   );
 
-  const scopeSelect = h("select", {
-    class: "ops-scope-select taskbar-scope-select",
-    ariaLabel: "Global scope",
-  }) as HTMLSelectElement;
-
-  scopeSelect.addEventListener("change", () => {
-    const next = parseScopeValue(scopeSelect.value);
-    setScope(next);
-    const parsed = parseHash(window.location.hash || "#/overview");
-    if (parsed.appId === "monitor") {
-      if (next.kind === "node") {
-        navigate(`#/nodes/${encodeURIComponent(next.nodeId)}/monitor`);
-      } else if (next.kind === "hub") {
-        navigate("#/hub");
-      } else {
-        navigate("#/monitor");
-      }
-    }
-  });
+  const scopeBadge = h(
+    "span",
+    { class: "ops-pill ops-scope-badge", ariaLabel: "Route scope" },
+    "Fleet",
+  );
 
   const hubPill = h(
     "a",
@@ -189,7 +175,7 @@ export function startOpsShell(
   const topbar = h(
     "header",
     { class: "ops-topbar", role: "banner" },
-    h("div", { class: "ops-topbar-left" }, menuBtn, brandLink, scopeSelect, hubPill),
+    h("div", { class: "ops-topbar-left" }, menuBtn, brandLink, scopeBadge, hubPill),
     h(
       "div",
       { class: "ops-topbar-right" },
@@ -256,20 +242,14 @@ export function startOpsShell(
   };
 
   function renderScopeOptions(): void {
-    const prev = getScope();
-    const selVal = encodeScopeValue(prev);
-    const options: HTMLElement[] = [
-      h("option", { value: "fleet" }, `Fleet (${nodes.length} nodes)`),
-      h("option", { value: "hub" }, "Hub"),
-      ...nodes.map((n) =>
-        h("option", { value: `node:${n.nodeId}` }, `Node: ${n.label}${n.online ? "" : " (offline)"}`),
-      ),
-    ];
-    scopeSelect.replaceChildren(...options);
-    if (Array.from(scopeSelect.options).some((o) => o.value === selVal)) {
-      scopeSelect.value = selVal;
+    const route = parseHash(window.location.hash || "#/overview");
+    if (route.appId === "hub") {
+      scopeBadge.textContent = "Scope: Hub";
+    } else if (route.nodeId) {
+      const node = nodes.find((n) => n.nodeId === route.nodeId);
+      scopeBadge.textContent = `Node: ${node?.label || route.nodeId}`;
     } else {
-      scopeSelect.value = "fleet";
+      scopeBadge.textContent = `Fleet (${nodes.length})`;
     }
   }
 
@@ -444,9 +424,14 @@ export function startOpsShell(
       window.history.replaceState(null, "", route.canonicalHash);
     }
 
-    if (route.nodeId && (route.appId === "monitor" || route.appId === "agent")) {
+    if (route.appId === "hub") {
+      setScope({ kind: "hub" });
+    } else if (route.nodeId) {
       setScope({ kind: "node", nodeId: route.nodeId });
+    } else {
+      setScope({ kind: "fleet" });
     }
+    renderScopeOptions();
 
     renderNav(route);
 
@@ -622,6 +607,7 @@ export function startOpsShell(
       updateHubPill();
       renderNav(parseHash(window.location.hash || "#/overview"));
       updateSseLabel();
+      window.dispatchEvent(new CustomEvent("astermon:refresh"));
     } catch {
       // keep last known shell data
     }
@@ -666,8 +652,9 @@ export function startOpsShell(
 
   function updateSseLabel(): void {
     const st = events.status;
-    const age = relativeTime(lastDataAt);
-    sseStatusEl.textContent = st === "connected" ? `Live (SSE) - ${age}` : `${st} - ${age}`;
+    const secs = Math.max(0, Math.floor((Date.now() - lastDataAt) / 1000));
+    const age = secs < 60 ? `Updated ${secs}s ago` : `Updated ${relativeTime(lastDataAt)}`;
+    sseStatusEl.textContent = st === "connected" ? `Live (SSE) | ${age}` : `${st} | ${age}`;
   }
 
   const onHashChange = () => void mountFromHash();
@@ -706,7 +693,6 @@ export function startOpsShell(
   const offFleet = events.on("ops.fleet", () => void refreshShellData());
   const offAppr = events.on("ops.approval", () => void refreshShellData());
   const offAttn = events.on("ops.attention", () => void refreshShellData());
-  const offScope = subscribeScope(() => renderScopeOptions());
 
   events.start();
   renderScopeOptions();
@@ -741,7 +727,6 @@ export function startOpsShell(
       offFleet();
       offAppr();
       offAttn();
-      offScope();
       window.clearInterval(pollTimer);
       window.clearInterval(ageTimer);
       unmountActiveApp();

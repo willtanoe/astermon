@@ -41,16 +41,22 @@ export function parseHash(rawHash: string): ParsedRoute {
     return { appId: "fleet", ...(tab ? { tab } : {}), query, canonicalHash: `#/fleet${qs}` };
   }
 
-  if (segments[0] === "nodes" && segments[1] && segments[2] === "monitor") {
+  if (segments[0] === "nodes" && segments[1]) {
     const nodeId = decodeURIComponent(segments[1]);
-    const tab = query.tab;
-    const qs = tab ? `?tab=${encodeURIComponent(tab)}` : "";
+    const rawTab = query.tab || segments[2] || "overview";
+    const tab = rawTab === "overview" ? "overview" : rawTab;
+    const canonicalHash =
+      segments[2] === "monitor" && query.tab
+        ? `#/nodes/${encodeURIComponent(nodeId)}/monitor?tab=${encodeURIComponent(query.tab)}`
+        : tab === "overview"
+          ? `#/nodes/${encodeURIComponent(nodeId)}`
+          : `#/nodes/${encodeURIComponent(nodeId)}/${encodeURIComponent(tab)}`;
     return {
       appId: "monitor",
       nodeId,
-      ...(tab ? { tab } : {}),
+      tab,
       query,
-      canonicalHash: `#/nodes/${encodeURIComponent(nodeId)}/monitor${qs}`,
+      canonicalHash,
     };
   }
 
