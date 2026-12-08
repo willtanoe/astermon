@@ -418,9 +418,20 @@ export async function runSuite(suiteName, opts, testFn) {
       await page.setViewportSize({ width, height });
       await waitForNamedState(
         `viewport settled at ${width}x${height}`,
-        ([w, h]) => Math.abs(window.innerWidth - w) <= 2 && Math.abs(window.innerHeight - h) <= 2,
+        ([w, h]) => {
+          if (Math.abs(window.innerWidth - w) > 2 || Math.abs(window.innerHeight - h) > 2) {
+            return false;
+          }
+          const ws = document.querySelector(".ops-workspace");
+          if (ws instanceof HTMLElement) {
+            const r = ws.getBoundingClientRect();
+            if (r.width > w + 2 || r.bottom > h + 2) return false;
+          }
+          return true;
+        },
         { containerSelector: "body", arg: [width, height], timeoutMs: 5000 },
       );
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     };
 
     const wheelOverContainer = async (containerSelector, deltaY, optsWheel = {}) => {
