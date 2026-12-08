@@ -10,7 +10,7 @@ access the database should run as the service user so file ownership stays
 consistent:
 
 ```bash
-sudo -u astermon-hub astermon-hub <command>
+sudo -u astermon-hub /usr/local/bin/astermon-hub <command>
 ```
 
 ## Service management
@@ -21,9 +21,9 @@ sudo systemctl start|stop|restart astermon-hub.service
 sudo journalctl -u astermon-hub.service -f          # follow logs (stderr/journald)
 sudo journalctl -u astermon-worker.service -n 100 --no-pager
 
-sudo astermon-hub status                            # version, paths, service, /healthz
-sudo astermon-hub status --json                     # machine-readable
-sudo -u astermon-hub astermon-hub doctor                    # config, permissions, DB, bind, Docker
+sudo /usr/local/bin/astermon-hub status                            # version, paths, service, /healthz
+sudo /usr/local/bin/astermon-hub status --json                     # machine-readable
+sudo -u astermon-hub /usr/local/bin/astermon-hub doctor                    # config, permissions, DB, bind, Docker
 curl -fsS http://127.0.0.1:8720/healthz     # liveness probe ("ok"/"degraded")
 ```
 
@@ -74,7 +74,7 @@ Watch these growth factors:
 with the same systemd sandboxing as `astermon-hub.service`. It executes:
 
 ```bash
-sudo -u astermon-hub astermon-hub backup-db --keep 14
+sudo -u astermon-hub /usr/local/bin/astermon-hub backup-db --keep 14
 ```
 
 What `astermon-hub backup-db` does:
@@ -174,13 +174,13 @@ Procedure:
 
 ```bash
 # 1. Choose and verify the archive
-sudo -u astermon-hub astermon-hub restore --from /var/lib/astermon-hub/backups/astermon-20261110-030000-db-config.tar.gz --dry-run
+sudo -u astermon-hub /usr/local/bin/astermon-hub restore --from /var/lib/astermon-hub/backups/astermon-20261110-030000-db-config.tar.gz --dry-run
 
 # 2. Stop the service (restore refuses to run while it is active)
 sudo systemctl stop astermon-hub.service
 
 # 3. Restore the database
-sudo -u astermon-hub astermon-hub restore --from /var/lib/astermon-hub/backups/astermon-20261110-030000-db-config.tar.gz --yes
+sudo -u astermon-hub /usr/local/bin/astermon-hub restore --from /var/lib/astermon-hub/backups/astermon-20261110-030000-db-config.tar.gz --yes
 
 # 4. Restore configuration/secret material if needed (from the same archive or
 #    your config backup); ensure ownership root:astermon-hub 0640 for astermon-hub.toml and
@@ -188,8 +188,8 @@ sudo -u astermon-hub astermon-hub restore --from /var/lib/astermon-hub/backups/a
 
 # 5. Start and verify
 sudo systemctl start astermon-hub.service
-sudo astermon-hub status
-sudo -u astermon-hub astermon-hub doctor
+sudo /usr/local/bin/astermon-hub status
+sudo -u astermon-hub /usr/local/bin/astermon-hub doctor
 # sign in through the browser and check audit logs / files
 ```
 
@@ -241,7 +241,7 @@ sudo chmod 0700 /srv/astermon/homes/*
 
 # 4. Start and verify.
 sudo systemctl start astermon-hub.service
-sudo -u astermon-hub astermon-hub doctor
+sudo -u astermon-hub /usr/local/bin/astermon-hub doctor
 ```
 
 `--strip-components=2 users/homes` removes the `users/homes/` prefix, so each
@@ -264,7 +264,7 @@ On a fresh host, in this order:
    [Restoring user files from an archive](#restoring-user-files-from-an-archive)
    (never extract `users/` into `/`). Match ownership: `astermon-hub:astermon-hub`; per-user
    homes are `0700`.
-5. `sudo systemctl start astermon-hub.service && sudo -u astermon-hub astermon-hub doctor`.
+5. `sudo systemctl start astermon-hub.service && sudo -u astermon-hub /usr/local/bin/astermon-hub doctor`.
 
 Without `secret.key`, sessions and encrypted app secrets cannot be recovered;
 everything else still works.
@@ -308,9 +308,9 @@ curl -fsSL https://github.com/willtanoe/astermon/releases/latest/download/instal
 ### 2. `astermon-hub update` (CLI)
 
 ```bash
-sudo astermon-hub update --check          # JSON: current, available, updateAvailable, releaseUrl
-sudo astermon-hub update                  # update to the latest release
-sudo astermon-hub update --version 0.1.0  # update/install a specific release
+sudo /usr/local/bin/astermon-hub update --check          # JSON: current, available, updateAvailable, releaseUrl
+sudo /usr/local/bin/astermon-hub update                  # update to the latest release
+sudo /usr/local/bin/astermon-hub update --version 0.1.0  # update/install a specific release
 ```
 
 What `astermon-hub update` does:
@@ -360,10 +360,10 @@ reproducible.
 ### Upgrade checklist
 
 1. Read the release notes and `CHANGELOG.md` section for the target version.
-2. Take a backup: `sudo -u astermon-hub astermon-hub backup --scope db,config --note "pre-upgrade"`.
+2. Take a backup: `sudo -u astermon-hub /usr/local/bin/astermon-hub backup --scope db,config --note "pre-upgrade"`.
 3. Ensure enough free space for the binary (a few tens of MiB) and the backup.
 4. Run the installer or `astermon-hub update`; keep the terminal session open.
-5. Verify: `sudo astermon-hub status`, `sudo -u astermon-hub astermon-hub doctor`, sign in, open a file,
+5. Verify: `sudo /usr/local/bin/astermon-hub status`, `sudo -u astermon-hub /usr/local/bin/astermon-hub doctor`, sign in, open a file,
    check `/healthz` and the service logs (`journalctl -u astermon-hub.service -n 100`).
 
 ## Rollback
@@ -415,7 +415,7 @@ list before swapping the binary.
    ```bash
    sudo install -m 0755 /usr/local/lib/astermon-hub/astermon-<previous-version> /usr/local/bin/astermon-hub
    sudo systemctl start astermon-hub.service
-   sudo astermon-hub status && sudo -u astermon-hub astermon-hub doctor
+   sudo /usr/local/bin/astermon-hub status && sudo -u astermon-hub /usr/local/bin/astermon-hub doctor
    ```
 
 4. **Schema rollback** (the old binary predates a migration): restore the
@@ -424,10 +424,10 @@ list before swapping the binary.
    ```bash
    # Restore the pre-upgrade archive (stop the service first; astermon restore
    # refuses to run while it is active).
-   sudo -u astermon-hub astermon-hub restore --from /var/lib/astermon-hub/backups/<pre-upgrade-backup>.tar.gz --yes
+   sudo -u astermon-hub /usr/local/bin/astermon-hub restore --from /var/lib/astermon-hub/backups/<pre-upgrade-backup>.tar.gz --yes
    sudo install -m 0755 /usr/local/lib/astermon-hub/astermon-<previous-version> /usr/local/bin/astermon-hub
    sudo systemctl start astermon-hub.service
-   sudo astermon-hub status && sudo -u astermon-hub astermon-hub doctor
+   sudo /usr/local/bin/astermon-hub status && sudo -u astermon-hub /usr/local/bin/astermon-hub doctor
    ```
 
 5. Verify: sign in, open a file, check Activity Logs and `/healthz`.
@@ -454,18 +454,18 @@ report.
 ## User and session operations
 
 ```bash
-sudo -u astermon-hub astermon-hub user list
-sudo -u astermon-hub astermon-hub user create-admin <name> --password-stdin [--display-name NAME] [--quota-bytes N]
-sudo -u astermon-hub astermon-hub user reset-password <name> --password-stdin   # revokes that user's sessions
-sudo -u astermon-hub astermon-hub setup-token                                   # one-shot web setup token, 60 min
+sudo -u astermon-hub /usr/local/bin/astermon-hub user list
+sudo -u astermon-hub /usr/local/bin/astermon-hub user create-admin <name> --password-stdin [--display-name NAME] [--quota-bytes N]
+sudo -u astermon-hub /usr/local/bin/astermon-hub user reset-password <name> --password-stdin   # revokes that user's sessions
+sudo -u astermon-hub /usr/local/bin/astermon-hub setup-token                                   # one-shot web setup token, 60 min
 ```
 
 ## App Center on the shell PATH
 
 ```bash
 astermon packages path status        # login shells, sudo and services: what runs the defaults?
-sudo astermon-hub packages path sync     # apply packages_shell_path and packages_system_wide
-sudo astermon-hub packages path links    # re-link /usr/local/bin now (the watcher does this)
+sudo /usr/local/bin/astermon-hub packages path sync     # apply packages_shell_path and packages_system_wide
+sudo /usr/local/bin/astermon-hub packages path links    # re-link /usr/local/bin now (the watcher does this)
 ```
 
 `sync` writes the profile script only when it is Astermon's own (a file someone

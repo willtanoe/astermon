@@ -10,7 +10,7 @@ This guide covers installing, securing, backing up, and upgrading the Astermon h
 | `<ARCH>` | Hub CPU architecture (`x86_64` or `aarch64`) | Output of `uname -m` on the hub host | `x86_64` |
 | `<HUB_URL>` | Public or LAN URL used to reach the hub | Reverse proxy domain or `http://<HUB_IP>:8270` | `https://hub.example.com` |
 | `<HUB_IP>` | IP address of the hub host | Host network interface (`ip -4 addr`) | `192.0.2.10` |
-| `<SETUP_TOKEN>` | Single-use 60-minute first-run setup token | Printed by `sudo -u astermon-hub astermon-hub setup-token` | `astermon_setup_...` |
+| `<SETUP_TOKEN>` | Single-use 60-minute first-run setup token | Printed by `sudo -u astermon-hub /usr/local/bin/astermon-hub setup-token` | `astermon_setup_...` |
 | `<LLM_BASE_URL>` | OpenAI-compatible gateway base URL | Your LLM provider or gateway | `https://api.example.com/v1` |
 | `<LLM_MODEL>` | Model identifier sent by the proxy | Your LLM provider catalog | `deepseek-v4.1-flash` |
 | `<LLM_API_KEY>` | Upstream LLM provider API key | Your LLM provider dashboard (never commit or log) | `sk-example-secret` |
@@ -88,7 +88,7 @@ ok
 Generate a single-use setup token (valid for 60 minutes) without printing any database secrets:
 
 ```bash
-sudo -u astermon-hub astermon-hub setup-token
+sudo -u astermon-hub /usr/local/bin/astermon-hub setup-token
 ```
 
 Example output:
@@ -192,12 +192,23 @@ trusted_proxies = ["127.0.0.1/32", "::1/128"]
 
 ```bash
 sudo systemctl restart astermon-hub.service
-sudo -u astermon-hub astermon-hub doctor
+sudo -u astermon-hub /usr/local/bin/astermon-hub doctor
 ```
 
 ## 9. Upgrade, Backup, Restore, and Uninstall
 
-- **Upgrade:** Re-run `sudo sh install.sh --version <VERSION>` for full hub installs, or replace `/usr/local/bin/astermon-hub` atomically from the verified release binary. Existing `/etc/astermon-hub`, `/var/lib/astermon-hub`, `/etc/astermon-node`, and `/var/lib/astermon-node/identity.json` state are preserved.
+- **Upgrade:** Download `install.sh` and `SHA256SUMS` from the release, verify the checksum, run a dry run, and install:
+
+  ```bash
+  curl -fsSLO https://github.com/willtanoe/astermon/releases/download/v<VERSION>/install.sh
+  curl -fsSLO https://github.com/willtanoe/astermon/releases/download/v<VERSION>/SHA256SUMS
+  grep " install.sh$" SHA256SUMS | sha256sum -c -
+  sh install.sh --version <VERSION> --dry-run
+  sudo sh install.sh --version <VERSION>
+  sudo -u astermon-hub /usr/local/bin/astermon-hub doctor
+  ```
+
+  Existing `/etc/astermon-hub/astermon-hub.toml` (`bind`, `public_url`, `data_dir`), `/var/lib/astermon-hub`, `/etc/astermon-node`, and `/var/lib/astermon-node/identity.json` state are preserved.
   - **Upgrading the local node agent on a running live hub:** `installer/install.sh` is **not** the supported way to upgrade the local node agent on a running live hub. Instead, download `install-node.sh`, `astermon-node-<VERSION>-linux-<ARCH>.tar.gz`, and `SHA256SUMS`, verify with `sha256sum --check --ignore-missing --strict SHA256SUMS`, and run `install-node.sh --upgrade-only` pointing `--install-dir` at the directory used by `astermon-node.service` (typically `/usr/local/bin` or `/opt/astermon-node`):
 
     ```bash
