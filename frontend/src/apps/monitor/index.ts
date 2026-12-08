@@ -808,18 +808,18 @@ class MonitorApp {
       diskCritPct: 90,
       diskWarnMinFreeBytes: 2 * 1024 * 1024 * 1024,
       diskWarnMinTotalBytesForFreeFloor: 20 * 1024 * 1024 * 1024,
-      inodeWarnPct: 85,
-      inodeCritPct: 95,
-      memWarnPct: 80,
-      memCritPct: 92,
+      inodeWarnPct: 80,
+      inodeCritPct: 90,
+      memWarnPct: 85,
+      memCritPct: 95,
       swapUsedWarnPct: 50,
       swapThrashCritBps: 1024 * 1024,
-      cpuWarnPct: 80,
+      cpuWarnPct: 85,
       cpuCritPct: 95,
       loadPerCoreWarn: 1.0,
       loadPerCoreCrit: 2.0,
-      staleSecs: 60,
-      offlineSecs: 180,
+      staleSecs: 45,
+      offlineSecs: 90,
     };
 
     const nodeStatus: "online" | "stale" | "offline" =
@@ -844,6 +844,18 @@ class MonitorApp {
       nodeStatus === "online" && swapPct !== null && swapThrash ? "critical" : undefined;
 
     const worstMount = selectWorstMount(node);
+    const diskFreeFloorWarn =
+      nodeStatus === "online" &&
+      worstMount.usedPercent !== null &&
+      worstMount.usedPercent < t.diskCritPct &&
+      worstMount.mount !== null &&
+      worstMount.mount !== "/boot" &&
+      worstMount.mount !== "/boot/efi" &&
+      worstMount.totalBytes !== null &&
+      worstMount.totalBytes >= t.diskWarnMinTotalBytesForFreeFloor &&
+      worstMount.freeBytes !== null &&
+      worstMount.freeBytes < t.diskWarnMinFreeBytes;
+    const diskStatusOverride: GaugeStatus | undefined = diskFreeFloorWarn ? "warning" : undefined;
     const loadPerCore =
       node.load1 !== null && node.cores !== null && node.cores > 0 ? node.load1 / node.cores : null;
     const loadPct = loadPerCore !== null ? Math.min(100, (loadPerCore / t.loadPerCoreCrit) * 100) : null;
@@ -922,6 +934,7 @@ class MonitorApp {
         warnThreshold: t.diskWarnPct,
         critThreshold: t.diskCritPct,
         nodeStatus,
+        statusOverride: diskStatusOverride,
         reasonCode: worstMount.usedPercent === null ? reasonFor("disk") : null,
         dataAge,
       }),
@@ -1366,6 +1379,7 @@ function selectWorstMount(node: FleetNodeSummary): {
   usedPercent: number | null;
   mount: string | null;
   freeBytes: number | null;
+  totalBytes: number | null;
 } {
   const mounts = node.mounts ?? [];
   if (mounts.length === 0) {
@@ -1373,6 +1387,7 @@ function selectWorstMount(node: FleetNodeSummary): {
       usedPercent: node.maxDiskPercent ?? null,
       mount: node.worstMount ?? null,
       freeBytes: node.worstMountFreeBytes ?? null,
+      totalBytes: null,
     };
   }
   let best = mounts[0]!;
@@ -1397,6 +1412,7 @@ function selectWorstMount(node: FleetNodeSummary): {
     usedPercent: best.usedPercent,
     mount: best.mount,
     freeBytes,
+    totalBytes: best.totalBytes ?? null,
   };
 }
 

@@ -1393,7 +1393,7 @@
 
 .mon-gauge--stale .mon-gauge-arc {
   stroke: var(--text-dim);
-  stroke-dasharray: 4 4;
+  opacity: 0.65;
 }
 
 .mon-gauge--unknown .mon-gauge-arc,

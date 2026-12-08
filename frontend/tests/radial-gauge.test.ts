@@ -14,18 +14,18 @@ const BACKEND_THRESHOLDS: AttentionThresholds = {
   diskCritPct: 90,
   diskWarnMinFreeBytes: 2 * 1024 * 1024 * 1024,
   diskWarnMinTotalBytesForFreeFloor: 20 * 1024 * 1024 * 1024,
-  inodeWarnPct: 85,
-  inodeCritPct: 95,
-  memWarnPct: 80,
-  memCritPct: 92,
+  inodeWarnPct: 80,
+  inodeCritPct: 90,
+  memWarnPct: 85,
+  memCritPct: 95,
   swapUsedWarnPct: 50,
   swapThrashCritBps: 1024 * 1024,
-  cpuWarnPct: 80,
+  cpuWarnPct: 85,
   cpuCritPct: 95,
   loadPerCoreWarn: 1.0,
   loadPerCoreCrit: 2.0,
-  staleSecs: 60,
-  offlineSecs: 180,
+  staleSecs: 45,
+  offlineSecs: 90,
 };
 
 describe("radial-gauge geometry and clamping", () => {
@@ -63,11 +63,11 @@ describe("radial-gauge geometry and clamping", () => {
 describe("radial-gauge status and thresholds", () => {
   it("maps values against backend AttentionThresholds", () => {
     assert.equal(
-      evaluateGaugeStatus(79.9, BACKEND_THRESHOLDS.cpuWarnPct, BACKEND_THRESHOLDS.cpuCritPct, "online"),
+      evaluateGaugeStatus(84.9, BACKEND_THRESHOLDS.cpuWarnPct, BACKEND_THRESHOLDS.cpuCritPct, "online"),
       "ok",
     );
     assert.equal(
-      evaluateGaugeStatus(80, BACKEND_THRESHOLDS.cpuWarnPct, BACKEND_THRESHOLDS.cpuCritPct, "online"),
+      evaluateGaugeStatus(85, BACKEND_THRESHOLDS.cpuWarnPct, BACKEND_THRESHOLDS.cpuCritPct, "online"),
       "warning",
     );
     assert.equal(
@@ -79,7 +79,7 @@ describe("radial-gauge status and thresholds", () => {
       "warning",
     );
     assert.equal(
-      evaluateGaugeStatus(92, BACKEND_THRESHOLDS.memWarnPct, BACKEND_THRESHOLDS.memCritPct, "online"),
+      evaluateGaugeStatus(95, BACKEND_THRESHOLDS.memWarnPct, BACKEND_THRESHOLDS.memCritPct, "online"),
       "critical",
     );
     assert.equal(
