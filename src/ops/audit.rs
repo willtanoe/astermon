@@ -538,11 +538,29 @@ mod tests {
             .await
             .is_err());
 
-        // Appending a row with a forged prev_hash/hash breaks chain verification.
+        // Appending a row with a forged prev_hash breaks chain verification. The
+        // row's own hash is correctly computed over its (wrong) prev_hash, so
+        // only the prev_hash comparison can detect the forgery.
+        let forged_prev = "WRONG_PREV";
+        let forged_hash = compute_audit_hash(
+            forged_prev,
+            123,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            "tool_read",
+            "ok",
+            "bad",
+        );
         sqlx::query(
             "INSERT INTO ops_audit (ts, event_type, status, summary, prev_hash, hash)
-             VALUES (123, 'tool_read', 'ok', 'bad', 'WRONG_PREV', 'WRONG_HASH')",
+             VALUES (123, 'tool_read', 'ok', 'bad', ?1, ?2)",
         )
+        .bind(forged_prev)
+        .bind(forged_hash)
         .execute(&pool)
         .await
         .unwrap();

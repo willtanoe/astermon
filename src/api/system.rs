@@ -885,5 +885,21 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(action.as_deref(), Some("security.settings_update"));
+
+        // The audit detail must never carry the allowlist CIDRs themselves, only
+        // the count of entries, so the audit trail cannot become a copy of the
+        // policy. The connecting client IP is a connection attribute recorded in
+        // its own column, not part of the settings detail.
+        let detail: String = sqlx::query_scalar(
+            "SELECT detail FROM audit_logs WHERE action = 'security.settings_update' ORDER BY id DESC LIMIT 1",
+        )
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(
+            detail,
+            "ipAllowlist=0 loginLockoutThreshold=6 maxSessionsPerUser=2 sessionIdleTimeoutMins=30"
+        );
+        assert!(!detail.contains("10.0.0.5"));
     }
 }

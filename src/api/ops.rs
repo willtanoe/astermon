@@ -1905,7 +1905,7 @@ mod tests {
             must_change_password: false,
         };
 
-        let _response = create_enrollment_token(
+        let response = create_enrollment_token(
             State(state.clone()),
             admin,
             Json(CreateEnrollmentTokenRequest {
@@ -1922,6 +1922,32 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(action.as_deref(), Some("enrollment_token.created"));
+
+        // The enrollment token secret (enr_...) is a bearer credential. It must
+        // never be written to the ops_audit ledger, which is hash-chained and
+        // broadly readable by operators; the audit row carries only the token id
+        // and label.
+        let returned_token = response
+            .0
+            .get("token")
+            .and_then(|t| t.as_str())
+            .unwrap_or_default()
+            .to_string();
+        assert!(
+            returned_token.starts_with("enr_"),
+            "expected raw token in API response, got {returned_token:?}"
+        );
+        let summary: String = sqlx::query_scalar(
+            "SELECT summary FROM ops_audit WHERE event_type = 'enrollment_token.created' ORDER BY seq DESC LIMIT 1",
+        )
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        assert!(!summary.contains(&returned_token));
+        assert!(
+            !summary.contains("enr_"),
+            "audit summary must not contain a token secret: {summary}"
+        );
 
         let _ = std::fs::remove_dir_all(&base);
     }
