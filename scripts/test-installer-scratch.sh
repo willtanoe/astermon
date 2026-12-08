@@ -328,7 +328,11 @@ public_url = "https://hub.example.test"
 data_dir = "/srv/astermon-custom-data"
 EOF
 
-ASTERMON_ALLOW_NONROOT="1" \
+env \
+    PATH="$FAKE_BIN:$PATH" \
+    ASTERMON_TEST_BIN="$FAKE_BIN" \
+    FAKE_STATE="$STATE_DIR" \
+    ASTERMON_ALLOW_NONROOT="1" \
     ASTERMON_RELEASE_BASE_URL="file://$WORK/releases" \
     ASTERMON_NO_START="1" \
     ASTERMON_WITH_LOCAL_NODE="0" \
@@ -340,7 +344,7 @@ ASTERMON_ALLOW_NONROOT="1" \
     ASTERMON_UNIT_DIR="$ROOT_FS/etc/systemd/system" \
     ASTERMON_MAIN_DROPIN_DIR="$ROOT_FS/etc/systemd/system/astermon-hub.service.d" \
     ASTERMON_SYSTEMD_RUN_DIR="$ROOT_FS/run/systemd/system" \
-    sh "$TARGET_INSTALLER" --version 0.11.0 --bind "127.0.0.1:8888" --public-url "https://other.example.test" --data-dir "/tmp/ignored-data" --no-start --without-local-node
+    sh "$TARGET_INSTALLER" --version 0.11.0 --bind "127.0.0.1:8888" --public-url "https://other.example.test" --data-dir "$ROOT_FS/var/lib/astermon-ignored" --no-start --without-local-node
 
 grep -Fxq 'bind = "127.0.0.1:9999"' "$ROOT_FS/etc/astermon-hub/astermon-hub.toml"
 grep -Fxq 'public_url = "https://hub.example.test"' "$ROOT_FS/etc/astermon-hub/astermon-hub.toml"
