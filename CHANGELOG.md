@@ -20,6 +20,33 @@ this file by `scripts/changelog-section.sh`.
 - Static musl builds are **not** planned for 0.1.x (see
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
+## [0.16.0] - 2026-12-08
+
+### Changed
+
+- **UI layout rebuild (`docs/reports/ux/LAYOUT-SPEC.md`, `frontend/src/ui/primitives.ts`, `frontend/src/styles/ops.css`).**
+  Consolidated reusable accessible UI primitives (`pageHeader`, `card`,
+  `statTile`, `sectionBlock`, `segmentedControl`, `tabsControl`, `openDrawer`,
+  `rowActionMenu`, `emptyState`, `noticeBanner`, `statusPill`, `skeletonBlock`)
+  with keyboard navigation, visible `:focus-visible` outlines, and `44 px`
+  mobile touch targets.
+- **Route-derived scope and single refresh policy (`frontend/src/shell/ops-shell.ts`, `frontend/src/core/router.ts`).**
+  Removed the top-bar scope selector in favor of route-derived scope badges,
+  standardized navigation labels (`Overview`, `Fleet`, `Monitor`, `Ops Agent`,
+  `Approvals`, `Audit`, `Hub`, `Settings`), and unified refresh cadence with a
+  visible `Updated Ns ago` indicator.
+- **Rebuilt screens across Overview, Fleet, Node Detail, Hub, Ops Agent, Audit, Approvals, and Settings.**
+  Added `+ Add Node` enrollment drawer and row action menus in Fleet, 6-tab
+  Node Detail (`#/nodes/:id` with `Overview`, `Monitor`, `Services`,
+  `Approvals`, `Activity`, `Settings`), labeled select filters and honest
+  hash-chain status (`verified` / `not verified` / `unavailable`) in Audit,
+  Origin/TLS and control-plane cards in Hub, and an Ops Agent `Guide & Safety Rules`
+  drawer.
+- **Subtle CSS-only motion and multi-viewport verification (`scripts/e2e/layout-a11y.mjs`).**
+  Added 150-200 ms fade/slide transitions, skeleton shimmer, and
+  `prefers-reduced-motion: reduce` support, verified across `390`, `768`,
+  `1024`, and `1440` px in both light and dark themes.
+
 ## [0.15.1] - 2026-12-08
 
 ### Fixed
