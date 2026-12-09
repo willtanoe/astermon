@@ -86,9 +86,13 @@ export async function runOpsAgentSuite() {
     await page.locator(".ops-inline-approval button:has-text('Approve')").click();
     await waitForNamedState(
       "ops agent mutated action completed",
-      () => Array.from(document.querySelectorAll(".ops-bubble--assistant")).some((el) =>
-        (el.textContent || "").includes("Restarted nginx.service"),
-      ),
+      // The mock prefixes this text even on a failed tool call, so require a
+      // successful result: no '"ok":false' and no error string in the bubble.
+      () =>
+        Array.from(document.querySelectorAll(".ops-bubble--assistant")).some((el) => {
+          const t = el.textContent || "";
+          return t.includes("Restarted nginx.service") && !t.includes('"ok":false') && !t.includes("error");
+        }),
       { containerSelector: ".ops-agent-app", timeoutMs: 15000 },
     );
 

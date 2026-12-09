@@ -1,32 +1,27 @@
 // Failing check first (task A.7): the E2E harness must make the node's
 // `systemctl restart nginx.service` deterministic. Today it uses the host's real
-// systemctl, so on a machine without nginx.service the mutated action fails and
-// the ops-agent suite flakes. This test inspects the harness source for the
-// hermetic setup; it fails until the harness provides a fake systemctl on PATH.
+// systemctl, so on a machine without nginx.service the mutated action fails.
+// This test asserts the hermetic setup exists in the harness source.
 import fs from "node:fs";
+import path from "node:path";
 import assert from "node:assert/strict";
 
-const src = fs.readFileSync(
-  "/home/willtanoe/Documents/project/astermon/scripts/e2e/harness.mjs",
-  "utf8",
-);
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+const src = fs.readFileSync(path.join(ROOT, "scripts/e2e/harness.mjs"), "utf8");
 
 // 1. The harness must create a fake systemctl and put it on the node's PATH.
+assert.match(src, /fakeSystemctl/, "harness must create a fake systemctl for the node");
 assert.match(
   src,
-  /fake-bin|fakeSystemctl|systemctl/,
-  "harness must provide a fake systemctl for the node",
-);
-assert.ok(
-  /PATH[^\n]*fake|fake[^\n]*PATH/.test(src),
+  /PATH: `\$\{fakeBinDir\}/,
   "harness must put the fake systemctl on the node's PATH",
 );
 
-// 2. The node policy in the harness must not rely on the host's real units.
-assert.ok(
-  !/sudo_systemctl = false[\s\S]{0,400}allowed_units = \["nginx.service"\]/.test(src) ||
-    /fake/i.test(src),
-  "service_restart nginx.service must be served by a fake, not the host unit",
+// 2. The node's spawn must actually receive that PATH (not just define it).
+assert.match(
+  src,
+  /spawn\(NODE_BIN,[\s\S]*?env: \{[^}]*PATH/,
+  "the node spawn must pass the fake-bin PATH in its env",
 );
 
 console.log("harness is hermetic for systemctl");
