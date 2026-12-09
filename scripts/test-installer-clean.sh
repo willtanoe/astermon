@@ -342,7 +342,7 @@ build_artifacts() {
     detect_version
     log "building release artifacts for version $VERSION"
     command -v cargo >/dev/null 2>&1 || die "cargo not found (install the Rust toolchain pinned in rust-toolchain.toml)"
-    command -v npm >/dev/null 2>&1 || die "npm not found (Node.js >= 22 is required for the frontend build)"
+    command -v npm >/dev/null 2>&1 || die "npm not found (Node.js >= 24 is required for the frontend build)"
 
     if [[ "$SKIP_FRONTEND" -eq 1 ]]; then
         [[ -f "$ROOT/frontend/dist/index.html" ]] ||

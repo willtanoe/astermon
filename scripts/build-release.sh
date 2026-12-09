@@ -14,7 +14,7 @@
 # Usage:
 #   scripts/build-release.sh [--skip-frontend] [--out DIR] [--no-locked]
 #
-# Requirements: Rust (rust-toolchain.toml), Node.js >= 22, npm, sha256sum.
+# Requirements: Rust (rust-toolchain.toml), Node.js >= 24, npm, sha256sum.
 
 set -euo pipefail
 
@@ -116,16 +116,16 @@ if [[ "$SKIP_FRONTEND" -eq 1 ]]; then
     fi
 else
     command -v node >/dev/null 2>&1 || {
-        echo "build-release: node not found; install Node.js >= 22" >&2
+        echo "build-release: node not found; install Node.js >= 24" >&2
         exit 1
     }
     command -v npm >/dev/null 2>&1 || {
-        echo "build-release: npm not found; install Node.js >= 22" >&2
+        echo "build-release: npm not found; install Node.js >= 24" >&2
         exit 1
     }
     node_major=$(node -p 'process.versions.node.split(".")[0]')
-    if ((node_major < 22)); then
-        echo "build-release: Node.js >= 22 required (found $(node --version))" >&2
+    if ((node_major < 24)); then
+        echo "build-release: Node.js >= 24 required (found $(node --version))" >&2
         exit 1
     fi
     echo "build-release: building frontend with Node.js $(node --version) / npm $(npm --version)"

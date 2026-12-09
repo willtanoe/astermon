@@ -401,7 +401,7 @@ host with `/api/system/info`, `astermon-hub status --json` and `df -h`.
 
 ## Build and release pipeline
 
-1. `.github/workflows/ci.yml` builds the frontend once (Node.js 22 + npm),
+1. `.github/workflows/ci.yml` builds the frontend once (Node.js 24 + npm),
    runs `cargo fmt`, strict `cargo clippy -D warnings`, `cargo test`, builds
    release binaries for both architectures on native runners (x86_64 on Ubuntu
    22.04, aarch64 on `ubuntu-24.04-arm`), lints the shell scripts and checks

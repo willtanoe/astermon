@@ -18,7 +18,7 @@ Prerequisites:
 * Rust via [rustup](https://rustup.rs/): the toolchain is pinned in
   [`rust-toolchain.toml`](rust-toolchain.toml) and installed automatically by
   `rustup` when you enter the directory;
-* Node.js **>= 22** and npm **>= 10** — only to build the frontend;
+* Node.js **>= 24** and npm **>= 10** — only to build the frontend;
 * `sqlite3` CLI (optional, useful for inspecting dev databases).
 
 ```bash
