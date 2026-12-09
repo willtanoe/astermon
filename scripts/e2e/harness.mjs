@@ -137,6 +137,18 @@ export async function runSuite(suiteName, opts, testFn) {
   const nodeStateDir = path.join(tmp, "node-state");
   const policyPath = path.join(tmp, "policy.toml");
   const mockOcPath = path.join(tmp, "mock-opencode");
+  // Hermetic systemctl: the node's service_restart runs the real systemctl
+  // against the host, so on a machine without nginx.service the mutated action
+  // fails and the ops-agent suite flakes. A fake systemctl on the node's PATH
+  // makes the restart deterministic and independent of the host unit set.
+  const fakeBinDir = path.join(tmp, "fake-bin");
+  fs.mkdirSync(fakeBinDir, { recursive: true });
+  const fakeSystemctl = path.join(fakeBinDir, "systemctl");
+  fs.writeFileSync(
+    fakeSystemctl,
+    ["#!/usr/bin/env bash", "# Deterministic no-op systemctl for E2E.", "exit 0", ""].join("\n"),
+    { mode: 0o755 },
+  );
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(nodeStateDir, { recursive: true });
 
@@ -311,6 +323,7 @@ export async function runSuite(suiteName, opts, testFn) {
       });
       nodeProc = spawn(NODE_BIN, ["run", "--state-dir", nodeStateDir, "--policy", policyPath], {
         stdio: ["ignore", "pipe", "pipe"],
+        env: { ...process.env, PATH: `${fakeBinDir}:${process.env.PATH ?? ""}` },
       });
 
       const deadline = Date.now() + 10000;

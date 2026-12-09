@@ -115,6 +115,13 @@ export async function seedDemoHub(opts = {}) {
     } catch {
       /* ignore */
     }
+    // The enrollment token file is a bearer credential; unlink it even when the
+    // caller owns tmpRoot and we do not remove the whole directory.
+    try {
+      fs.rmSync(path.join(tmp, "enr.tok"), { force: true });
+    } catch {
+      /* ignore */
+    }
     if (!tmpRoot) fs.rmSync(tmp, { recursive: true, force: true });
   };
 
@@ -201,6 +208,11 @@ export async function seedDemoHub(opts = {}) {
           "]",
           "allowed_units = []",
           "status_services = []",
+          "# config_read is in allowed_tools above, so it needs at least one",
+          "# allowed root or it always denies. Point it at the node's own state",
+          "# dir so the seed can exercise the redaction path without reading",
+          "# host configuration.",
+          `allowed_config_paths = ["${nodeStateDir.replaceAll("\\", "/")}"]`,
           "",
         ].join("\n"),
         { mode: 0o600 },
