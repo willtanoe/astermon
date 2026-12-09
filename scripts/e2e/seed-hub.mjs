@@ -322,9 +322,6 @@ for i, (etype, status, summary) in enumerate(${JSON.stringify(auditRows)}):
     prev = h
 
 db.commit()
-void_extra = None
-if sys.argv[2:]:
-    pass
 `;
   execFileSync("python3", ["-", dbPath], { input: py, stdio: ["pipe", "inherit", "inherit"] });
   void liveNodeId;
