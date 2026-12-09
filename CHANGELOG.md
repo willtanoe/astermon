@@ -86,8 +86,9 @@ this file by `scripts/changelog-section.sh`.
 - **Node 24 is the CI and toolchain Node.**
   All `setup-node` pins in `ci.yml`, `screenshots.yml` and `release.yml` moved
   from 22 to 24, with `.nvmrc` (24) and `engines.node >= 24`. `release.yml`
-  cannot be exercised before a tag, so its pin is verified only by workflow-pin
-  lint.
+  cannot be exercised before a tag, so its Node 24 pin is NOT VERIFIED by a live
+  run. `scripts/check-workflow-pins.py` verifies action SHA pins and
+  permissions, not Node versions, so it does not cover this either.
 - **UI shell, Monitor, Fleet, Overview, Hub, Audit and Settings rebuilt.**
   Drawer is single-column at narrow widths with Esc close, focus restore and
   auto-close on route change; tables scroll inside their wrap with ellipsis;

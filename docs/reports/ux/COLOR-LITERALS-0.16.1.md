@@ -21,7 +21,21 @@ with `file:line`, classified as:
 
 The CI ratchet `scripts/check-colour-ratchet.mjs` fails the build if the
 component count rises above 524 (recorded at HEAD `d936d30` plus the
-0.16.1 fixes). It never blocks a reduction.
+0.16.1 fixes). It never blocks a reduction. The baseline is 524 and stays 524
+in this release.
+
+## What "no parity break" does and does not mean
+
+The statement that no functional literal breaks light/dark parity rests on the
+visual-sanity gate ALONE: it renders each route in light and dark at four
+widths and flags contrast or theme-parity findings. It records 0 findings on
+the 0.16.1 build.
+
+It does NOT cover interaction states. Hover, focus, active, error, warning,
+disabled and selected states are not part of the static gate, so a literal that
+only appears in one of those states could still differ between themes without
+being caught here. Those states need a separate audit before this debt can be
+called fully mapped.
 
 ## Per file
 
