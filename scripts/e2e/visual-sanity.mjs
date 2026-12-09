@@ -49,6 +49,7 @@ function routeList(liveNodeId) {
     { id: "node-monitor", hash: `#/nodes/${node}/monitor` },
     { id: "node-services", hash: `#/nodes/${node}/services` },
     { id: "node-activity", hash: `#/nodes/${node}/activity` },
+    { id: "node-approvals", hash: `#/nodes/${node}/approvals` },
     { id: "node-settings", hash: `#/nodes/${node}/settings` },
     { id: "agent", hash: "#/agent" },
     { id: "approvals", hash: "#/approvals" },
@@ -59,6 +60,7 @@ function routeList(liveNodeId) {
     { id: "settings-users", hash: "#/settings/users" },
     { id: "settings-alerts", hash: "#/settings/alerts" },
     { id: "settings-security", hash: "#/settings/security" },
+    { id: "settings-logs", hash: "#/settings/logs" },
     { id: "settings-settings", hash: "#/settings/settings" },
   ];
 }
