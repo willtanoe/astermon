@@ -404,6 +404,10 @@ async fn stage_a_full_wss_dispatch_approval_revoke_and_audit_e2e() {
     .unwrap();
     assert_eq!(st, 200);
     assert_eq!(verify_bad["valid"], false);
-    // Four rows precede this one: token creation, tool run, approval, revoke.
+    // Four valid rows precede the forged one (token creation, tool run,
+    // approval, revoke). The forged row reports seq 5, not 4, because seq is
+    // INTEGER PRIMARY KEY AUTOINCREMENT and a sequence consumed by an earlier
+    // rolled-back insert is never reused, leaving a gap. The forged row takes
+    // the next value after that gap.
     assert_eq!(verify_bad["firstBrokenSeq"], 5);
 }
