@@ -134,7 +134,7 @@ export function isTerminalRunStatus(status: string): boolean {
 }
 
 export function shortHash(hash: string | null | undefined, len = 12): string {
-  if (!hash) return "—";
+  if (!hash) return "-";
   return hash.length > len ? `${hash.slice(0, len)}…` : hash;
 }
 

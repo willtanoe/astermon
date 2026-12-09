@@ -704,7 +704,7 @@ class MonitorApp {
         "div",
         { class: "mon-section-intro" },
         h("div", { class: "mon-section-title" }, "Host resources"),
-        h("div", { class: "small muted" }, "System-wide totals sampled from the host — not per-process values. Container usage is listed separately below."),
+        h("div", { class: "small muted" }, "System-wide totals sampled from the host - not per-process values. Container usage is listed separately below."),
       ),
     );
     const grid = h("div", { class: "stat-grid mon-stat-grid" });
@@ -723,7 +723,7 @@ class MonitorApp {
   }
 
   private createCard(icon: string, label: string, hint: string): MetricCard {
-    const value = h("div", { class: "stat-value" }, "—");
+    const value = h("div", { class: "stat-value" }, "-");
     const sub = h("div", { class: "stat-sub" }, hint);
     const spark = h("div", { class: "mon-spark" });
     const bar = h("div", { class: "progress mon-card-bar" });
@@ -1597,7 +1597,7 @@ class MonitorApp {
     this.updateCard(this.cardCpu, formatPercent(cpu, 1), `${host.cpuCores} core(s) · 1m load ${formatLoad(host.loadAvg, 0, 1)}`, pushSeries(this.series.cpu, cpu));
     if (this.cardLoad) {
       const load = host.loadAvg ?? [];
-      this.cardLoad.value.textContent = load[0] !== undefined && Number.isFinite(load[0]) ? load[0].toFixed(2) : "—";
+      this.cardLoad.value.textContent = load[0] !== undefined && Number.isFinite(load[0]) ? load[0].toFixed(2) : "-";
       this.cardLoad.sub.textContent = `5 min ${formatLoad(load, 1, 2)} · 15 min ${formatLoad(load, 2, 3)}`;
     }
     if (this.cardUptime) {
@@ -1615,7 +1615,7 @@ class MonitorApp {
     const swapPercent = host.swapTotal > 0 ? clampPercent((host.swapUsed / host.swapTotal) * 100) : 0;
     this.updateCard(
       this.cardSwap,
-      host.swapTotal > 0 ? formatPercent(swapPercent, 1) : "—",
+      host.swapTotal > 0 ? formatPercent(swapPercent, 1) : "-",
       host.swapTotal > 0 ? `${formatBytes(host.swapUsed)} of ${formatBytes(host.swapTotal)}` : "No swap configured",
       pushSeries(this.series.swap, swapPercent),
       host.swapTotal > 0 ? swapPercent / 100 : 0,
@@ -1691,7 +1691,7 @@ class MonitorApp {
           "tr",
           {},
           h("td", { class: "mono" }, disk.mount),
-          h("td", { class: "mon-col-fs mono small muted" }, disk.filesystem ?? "—"),
+          h("td", { class: "mon-col-fs mono small muted" }, disk.filesystem ?? "-"),
           h("td", { class: "num" }, formatBytes(used)),
           h("td", { class: "num" }, formatBytes(total)),
           h("td", { class: "num" }, formatBytes(Math.max(0, total - used))),
@@ -1748,10 +1748,10 @@ function clampPercent(value: number | undefined | null): number {
 }
 
 function formatLoad(load: number[] | undefined, from = 0, to = 3): string {
-  if (!load || load.length === 0) return "—";
+  if (!load || load.length === 0) return "-";
   return load
     .slice(from, to)
-    .map((value) => (Number.isFinite(value) ? value.toFixed(2) : "—"))
+    .map((value) => (Number.isFinite(value) ? value.toFixed(2) : "-"))
     .join(" · ");
 }
 

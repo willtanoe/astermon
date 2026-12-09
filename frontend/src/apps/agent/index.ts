@@ -216,7 +216,7 @@ export class OpsAgentView {
     );
     refreshBtn.addEventListener("click", () => void this.loadInitial());
 
-    this.usagePill = h("span", { class: "ops-pill ops-usage-meter" }, "Today: —");
+    this.usagePill = h("span", { class: "ops-pill ops-usage-meter" }, "Today: -");
 
     header.append(
       h("label", { class: "ops-field-label", title: "Choose which enrolled nodes this conversation can inspect." }, "Target nodes:"),
@@ -1265,7 +1265,7 @@ export class OpsAgentView {
         { class: "ops-msg-footer" },
         h("span", { class: `ops-pill ops-pill--${run.status}` }, run.status),
         h("span", { class: "ops-footer-sep" }, "·"),
-        h("span", {}, run.model || "—"),
+        h("span", {}, run.model || "-"),
         h("span", { class: "ops-footer-sep" }, "·"),
         h("span", {}, `${totalTok.toLocaleString()} tok`),
         h("span", { class: "ops-footer-sep" }, "·"),

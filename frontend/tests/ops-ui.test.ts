@@ -16,7 +16,7 @@ import type { ApiClient } from "../src/core/api";
 import type { Permissions } from "../src/core/types";
 
 test("Ops UI formatting helpers handle hashes, countdowns, args, and terminal states", () => {
-  assert.equal(shortHash(null), "—");
+  assert.equal(shortHash(null), "-");
   assert.equal(shortHash("abcdef1234567890", 8), "abcdef12…");
   assert.equal(formatCountdown(10_000, 10_000), "Expired");
   assert.equal(formatCountdown(130_000, 10_000), "2m 0s");
