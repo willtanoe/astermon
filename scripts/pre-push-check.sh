@@ -39,16 +39,23 @@ scripts/generate-third-party-licenses.sh --check
 
 echo "[5/12] Docs link, anchor, and markdown check"
 python3 scripts/check-docs-links.py
-if command -v markdownlint-cli2 >/dev/null 2>&1; then
-  md_out=$(markdownlint-cli2 2>&1)
-  echo "$md_out"
-  if echo "$md_out" | grep -q "Linting: 0 files"; then
-    echo "ERROR: markdownlint-cli2 linted 0 files" >&2
-    exit 1
-  fi
+# Same tool and config as CI: always run via npx so a missing global binary
+# cannot silently skip the lint. .markdownlint-cli2.jsonc is the shared config.
+md_out=$(npx --yes markdownlint-cli2 2>&1)
+echo "$md_out"
+if echo "$md_out" | grep -q "Linting: 0 files"; then
+  echo "ERROR: markdownlint-cli2 linted 0 files" >&2
+  exit 1
+fi
+if echo "$md_out" | grep -qE "^Summary: [1-9][0-9]* issues?"; then
+  echo "ERROR: markdownlint-cli2 reported issues" >&2
+  exit 1
 fi
 
 echo "[5/11] Frontend tests and build"
+# Same ratchet step as CI (Frontend build job): fail if component colour
+# literals outside tokens.css increased.
+node scripts/check-colour-ratchet.mjs
 npm --prefix frontend test
 npm --prefix frontend run build
 

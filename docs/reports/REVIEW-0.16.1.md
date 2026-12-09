@@ -92,6 +92,49 @@ None.
 - **Anti-slop.** No emoji or em dashes in the diff. No external runtime assets.
   New comments explain intent rather than narrate.
 
+## Release-agent verification of the reviewer's findings
+
+The reviewer's findings were re-checked against the code before being carried
+into this file. The HIGH is confirmed; two LOW claims were rejected.
+
+| Reviewer claim | Severity | Verified? |
+| :--- | ---: | :--- |
+| `classify-literals.mjs` hardcodes a local ROOT path, breaking the CI ratchet step | HIGH | **Confirmed, already fixed** by `a293238` (derives ROOT from `import.meta.url`). CI `48131661983` green. |
+| `BASELINE = 524` recorded at `d936d30` may be stale after later commits | MEDIUM | **Partly.** The comment in `check-colour-ratchet.mjs:20` overstates the anchor. Re-running the classifier at `a293238` still yields 524, so the number is correct; only the comment is imprecise. |
+| `ops_stage_a_e2e.rs` assertion shift is justified by the new audit row | MEDIUM | Confirmed. |
+| `seed-hub.mjs --policy` fix is correct but papers over a CLI-default asymmetry (`main.rs:41` hardcodes `/etc`) | MEDIUM | Confirmed. Fixture fix is right; the asymmetry is a later item. |
+| AUDIT P2 claims a "global" `line-height: 1.4` that is not actually global | LOW | **Confirmed.** The rule is per-selector (`controls.css`, `base.css`), not a `body`-level global. The AUDIT Fix column overstates coverage. |
+| AUDIT P3 `align-items: stretch` coverage overstated | LOW | Not re-verified in detail; noted as a wording nit only. |
+| Dead scaffolding in `seed-hub.mjs` (`void_extra = None; if sys.argv[2:]: pass`) | LOW | **Confirmed** at `seed-hub.mjs:313-314`. Cosmetic. |
+| Double blank line in `ci.yml` | LOW | **Rejected.** No consecutive blank lines exist in `ci.yml`. |
+| Swapped `event_type`/`status` slots in the forged-row test | LOW | **Rejected.** The forged row's column order (`'tool_read', 'ok'`) matches the surrounding real rows; there is no swap. |
+
+Net: the only release-relevant finding (HIGH, the hardcoded path) is fixed. The
+remaining confirmed items are documentation wording (AUDIT P2) and cosmetic
+dead code, none of which gate 0.16.1.
+
+## Release-agent verification, second reviewer pass
+
+A second independent pass returned additional findings. Re-checked against the
+code before recording:
+
+| Claim | Reviewer severity | Verified? |
+| :--- | ---: | :--- |
+| Seed policy omits `allowed_config_paths`, so seeded `config_read` is always denied (`policy.rs:273-282` returns false on an empty list) | HIGH | **Real, but not a regression.** `policy.rs:274` confirms an empty `allowed_config_paths` denies every config read. However no seeded route exercises `config_read`, so it does not affect any test result. Correctness nit in the fixture. |
+| `seed-hub.mjs` may leave `enr.tok` on disk when the caller supplies `tmpRoot` | HIGH | **Real but lower severity.** `seed-hub.mjs:118` only cleans `tmp` when `tmpRoot` was NOT supplied; both current callers (`visual-sanity.mjs:425`, `capture-ui-matrix.mjs:89`) omit `tmpRoot`, so cleanup runs. Latent, not active. |
+| Inline seed policy duplicates `deploy/policy.toml.example` with no shared source of truth | HIGH | **Confirmed** as a maintainability debt. Not a correctness bug. |
+| Node 22 remnants contradict the Node 24 move (`build-release.sh`, `test-installer-clean.sh`, `CONTRIBUTING.md`, `ARCHITECTURE.md`) | MEDIUM | **Confirmed.** These are `>= 22` minimum-version checks and prose, not pins. The frontend still builds on Node 24 (CI green). Documentation/script minimum is now stale and should say `>= 24`. |
+| AUDIT rows A1, O1, S3, O3, A2 selectors present at cited values | MEDIUM | Confirmed (independently spot-checked). |
+| Tap-target gate runs at 390 px only, narrower than the report's general wording | MEDIUM | Confirmed. 44 px tap targets are gated at the mobile viewport only. |
+| `fleet-first.test.ts` cannot distinguish an absent metric from the literal `"Not reported"` | MEDIUM | Confirmed. Test-integrity nit, not a weakening. |
+| `checkedRows`/`firstBrokenSeq` mutually inconsistent | HIGH | **Rejected.** Independently disproven earlier: `checkedRows=3` counts 3 valid rows; the forged insert is seq 5 after revoke adds a 4th. Old values fail, new pass. |
+
+Net after both passes: no open HIGH blocks the release. The hardcoded-path HIGH
+is fixed by `a293238`. The confirmed findings are fixture-correctness nits
+(`allowed_config_paths`, `enr.tok` latent leak, policy duplication), stale
+`>= 22` doc/script minimums, and test-integrity nits - all recorded as follow-up
+items, none changing a released behavior.
+
 ## Questions for the author
 
 1. Should `scripts/test-hygiene-check.sh` grow explicit audit-test coverage
