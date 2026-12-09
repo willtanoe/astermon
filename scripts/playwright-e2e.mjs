@@ -5,6 +5,7 @@
 import { runApprovalsSuite } from "./e2e/approvals.mjs";
 import { runAuditSuite } from "./e2e/audit.mjs";
 import { runControlPanelUpdatesSuite } from "./e2e/control-panel-updates.mjs";
+import { runDrawerSuite } from "./e2e/drawer.mjs";
 import { runFleetSuite } from "./e2e/fleet.mjs";
 import { runLayoutA11ySuite } from "./e2e/layout-a11y.mjs";
 import { runMonitorSuite } from "./e2e/monitor.mjs";
@@ -23,6 +24,7 @@ const SUITES = [
   ["scope", runScopeSuite],
   ["control-panel-updates", runControlPanelUpdatesSuite],
   ["settings-security", runSettingsSecuritySuite],
+  ["drawer", runDrawerSuite],
   ["layout-a11y", runLayoutA11ySuite],
 ];
 

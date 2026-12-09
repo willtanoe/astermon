@@ -294,10 +294,43 @@ export function openDrawer(opts: {
     panel,
   );
 
+  function focusable(): HTMLElement[] {
+    return Array.from(
+      panel.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => el.offsetParent !== null || el === closeBtn);
+  }
+
   function onKeyDown(e: KeyboardEvent): void {
     if (e.key === "Escape") {
       e.preventDefault();
       close();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    // Focus trap: Tab and Shift+Tab cycle within the drawer so focus never
+    // escapes to the page behind the modal.
+    const items = focusable();
+    if (items.length === 0) {
+      e.preventDefault();
+      closeBtn.focus();
+      return;
+    }
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!first || !last) {
+      e.preventDefault();
+      closeBtn.focus();
+      return;
+    }
+    const active = document.activeElement as HTMLElement | null;
+    if (e.shiftKey && (active === first || !panel.contains(active))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (active === last || !panel.contains(active))) {
+      e.preventDefault();
+      first.focus();
     }
   }
   function close(): void {
