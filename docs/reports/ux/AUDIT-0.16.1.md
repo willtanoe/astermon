@@ -77,7 +77,7 @@ numbered rule in `antislop.md` (`R-XX`).
 | # | Route, viewport, theme | Category | Severity | Anti-slop | Fix |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | A1 | status badges, both themes | accessibility: contrast under 4.5:1 | high | R-25, R-34 | New per-theme foreground tokens `--ok-fg`, `--warning-fg`, `--danger-fg` (light `#1c7a42`, `#7a5300`, `#b02f2f`; dark `#5cd692`, `#f0c46a`, `#f08a8a`). All badge pairs reach at least 4.5:1. |
-| A2 | touch controls, 390 px | accessibility: touch target under 44 px | high | R-03 | Interactive controls get 44 px min height and width at the 390 px mobile viewport; sort buttons, chips, segment and input actions included. The gate checks exactly `viewportWidth <= 390` (`scripts/e2e/visual-sanity.mjs:343`); 768 px and wider are not gated for tap target. |
+| A2 | touch controls, 390 px | accessibility: touch target under 44 px | high | R-03 | Interactive controls get 44 px min height and width at the 390 px mobile viewport; sort buttons, chips, segment and input actions included. The gate checks exactly `viewportWidth <= 390` (`scripts/e2e/visual-sanity.mjs:345`); 768 px and wider are not gated for tap target. |
 | A3 | theme parity, boot splash | theme: accessible-name drift between light and dark | medium | R-34 | The parity snapshot normalises digits (`<n>`) so live telemetry does not look like a name change; the boot splash is excluded from the modal-scoped audit. |
 
 ### Theme parity

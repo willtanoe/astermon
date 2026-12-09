@@ -8,7 +8,7 @@ summarizes the reviewer's findings and their disposition. It does not replace
 the verdict.
 
 - **Reviewed range:** the reviewer saw `16ea34a`. It now extends to HEAD
-  `5b0ca53`, which adds `a293238` (classify-literals path fix), `b273811`
+  `226ea12`, which adds `a293238` (classify-literals path fix), `b273811`
   (changelog), `925f5f8` (pre-push parity), and the section A-E fixes.
 - **Reviewer:** fresh-context subagent, read-only astermon clone at
   `/tmp/antislop-ref`. The independent anti-slop reference is the real

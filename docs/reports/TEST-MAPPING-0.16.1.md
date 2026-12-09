@@ -8,7 +8,7 @@ change has no automated coverage.
 
 | Gate / suite | Covers | Result on this machine |
 | :--- | :--- | :--- |
-| `scripts/e2e/visual-sanity.mjs` (new, 629 lines) | 152 route x viewport x theme combinations (19 routes x 4 viewports x 2 themes). Checks spacing, proportion, responsive overflow, overlap, accessibility (contrast >= 4.5:1, 44 px mobile tap targets), and theme parity. | 0 findings, exit 0. |
+| `scripts/e2e/visual-sanity.mjs` (new, 629 lines) | 168 route x viewport x theme combinations (21 routes x 4 viewports x 2 themes). Checks spacing, proportion, responsive overflow, overlap, accessibility (contrast >= 4.5:1, 44 px mobile tap targets), and theme parity. | 0 findings, exit 0. |
 | `scripts/e2e/settings-security.mjs` (new) | Settings > Security save works repeatedly in one tab; a stale CSRF token (hub restart) is refreshed and retried instead of surfacing a hard error. | PASS in all 10 E2E loop runs. |
 | `scripts/lint-tokens.mjs` + `scripts/classify-literals.mjs` + `scripts/check-colour-ratchet.mjs` (new) | Counts colour literals outside `tokens.css`; classifies token definitions (129) vs component literals (524); fails CI if the component count rises above 524. | Ratchet at baseline, exit 0. |
 
