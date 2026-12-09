@@ -39,9 +39,10 @@ scripts/generate-third-party-licenses.sh --check
 
 echo "[5/12] Docs link, anchor, and markdown check"
 python3 scripts/check-docs-links.py
-# Same tool and config as CI: always run via npx so a missing global binary
-# cannot silently skip the lint. .markdownlint-cli2.jsonc is the shared config.
-md_out=$(npx --yes markdownlint-cli2 2>&1)
+# Same tool, version and config as CI: always run via npx so a missing global
+# binary cannot silently skip the lint. .markdownlint-cli2.jsonc is the shared
+# config; the version is pinned so a new npx release cannot change the gate.
+md_out=$(npx --yes markdownlint-cli2@0.24.2 2>&1)
 echo "$md_out"
 if echo "$md_out" | grep -q "Linting: 0 files"; then
   echo "ERROR: markdownlint-cli2 linted 0 files" >&2
