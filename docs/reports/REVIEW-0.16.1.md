@@ -57,3 +57,21 @@ review, and the "four rows precede this one" comment (H2).
   trap, now fixed.
 - Extended visual-sanity gate (168 combinations incl. `node-approvals`,
   `settings-logs`): VISUAL SANITY PASSED, 0 findings.
+
+## Extended-range reviewer (16ea34a..226ea12), reconciled
+
+Verbatim verdict saved at
+`/home/willtanoe/Documents/project/autopilot/evidence/REVIEW-EXTENDED-verdict.txt`.
+It re-ran frontend 82/82, full Playwright E2E 11/11, the ratchet, and a live
+drawer probe.
+
+| Claim | Severity | Disposition |
+| :--- | ---: | :--- |
+| Drawer focus trap correct; residual pointer-focus escape and no `inert`/`aria-hidden` on background | LOW | CONFIRMED. Keyboard trap is the requirement; pointer and inert are follow-ups. |
+| Hermetic systemctl is an unconditional no-op and the ops-agent assertion matches text the mock emits even on failure | MEDIUM | CONFIRMED and FIXED. The assertion now requires the bubble to omit `"ok":false` and `error`; 3/3 runs pass. |
+| `harness-hermetic.test.mjs` is a weak source grep with a hardcoded path | LOW | CONFIRMED and FIXED. Derives ROOT from `import.meta.url` and asserts the PATH is actually passed to the node spawn. |
+| Seed `allowed_config_paths` cannot enable config_read because the validator admits only /etc paths | MEDIUM | CONFIRMED. `crates/astermon-proto/src/envelope.rs` ALLOWED_PREFIXES is /etc-only. Set to `[]` with an honest comment. |
+| `allowed_units = []` means the demo node cannot exercise mutating tools | LOW | CONFIRMED. Intentional fail-closed default for the demo; the harness policy (not the seed) has nginx.service. |
+| Hardcoded developer paths in `harness-hermetic.test.mjs` and `REVIEW-0.16.1.md` | LOW | FIXED for the test; the evidence path in this file is deliberate. |
+| Stale numbers: TEST-MAPPING 152, AUDIT visual-sanity.mjs:343, REVIEW HEAD 5b0ca53 | LOW | FIXED: 168, :345, 226ea12. |
+| "30/30 ops-agent runs pass" plausible but NOT VERIFIED (logs lack timestamps) | - | Accepted as NOT VERIFIED. The logs are in evidence/opsagent-hermetic/. |
