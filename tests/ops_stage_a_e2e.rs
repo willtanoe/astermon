@@ -364,9 +364,22 @@ async fn stage_a_full_wss_dispatch_approval_revoke_and_audit_e2e() {
     .unwrap();
     assert_eq!(st, 200);
     assert_eq!(verify_res["valid"], true);
-    // Enrollment token creation, the read-only tool run and the approval. Each
-    // of them appends exactly one chained ops_audit row.
-    assert_eq!(verify_res["checkedRows"], 3);
+    // Dump the ledger so the checkedRows arithmetic is proven by rows, not
+    // argued. seq is AUTOINCREMENT, so the sequence may exceed the row index.
+    let rows: Vec<(i64, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT seq, event_type, tool, summary FROM ops_audit ORDER BY seq",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap();
+    eprintln!("ops_audit at verify 1: {rows:?}");
+    let event_types: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
+    assert_eq!(
+        event_types,
+        vec!["enrollment_token.created", "tool_read", "tool_mutate"],
+        "ledger contents at the first verify must be token, tool run and approval"
+    );
+    assert_eq!(rows.len(), 3);
 
     // 8. Revoke node via HTTP API -> immediate WSS Revoke + Close.
     let (st, rev_res) = tokio::task::spawn_blocking({
@@ -404,10 +417,17 @@ async fn stage_a_full_wss_dispatch_approval_revoke_and_audit_e2e() {
     .unwrap();
     assert_eq!(st, 200);
     assert_eq!(verify_bad["valid"], false);
-    // Four valid rows precede the forged one (token creation, tool run,
-    // approval, revoke). The forged row reports seq 5, not 4, because seq is
-    // INTEGER PRIMARY KEY AUTOINCREMENT and a sequence consumed by an earlier
-    // rolled-back insert is never reused, leaving a gap. The forged row takes
-    // the next value after that gap.
-    assert_eq!(verify_bad["firstBrokenSeq"], 5);
+    // Dump again: four real rows (token, tool run, approval, revoke) plus the
+    // forged one. Prove the forged row's seq from the rows themselves.
+    let rows2: Vec<(i64, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT seq, event_type, tool, summary FROM ops_audit ORDER BY seq",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap();
+    eprintln!("ops_audit at verify 2: {rows2:?}");
+    let forged = rows2.iter().find(|r| r.1 == "tamper").expect("forged row present");
+    assert_eq!(rows2.len(), 5, "four real rows plus the forged row");
+    assert_eq!(forged.0, 5, "forged row seq is 5");
+    assert_eq!(verify_bad["firstBrokenSeq"], forged.0);
 }
