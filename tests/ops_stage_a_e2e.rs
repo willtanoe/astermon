@@ -364,8 +364,9 @@ async fn stage_a_full_wss_dispatch_approval_revoke_and_audit_e2e() {
     .unwrap();
     assert_eq!(st, 200);
     assert_eq!(verify_res["valid"], true);
-    // Dump the ledger so the checkedRows arithmetic is proven by rows, not
-    // argued. seq is AUTOINCREMENT, so the sequence may exceed the row index.
+    // The endpoint's own count: three chained rows at this point.
+    assert_eq!(verify_res["checkedRows"], 3);
+    // Dump the ledger so the count is proven by rows, not argued.
     let rows: Vec<(i64, String, Option<String>, String)> =
         sqlx::query_as("SELECT seq, event_type, tool, summary FROM ops_audit ORDER BY seq")
             .fetch_all(&state.db)
@@ -379,6 +380,8 @@ async fn stage_a_full_wss_dispatch_approval_revoke_and_audit_e2e() {
         "ledger contents at the first verify must be token, tool run and approval"
     );
     assert_eq!(rows.len(), 3);
+    // seq is dense here: the rows are exactly seq 1, 2, 3.
+    assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), vec![1, 2, 3]);
 
     // 8. Revoke node via HTTP API -> immediate WSS Revoke + Close.
     let (st, rev_res) = tokio::task::spawn_blocking({
@@ -430,5 +433,9 @@ async fn stage_a_full_wss_dispatch_approval_revoke_and_audit_e2e() {
         .expect("forged row present");
     assert_eq!(rows2.len(), 5, "four real rows plus the forged row");
     assert_eq!(forged.0, 5, "forged row seq is 5");
-    assert_eq!(verify_bad["firstBrokenSeq"], forged.0);
+    // checked starts at 0 (src/ops/audit.rs:331) and increments after each good
+    // row (:384). The forged row at seq 5 fails the prev_hash check first
+    // (:351), returning checked_rows as the 4 rows before it.
+    assert_eq!(verify_bad["checkedRows"], 4);
+    assert_eq!(verify_bad["firstBrokenSeq"], 5);
 }
