@@ -366,12 +366,11 @@ async fn stage_a_full_wss_dispatch_approval_revoke_and_audit_e2e() {
     assert_eq!(verify_res["valid"], true);
     // Dump the ledger so the checkedRows arithmetic is proven by rows, not
     // argued. seq is AUTOINCREMENT, so the sequence may exceed the row index.
-    let rows: Vec<(i64, String, Option<String>, String)> = sqlx::query_as(
-        "SELECT seq, event_type, tool, summary FROM ops_audit ORDER BY seq",
-    )
-    .fetch_all(&state.db)
-    .await
-    .unwrap();
+    let rows: Vec<(i64, String, Option<String>, String)> =
+        sqlx::query_as("SELECT seq, event_type, tool, summary FROM ops_audit ORDER BY seq")
+            .fetch_all(&state.db)
+            .await
+            .unwrap();
     eprintln!("ops_audit at verify 1: {rows:?}");
     let event_types: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
     assert_eq!(
@@ -419,14 +418,16 @@ async fn stage_a_full_wss_dispatch_approval_revoke_and_audit_e2e() {
     assert_eq!(verify_bad["valid"], false);
     // Dump again: four real rows (token, tool run, approval, revoke) plus the
     // forged one. Prove the forged row's seq from the rows themselves.
-    let rows2: Vec<(i64, String, Option<String>, String)> = sqlx::query_as(
-        "SELECT seq, event_type, tool, summary FROM ops_audit ORDER BY seq",
-    )
-    .fetch_all(&state.db)
-    .await
-    .unwrap();
+    let rows2: Vec<(i64, String, Option<String>, String)> =
+        sqlx::query_as("SELECT seq, event_type, tool, summary FROM ops_audit ORDER BY seq")
+            .fetch_all(&state.db)
+            .await
+            .unwrap();
     eprintln!("ops_audit at verify 2: {rows2:?}");
-    let forged = rows2.iter().find(|r| r.1 == "tamper").expect("forged row present");
+    let forged = rows2
+        .iter()
+        .find(|r| r.1 == "tamper")
+        .expect("forged row present");
     assert_eq!(rows2.len(), 5, "four real rows plus the forged row");
     assert_eq!(forged.0, 5, "forged row seq is 5");
     assert_eq!(verify_bad["firstBrokenSeq"], forged.0);
