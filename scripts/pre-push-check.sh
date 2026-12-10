@@ -55,13 +55,13 @@ if command -v shellcheck >/dev/null 2>&1; then
   shellcheck -s bash -x scripts/*.sh
 fi
 
-echo "[2/13] Embedded deploy assets sync & scratch installer/uninstaller tests"
+step "[2/13] Embedded deploy assets sync & scratch installer/uninstaller tests"
 scripts/sync-installer-assets.sh --check
 bash scripts/test-installer-scratch.sh
 bash scripts/test-uninstaller.sh
 bash scripts/test-backup-service.sh
 
-echo "[3/13] YAML lint & workflow SHA pin check"
+step "[3/13] YAML lint & workflow SHA pin check"
 if python3 -m yamllint --version >/dev/null 2>&1; then
   python3 -m yamllint -c .github/yamllint.yml .github/workflows
 else
@@ -70,10 +70,10 @@ fi
 python3 scripts/check-workflow-pins.py
 python3 scripts/check-deprecated-hub-names.py
 
-echo "[4/13] Third-party license inventory check"
+step "[4/13] Third-party license inventory check"
 scripts/generate-third-party-licenses.sh --check
 
-echo "[5/13] Docs link, anchor, and markdown check"
+step "[5/13] Docs link, anchor, and markdown check"
 python3 scripts/check-docs-links.py
 # Same tool, version and config as CI: always run via npx so a missing global
 # binary cannot silently skip the lint. .markdownlint-cli2.jsonc is the shared
@@ -96,30 +96,30 @@ if echo "$md_out" | grep -qE "^Summary: [1-9][0-9]* issues?"; then
   exit 1
 fi
 
-echo "[6/13] Frontend tests and build"
+step "[6/13] Frontend tests and build"
 # Same ratchet step as CI (Frontend build job): fail if component colour
 # literals outside tokens.css increased.
 node scripts/check-colour-ratchet.mjs
 npm --prefix frontend test
 npm --prefix frontend run build
 
-echo "[7/13] Rust formatting"
+step "[7/13] Rust formatting"
 cargo fmt --all -- --check
 
-echo "[8/13] Clippy (-D warnings)"
+step "[8/13] Clippy (-D warnings)"
 cargo clippy --locked --all-targets -- -D warnings
 
-echo "[9/13] Shared JSON schemas and fixtures"
+step "[9/13] Shared JSON schemas and fixtures"
 cargo test --locked --test schemas_s3
 
-echo "[10/13] Test hygiene check"
+step "[10/13] Test hygiene check"
 bash scripts/test-hygiene-check.sh
 
-echo "[11/13] Rust workspace tests (with OpenCode required) & ops-evals"
+step "[11/13] Rust workspace tests (with OpenCode required) & ops-evals"
 ASTERMON_REQUIRE_OPENCODE=1 cargo test --locked --all-targets
 node evals/run_evals.mjs
 
-echo "[12/13] Dependency & secret audit"
+step "[12/13] Dependency & secret audit"
 if command -v cargo-deny >/dev/null 2>&1; then
   cargo-deny check advisories licenses bans sources
 else
@@ -131,7 +131,7 @@ else
   skip "gitleaks" "not installed locally (see https://github.com/gitleaks/gitleaks releases)"
 fi
 
-echo "[13/13] Playwright browser E2E (when Chromium is available)"
+step "[13/13] Playwright browser E2E (when Chromium is available)"
 PW_RUNNER_DIR=""
 if node -e "require('playwright')" >/dev/null 2>&1; then
   PW_RUNNER_DIR="$ROOT"
