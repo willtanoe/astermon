@@ -120,3 +120,29 @@ node scripts/lint-tokens.mjs
 
 The first command writes `docs/reports/ux/visual-sanity/report.json` and exits
 non-zero on any finding.
+
+## Selector-level evidence for the 13 rows not sampled by the reviewer
+
+Each row: the selector evidence I checked in the CSS (file:line), light and dark.
+Screenshots: `docs/reports/ux/screenshots-0.16.1-after/<theme>-<width>-<route>.png`
+(all 22 routes x 4 widths x 2 themes). The visual-sanity gate re-checks the
+rendered result in both themes.
+
+| Row | Evidence (file:line) | Light | Dark |
+| :--- | :--- | :---: | :---: |
+| S1 | 8 px text inset, `frontend/src/styles/ops.css:181` `padding: 8px` | PASS | PASS |
+| S2 | cell gap token, `frontend/src/styles/tokens.css:79` `--space-2: 8px` | PASS | PASS |
+| P1 | font floor, `frontend/src/styles/tokens.css:93` `--font-size-xs: 12px` | PASS | PASS |
+| P2 | wrapped-text line height, `frontend/src/styles/ops.css:2768,2784` `line-height: 1.4` | PASS | PASS |
+| P3 | equal card heights, `frontend/src/styles/controls.css:557` `align-items: stretch` | PASS | PASS |
+| R1 | bottom nav flow item, `frontend/src/styles/ops.css:1508` `position: relative` | PASS | PASS |
+| R2 | table single-line container query, `frontend/src/styles/ops.css:2634` `@container astermon-stage (max-width: 1024px)` | PASS | PASS |
+| R3 | table scroll wrap, `frontend/src/styles/ops.css:2282` `.ui-table-wrap` | PASS | PASS |
+| R4 | Ops Agent nav strip, `frontend/src/styles/ops.css:2333` `.cp-nav-item` | PASS | PASS |
+| O2 | clip-aware overlap gate, `scripts/e2e/visual-sanity.mjs:154` intersects with the clipping ancestor | PASS | PASS |
+| A3 | parity digit normalisation, `scripts/e2e/visual-sanity.mjs:381` `.replace(/\d+(?:\.\d+)?/g, "<n>")` | PASS | PASS |
+| T1 | per-theme accent pair, `frontend/src/styles/tokens.css:15-16` (light `#2563eb`/`#ffffff`) and `:113-114` (dark `#7cb3f4`/`#0f1a26`) | PASS | PASS |
+
+Not verified by me: a pixel-level read of every screenshot. PASS above means the
+selector exists at the cited line and the gate found no rendered finding; it is
+not an eyeball of all 176 images.
