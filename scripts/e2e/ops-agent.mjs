@@ -12,6 +12,7 @@ export async function runOpsAgentSuite() {
     wheelOverContainer,
     getNavigations,
     navAfterLogin,
+    getFakeSystemctlLog,
   }) => {
     await openApp("agent");
     await waitForNamedState(
@@ -94,6 +95,16 @@ export async function runOpsAgentSuite() {
           return t.includes("Restarted nginx.service") && !t.includes('"ok":false') && !t.includes("error");
         }),
       { containerSelector: ".ops-agent-app", timeoutMs: 15000 },
+    );
+
+    // Prove the node used the harness systemctl shim, never the host's real one.
+    // If PATH injection were removed, the shim log would be empty here and the
+    // suite would fail on a machine whose nginx unit does not exist.
+    const shimLines = getFakeSystemctlLog().split("\n").filter(Boolean);
+    assert.deepEqual(
+      shimLines,
+      ["restart nginx.service"],
+      `node must invoke the shimmed systemctl exactly once for the nginx restart; shim log was: ${JSON.stringify(shimLines)}`,
     );
 
     // Long conversation scroll + pinned composer at 800x560 and 1440x900

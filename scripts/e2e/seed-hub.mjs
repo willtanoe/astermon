@@ -14,6 +14,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { makeSystemctlShim, nodeEnvWithShim } from "./hermetic.mjs";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 export const HUB_BIN =
@@ -217,6 +218,9 @@ export async function seedDemoHub(opts = {}) {
         ].join("\n"),
         { mode: 0o600 },
       );
+      // The node resolves systemctl through PATH, so give it a shim first.
+      const seedFakeBin = path.join(tmp, "fake-bin");
+      makeSystemctlShim(seedFakeBin, path.join(tmp, "fake-systemctl.log"));
       nodeProc = spawn(NODE_BIN, [
         "run",
         "--state-dir",
@@ -225,6 +229,7 @@ export async function seedDemoHub(opts = {}) {
         nodePolicyPath,
       ], {
         stdio: ["ignore", "pipe", "pipe"],
+        env: nodeEnvWithShim(seedFakeBin),
       });
       const deadline = Date.now() + 12000;
       while (Date.now() < deadline) {

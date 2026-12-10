@@ -2,6 +2,8 @@
 // Provides isolated hub/node/mock-LLM fixtures, named-state waiting, rich timeout diagnostics,
 // and failure screenshot + Playwright trace artifact capture.
 
+import { makeSystemctlShim, nodeEnvWithShim } from "./hermetic.mjs";
+
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -142,13 +144,11 @@ export async function runSuite(suiteName, opts, testFn) {
   // fails and the ops-agent suite flakes. A fake systemctl on the node's PATH
   // makes the restart deterministic and independent of the host unit set.
   const fakeBinDir = path.join(tmp, "fake-bin");
-  fs.mkdirSync(fakeBinDir, { recursive: true });
   const fakeSystemctl = path.join(fakeBinDir, "systemctl");
-  fs.writeFileSync(
-    fakeSystemctl,
-    ["#!/usr/bin/env bash", "# Deterministic no-op systemctl for E2E.", "exit 0", ""].join("\n"),
-    { mode: 0o755 },
-  );
+  // Log every invocation so a suite can prove the shim ran and the host's real
+  // systemctl never did.
+  const fakeSystemctlLog = path.join(tmp, "fake-systemctl.log");
+  makeSystemctlShim(fakeBinDir, fakeSystemctlLog);
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(nodeStateDir, { recursive: true });
 
@@ -323,7 +323,7 @@ export async function runSuite(suiteName, opts, testFn) {
       });
       nodeProc = spawn(NODE_BIN, ["run", "--state-dir", nodeStateDir, "--policy", policyPath], {
         stdio: ["ignore", "pipe", "pipe"],
-        env: { ...process.env, PATH: `${fakeBinDir}:${process.env.PATH ?? ""}` },
+        env: nodeEnvWithShim(fakeBinDir),
       });
 
       const deadline = Date.now() + 10000;
@@ -514,6 +514,8 @@ export async function runSuite(suiteName, opts, testFn) {
       getNavigations: () => navigations,
       navAfterLogin,
       getFailedRequests: () => failedRequests,
+      getFakeSystemctlLog: () =>
+        fs.existsSync(fakeSystemctlLog) ? fs.readFileSync(fakeSystemctlLog, "utf8") : "",
     });
   } catch (err) {
     const diag = await captureFailureArtifacts("body");

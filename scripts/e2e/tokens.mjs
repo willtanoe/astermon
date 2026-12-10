@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { NODE_BIN, runSuite } from "./harness.mjs";
+import { makeSystemctlShim, nodeEnvWithShim } from "./hermetic.mjs";
 
 export async function runTokensSuite() {
   await runSuite("tokens", { withNode: false, withLlm: false }, async ({
@@ -113,8 +114,11 @@ export async function runTokensSuite() {
     assert.notEqual(res2.code, 0, "reused token must be rejected");
     assert.match(res2.stderr, /invalid|used|expired|unauthorized/i, "rejected token must print clear message");
 
+    const pwTokShimBin = path.join(tmp, "fake-bin");
+    makeSystemctlShim(pwTokShimBin, path.join(tmp, "fake-systemctl.log"));
     const pwNode1Proc = spawn(NODE_BIN, ["run", "--state-dir", pwState1, "--policy", policyPath], {
       stdio: ["ignore", "pipe", "pipe"],
+      env: nodeEnvWithShim(pwTokShimBin),
     });
     try {
       await waitForNamedState(
